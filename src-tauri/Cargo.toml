@@ -44,7 +44,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 tempfile = "3"
-reqwest = { version = "0.13", default-features = false, features = ["json", "form", "query", "rustls-no-provider"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "form", "query", "http2", "charset", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 url = "2"
 zeroize = "1"
@@ -52,6 +52,8 @@ base64 = "0.22"
 sha2 = "0.10"
 getrandom = "0.4"
 wiremock = "0.6.5"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+mail-parser = "0.11"
 
 [package]
 name = "flymail"

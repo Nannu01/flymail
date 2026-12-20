@@ -1282,3 +1282,39 @@ pub fn note_received_from(tx: &Transaction<'_>, from: &Address, at: i64) -> Resu
     )?;
     Ok(())
 }
+
+/// The message with this `Message-ID` was sent by the user (it is in the Sent folder).
+pub fn is_my_message(conn: &Connection, account: i64, message_id_hdr: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM messages m
+           JOIN message_folders mf ON mf.message_id = m.id
+           JOIN folders f ON f.id = mf.folder_id
+           WHERE m.account_id = ?1 AND m.message_id_hdr = ?2 AND f.role = 'sent')",
+        params![account, message_id_hdr],
+        |r| r.get(0),
+    )?)
+}
+
+/// Remote ids of the account's messages received after `since` (resync within the window).
+pub fn message_remote_ids_since(
+    conn: &Connection,
+    account: i64,
+    since: i64,
+) -> Result<BTreeSet<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT remote_id FROM messages WHERE account_id = ?1 AND received_at >= ?2 AND remote_id IS NOT NULL",
+    )?;
+    let rows = stmt.query_map(params![account, since], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Remote id of a message and of its account (to download its body or attachments).
+pub fn message_remote(conn: &Connection, id: i64) -> Result<Option<(i64, String)>> {
+    Ok(conn
+        .query_row(
+            "SELECT account_id, remote_id FROM messages WHERE id = ?1 AND remote_id IS NOT NULL",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}

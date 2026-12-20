@@ -1,0 +1,203 @@
+//! Message headers parsed with `mail-parser` (encoded words, address groups, odd dates).
+
+use flymail_core::mail::Address;
+use mail_parser::{HeaderValue, MessageParser};
+
+/// The headers Flymail stores or uses to classify a message.
+#[derive(Debug, Clone, Default)]
+pub struct Headers {
+    pub subject: String,
+    pub from: Option<Address>,
+    pub to: Vec<Address>,
+    pub cc: Vec<Address>,
+    pub bcc: Vec<Address>,
+    pub reply_to: Vec<Address>,
+    /// `Date:` in milliseconds.
+    pub date: Option<i64>,
+    pub message_id: Option<String>,
+    pub in_reply_to: Option<String>,
+    pub references: Vec<String>,
+    pub list_unsubscribe: Option<String>,
+    pub list_id: Option<String>,
+    pub list_post: bool,
+    pub auto_submitted: Option<String>,
+    pub precedence: Option<String>,
+    /// Bulk-sending platforms: `Feedback-ID`, `X-Mailchimp-*`, `X-SG-EID`, `X-Campaign`…
+    pub bulk_platform: bool,
+    pub content_type: Option<String>,
+}
+
+/// Header names worth asking the provider for (Gmail `metadataHeaders`).
+pub const WANTED: &[&str] = &[
+    "Subject",
+    "From",
+    "To",
+    "Cc",
+    "Bcc",
+    "Reply-To",
+    "Date",
+    "Message-ID",
+    "In-Reply-To",
+    "References",
+    "List-Unsubscribe",
+    "List-Id",
+    "List-Post",
+    "Auto-Submitted",
+    "Precedence",
+    "Feedback-ID",
+    "X-Mailchimp-Campaign",
+    "X-SG-EID",
+    "X-Campaign",
+    "X-CSA-Complaints",
+    "Content-Type",
+];
+
+const BULK_HEADERS: &[&str] = &[
+    "feedback-id",
+    "x-mailchimp-campaign",
+    "x-sg-eid",
+    "x-campaign",
+    "x-csa-complaints",
+];
+
+fn addresses(value: &HeaderValue<'_>) -> Vec<Address> {
+    let Some(list) = value.as_address() else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|a| {
+            let email = a.address.as_deref()?.trim().to_owned();
+            if !email.contains('@') {
+                return None;
+            }
+            let name = a
+                .name
+                .as_deref()
+                .map(|n| n.trim().trim_matches('"').trim().to_owned())
+                .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(&email));
+            Some(Address { name, email })
+        })
+        .collect()
+}
+
+fn ids(value: &HeaderValue<'_>) -> Vec<String> {
+    match value {
+        HeaderValue::Text(t) => vec![t.to_string()],
+        HeaderValue::TextList(list) => list.iter().map(ToString::to_string).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Parses `(name, value)` pairs as they came from the provider.
+#[must_use]
+pub fn parse<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Headers {
+    let mut raw = String::new();
+    let mut bulk_platform = false;
+    for (name, value) in pairs {
+        // A header value must not be able to start a new header.
+        let value = value.replace(['\r', '\n'], " ");
+        if BULK_HEADERS.contains(&name.to_ascii_lowercase().as_str()) {
+            bulk_platform = true;
+        }
+        raw.push_str(name);
+        raw.push_str(": ");
+        raw.push_str(&value);
+        raw.push_str("\r\n");
+    }
+    raw.push_str("\r\n");
+    let Some(msg) = MessageParser::default().parse_headers(raw.as_bytes()) else {
+        return Headers::default();
+    };
+    let text = |name: &str| {
+        msg.header_raw(name)
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+    };
+    let first = |v: Vec<String>| v.into_iter().next();
+    Headers {
+        subject: msg.subject().unwrap_or_default().trim().to_owned(),
+        from: first_address(msg.header("From")),
+        to: msg.header("To").map(addresses).unwrap_or_default(),
+        cc: msg.header("Cc").map(addresses).unwrap_or_default(),
+        bcc: msg.header("Bcc").map(addresses).unwrap_or_default(),
+        reply_to: msg.header("Reply-To").map(addresses).unwrap_or_default(),
+        date: msg.date().map(|d| d.to_timestamp() * 1000),
+        message_id: msg.message_id().map(ToOwned::to_owned),
+        in_reply_to: first(ids(msg.in_reply_to())),
+        references: ids(msg.references()),
+        list_unsubscribe: text("List-Unsubscribe"),
+        list_id: text("List-Id").map(|v| normalize_list_id(&v)),
+        list_post: text("List-Post").is_some_and(|v| !v.eq_ignore_ascii_case("no")),
+        auto_submitted: text("Auto-Submitted").map(|v| v.to_lowercase()),
+        precedence: text("Precedence").map(|v| v.to_lowercase()),
+        bulk_platform,
+        content_type: text("Content-Type").map(|v| v.to_lowercase()),
+    }
+}
+
+fn first_address(value: Option<&HeaderValue<'_>>) -> Option<Address> {
+    value.map(addresses).and_then(|v| v.into_iter().next())
+}
+
+/// `Lista studenti <studenti.polito.it>` → `studenti.polito.it`.
+fn normalize_list_id(raw: &str) -> String {
+    let id = match (raw.rfind('<'), raw.rfind('>')) {
+        (Some(a), Some(b)) if a < b => &raw[a + 1..b],
+        _ => raw,
+    };
+    id.trim().to_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_encoded_words_groups_and_ids() {
+        let h = parse([
+            (
+                "Subject",
+                "=?UTF-8?B?Q2lhbywgw6ggcHJvbnRvIGlsIHZlcmJhbGU=?=",
+            ),
+            ("From", "\"Rossi, Mario\" <Mario.Rossi@polito.it>"),
+            (
+                "To",
+                "Studenti: anna@polito.it, luca@polito.it;, me@gmail.com",
+            ),
+            ("Date", "Sun, 20 Dec 2026 10:15:00 +0100"),
+            ("Message-ID", "<abc@mail.polito.it>"),
+            ("References", "<a@x> <b@x>"),
+            ("In-Reply-To", "<b@x>"),
+            ("List-Id", "Avvisi <avvisi.polito.it>"),
+            ("List-Post", "NO"),
+            ("Feedback-ID", "1:2:3"),
+        ]);
+        assert_eq!(h.subject, "Ciao, è pronto il verbale");
+        let from = h.from.unwrap();
+        assert_eq!(from.name.as_deref(), Some("Rossi, Mario"));
+        assert_eq!(from.email, "Mario.Rossi@polito.it");
+        assert_eq!(h.to.len(), 3);
+        assert_eq!(h.date, Some(1_797_758_100_000));
+        assert_eq!(h.message_id.as_deref(), Some("abc@mail.polito.it"));
+        assert_eq!(h.references, ["a@x", "b@x"]);
+        assert_eq!(h.in_reply_to.as_deref(), Some("b@x"));
+        assert_eq!(h.list_id.as_deref(), Some("avvisi.polito.it"));
+        assert!(!h.list_post);
+        assert!(h.bulk_platform);
+    }
+
+    #[test]
+    fn survives_garbage() {
+        let h = parse([
+            ("From", "not an address"),
+            ("Date", "ieri"),
+            ("Subject", ""),
+        ]);
+        assert!(h.from.is_none());
+        assert!(h.date.is_none());
+        assert_eq!(h.subject, "");
+        // A newline inside a value cannot inject a header.
+        let h = parse([("Subject", "ciao\r\nBcc: spy@evil.com")]);
+        assert!(h.bcc.is_empty());
+    }
+}
