@@ -1,0 +1,8 @@
+# LF everywhere, also on Windows checkouts: Prettier and rustfmt check line endings,
+# and the generated bindings are compared byte for byte in CI.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
+*.woff2 binary
