@@ -23,7 +23,7 @@
 2. La barra laterale si comprime in sole icone (`Mod \` e pulsante) e torna larga; lo stato resta tra i riavvii.
 3. Scroll della lista con 50.000 righe finte senza scatti visibili (misura: nessun long task > 50 ms nel profilo Performance durante 5 s di scroll).
 4. Con il tema "Sistema" l'app segue il cambio chiaro/scuro di macOS **mentre è aperta**; Chiaro e Scuro manuali funzionano e restano tra i riavvii. Il cambio del colore d'accento si applica subito.
-5. Al primo avvio il DB viene creato cifrato: `sqlite3 flymail.db .tables` fallisce ("file is not a database"); la chiave esiste nel Portachiavi (`security find-generic-password -s dev.flymail.app`).
+5. Al primo avvio il DB viene creato cifrato: `sqlite3 flymail.db .tables` fallisce ("file is not a database"); la chiave esiste nel Portachiavi (`security find-generic-password -s dev.flymail.desktop`).
 6. Le migrazioni si applicano su DB nuovo e sono idempotenti (test).
 7. CI verde su `macos-latest` e `windows-latest`: fmt, clippy, test Rust, lint/typecheck/test frontend, `cargo audit`, `pnpm audit`, `tauri build`; su Windows un job avvia l'eseguibile con `--smoke-test` (carica il frontend, apre il DB, esce con codice 0).
 8. CSP attiva: un test verifica che `eval` nel frontend sia bloccato.
@@ -33,10 +33,25 @@
 2. ☑ La barra si comprime con il pulsante e con `Mod \`, e lo stato passa da `save_settings`. Nell'app nativa ho verificato a mano solo l'avvio: la finestra non riceveva clic in background. La persistenza è coperta dai test (round trip nel DB cifrato e formato JSON scambiato col frontend). Prova manuale consigliata: comprimi, chiudi, riapri.
 3. ☑ Misurato sulla build di produzione: scorrimento continuo con mediana 2,4 ms per passo, 95° percentile 3,8 ms, massimo 8,9 ms. Salti casuali con massimo 26 ms. Nessun task oltre i 50 ms.
 4. ☑ "Sistema" segue il cambio di tema ad app aperta (provato emulando il cambio di `prefers-color-scheme`); Chiaro e Scuro si salvano come le altre impostazioni. Il cambio dell'accento è immediato.
-5. ☑ `sqlite3 flymail.db .tables` restituisce "file is not a database"; la voce `dev.flymail.app` / `db:key` è presente nel Portachiavi.
+5. ☑ `sqlite3 flymail.db .tables` restituisce "file is not a database"; la voce `dev.flymail.desktop` / `db:key` è presente nel Portachiavi.
 6. ☑ 7 test di integrazione dello `store`.
 7. ◐ Workflow scritto e tutti i passi eseguiti in locale su macOS: fmt, clippy `-D warnings`, test Rust (13), lint, typecheck, test frontend (78), Prettier, `cargo audit`, `pnpm audit`, build di release, smoke test. Windows ⊘ finché la CI non gira (serve il push su GitHub).
 8. ☑ Lo smoke test riceve dal WebView l'esito di `new Function`, e nella build di release risulta `eval_blocked=true`.
+
+## Fase 1b — Aggiornamenti dall'app ☐
+
+*Aggiunta il 2026-12-20 su richiesta dell'utente; anticipa la parte "updater" della fase 7.*
+
+**Contenuto**: sezione Impostazioni → Aggiornamenti; controllo, download e installazione delle release del repo privato con token GitHub nel portachiavi; firma minisign obbligatoria; workflow `release.yml` (macOS universale + Windows NSIS); firma di codice macOS con certificato nostro; backup del DB prima delle migrazioni.
+
+**Criteri di accettazione**
+1. Con token valido, "Cerca aggiornamenti" su una versione vecchia mostra la nuova con note e data; su quella attuale dice "Flymail è aggiornato".
+2. Aggiornamento completo su macOS da v0.1.0 a una release successiva pubblicata dalla CI: impostazioni, DB e chiave restano, **nessun popup del Portachiavi** dopo il riavvio.
+3. Un pacchetto con firma alterata viene rifiutato e la versione installata resta funzionante (test con il plugin vero: pacchetto alterato e chiave diversa).
+4. Token assente, sbagliato o senza permessi: messaggio chiaro, nessun crash; il token non compare in log, in IPC verso il frontend né in richieste diverse da `api.github.com` (test sul redirect).
+5. Migrazione con schema più vecchio: viene creato il backup in `backups/`, se ne tengono 3 (test).
+6. `release.yml` produce su tag `.dmg`, `.app.tar.gz` + `.sig`, installer NSIS + `.sig` e `latest.json`; su Windows l'aggiornamento è verificato dalla sola CI (⊘ prova manuale).
+7. L'identificatore `dev.flymail.desktop` è fissato da un test.
 
 ## Fase 2 — Gmail in lettura ☐
 
@@ -124,13 +139,13 @@
 
 ## Fase 7 — Rifinitura ☐
 
-**Contenuto**: misure di prestazioni sull'app vera, accessibilità, notifiche, avvio automatico, updater firmato, installer, documentazione utente, elenco dei limiti noti.
+**Contenuto**: misure di prestazioni sull'app vera, accessibilità, notifiche, avvio automatico, rifinitura degli installer, documentazione utente, elenco dei limiti noti.
 
 **Criteri di accettazione**
 1. Tutti i budget di `ARCHITECTURE.md` §6 misurati sull'app reale (casella Gmail vera + dataset sintetico da 100k) e riportati in `docs/perf/REPORT.md`; quelli mancati hanno un'analisi e un piano.
 2. Audit `axe-core` senza violazioni gravi; navigazione completa con la sola tastiera; prova con VoiceOver delle schermate principali.
 3. Notifiche native per nuova posta, promemoria e approvazioni funzionanti su macOS (Windows: ⊘ solo CI).
-4. `pnpm tauri build` produce `.dmg` (macOS, universale arm64 + x86_64) e `.msi`/NSIS (Windows, da CI); l'updater installa un aggiornamento firmato di prova e rifiuta uno con firma errata.
+4. Installer finali rivisti (icone, nomi, licenza); l'updater è già attivo dalla fase 1b.
 5. Ogni comportamento descritto in `UI_SPEC.md` ha la sua impostazione in §12 (verificato con una checklist), le impostazioni si cercano dalla barra in cima e si esportano/importano da *Avanzate*.
 6. `README.md` con build, uso e risoluzione problemi; `docs/` aggiornati; elenco finale di **limiti noti e prossimi passi**.
 

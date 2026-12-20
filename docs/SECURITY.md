@@ -38,7 +38,7 @@ Malware con privilegi di amministratore o che controlla la sessione dell'utente;
 
 ## 2. Gestione dei segreti
 
-- **Unico deposito**: portachiavi di sistema tramite il crate `keyring` (macOS Keychain, Windows Credential Manager). Servizio `dev.flymail.app`, voce `<account_id>:<tipo>`.
+- **Unico deposito**: portachiavi di sistema tramite il crate `keyring` (macOS Keychain, Windows Credential Manager). Servizio `dev.flymail.desktop`, voce `<account_id>:<tipo>`.
 - **Mai su disco in chiaro**, mai nel DB, mai nei log, mai nel frontend: il WebView non riceve *mai* password o token. La procedura guidata invia la password al backend una volta, il backend la salva nel portachiavi e la dimentica dalla memoria (`zeroize`).
 - **Tipi Rust dedicati**: `Secret<String>` (crate `secrecy`) che non implementa `Debug`/`Display`, così un `tracing::debug!(?config)` non può stampare un segreto per sbaglio.
 - **Chiave del database**: 32 byte casuali (`getrandom`) generati al primo avvio, salvati nel portachiavi come `db:key`. Se la chiave manca ma il DB esiste (es. portachiavi resettato): l'app spiega la situazione e offre di ricreare la cache. Si perdono solo i dati locali (impostazioni, profili MCP, audit, coda non inviata); la posta si risincronizza dal server. Esportazione delle impostazioni disponibile per prevenire.
@@ -203,8 +203,37 @@ Testo breve mostrato nella schermata del livello completo: vedi §5.3.
 
 ## 7. Aggiornamenti e distribuzione
 
-- **Fase 1–6**: build locali e artefatti CI non firmati (uso personale).
-- **Fase 7**: `tauri-plugin-updater` con aggiornamenti **firmati** (chiave minisign Tauri, gratuita) pubblicati come release GitHub; l'app verifica la firma prima di installare. La firma di codice del sistema operativo (Apple Developer ID + notarizzazione, certificato Authenticode su Windows) è a pagamento: senza, macOS chiede "Apri comunque" al primo avvio e Windows mostra SmartScreen. Documentato nel README; la pipeline è pronta per firmare se in futuro si aggiungono i certificati come segreti CI.
+Decisione dell'utente (2026-12-20): gli aggiornamenti si controllano e si installano dalle Impostazioni, scaricandoli dalle release del **repository GitHub privato**; arrivano **subito, prima della fase 2**, così ogni fase successiva si installa come aggiornamento.
+
+**Come funziona**
+1. Su un tag `vX.Y.Z` la CI (`release.yml`) compila macOS (universale arm64 + x86_64) e Windows (NSIS), firma i pacchetti di aggiornamento con la **chiave minisign** di Tauri e pubblica una release GitHub con gli installer, i pacchetti, le firme `.sig` e `latest.json`.
+2. L'app chiede a `api.github.com` l'ultima release del repo (`GET /repos/Nannu01/flymail/releases/latest`), scarica `latest.json` e confronta le versioni (semver: solo versioni **più recenti**, mai un downgrade).
+3. Con il consenso dell'utente scarica il pacchetto della propria piattaforma, **verifica la firma minisign** con la chiave pubblica incorporata nell'app (`tauri.conf.json`), lo installa e riavvia. Una firma mancante o errata blocca l'installazione.
+
+**Token GitHub (repo privato)**
+- Un token *fine-grained* creato dall'utente, limitato al solo repo `Nannu01/flymail` con permesso **Contents: Read-only**. Con questo token si possono leggere anche il codice e le release del repo, ma niente altro.
+- Si incolla nelle Impostazioni → Aggiornamenti; prima di salvarlo l'app ne controlla formato (`github_pat_…`/`ghp_…`) e accesso al repo. Viene salvato **solo nel portachiavi** (voce `updater:github-token`) e non torna mai al frontend: la UI sa solo se c'è e quando scade.
+- Si invia solo a `api.github.com` su HTTPS. I download passano da un redirect di GitHub verso il suo storage: `reqwest` **toglie l'intestazione `Authorization`** quando il redirect cambia host, quindi il token non lascia mai `api.github.com` (verificato nel codice di reqwest 0.13, `redirect.rs`).
+- Mai nei log: il tipo `Token` si azzera in memoria quando non serve più, stampa `<redacted>` e l'intestazione è marcata *sensitive*. Il plugin updater registra URL e manifest, mai le intestazioni. Se GitHub risponde 401/403/404 l'app spiega se il token è scaduto, senza permessi o senza accesso al repo e propone di sostituirlo.
+- Il controllo all'avvio e ogni 24 ore (disattivabile) **avvisa soltanto**: l'installazione parte solo dal pulsante "Installa e riavvia".
+
+**Dati e accessi preservati**
+- I dati non stanno nel pacchetto dell'app: database, impostazioni e cache sono nella cartella dati (`~/Library/Application Support/dev.flymail.desktop`, `%APPDATA%\dev.flymail.desktop`), i segreti nel portachiavi. L'aggiornamento sostituisce solo l'app.
+- L'**identificatore** `dev.flymail.desktop` (cartella dati e servizio del portachiavi) non cambia mai: cambiarlo farebbe "perdere" dati e accessi. È fissato da un test.
+- **Backup prima delle migrazioni**: se la nuova versione deve migrare lo schema, prima copia il DB (ancora cifrato, stessa chiave) in `backups/flymail-v<schema>-<data>.db`; ne tiene gli ultimi 3. Se la migrazione fallisce, il DB resta intatto (transazione) e l'app mostra la schermata d'errore con il percorso del backup (`StoreError::Migration`, testato).
+- Un DB creato da una versione più nuova viene rifiutato (`TooNew`) invece di essere toccato.
+- **macOS e Portachiavi**: il Portachiavi concede l'accesso a un'app in base alla sua firma di codice. Con la firma "ad hoc" ogni versione è un'app diversa e macOS chiederebbe di nuovo il permesso per ogni segreto. Per questo l'app è firmata con un **certificato di firma del codice nostro** (gratuito, creato da `scripts/create-signing-keys.sh`, conservato come segreto della CI): il requisito di firma (`identifier "dev.flymail.desktop" and certificate …`) resta uguale tra le versioni e il Portachiavi non chiede nulla. `release.yml` fallisce se la firma risultante è ad hoc.
+  - Tauri importa da sé solo certificati emessi da Apple (nomi "Developer ID Application:", "Apple Development:"…), quindi la CI importa il nostro in un portachiavi temporaneo del runner, lo segna come fidato per la firma del codice (`codesign` rifiuta un certificato self-signed non fidato: provato in locale) e Tauri firma per nome con `APPLE_SIGNING_IDENTITY`. La fiducia è concessa solo sulla macchina usa e getta della CI, mai sul Mac dell'utente. Su Windows Gestione credenziali non lega i segreti al binario: nessun problema.
+
+**Chiavi e segreti della CI** (li crea e li inserisce l'utente, mai nel repo)
+- `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: chiave minisign per firmare gli aggiornamenti. Se va persa, le versioni installate non accettano più aggiornamenti: serve un'installazione manuale con la nuova chiave pubblica. Va conservata anche fuori da GitHub (gestore di password).
+- `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`: il certificato di firma macOS "Flymail Code Signing" (`.p12` in base64, valido 10 anni). Se cambia, al primo avvio della versione firmata col nuovo certificato macOS chiede di nuovo l'accesso ai segreti (una volta sola). Nomi diversi da `APPLE_CERTIFICATE*` di proposito: quelli attiverebbero l'importazione di Tauri, che lo rifiuterebbe.
+- `scripts/create-signing-keys.sh` crea entrambi in `~/.flymail-signing` (permessi 700, password casuali, nulla stampato a schermo) e non sovrascrive mai chiavi esistenti.
+
+**Limiti noti**
+- Senza Apple Developer ID e notarizzazione, al **primo** avvio macOS chiede "Apri comunque" (Impostazioni di Sistema → Privacy e sicurezza); gli aggiornamenti successivi no. Su Windows SmartScreen avvisa al primo installer.
+- Il token ha una scadenza (massimo un anno per i token fine-grained): l'app avvisa 14 giorni prima se GitHub ne comunica la scadenza (intestazione `github-authentication-token-expiration`).
+- Windows: l'installer non è firmato (nessun certificato Authenticode): SmartScreen avvisa al primo avvio dell'installer. Gli aggiornamenti restano protetti dalla firma minisign.
 
 ## 8. Processo
 

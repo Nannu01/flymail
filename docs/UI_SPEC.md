@@ -347,6 +347,7 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 | **Privacy** | immagini remote (blocca / chiedi / consenti), anti-tracciamento, pulizia dei parametri di tracciamento nei link, **fonti degli avatar** (rubrica, Gravatar, Libravatar, loghi dei domini) |
 | **Scorciatoie** | elenco riassegnabile, ripristina predefinite |
 | **Agenti (MCP)** | profili, permessi, attività, server (vedi §13) |
+| **Aggiornamenti** | versione installata; **Cerca aggiornamenti** (stati: aggiornato · disponibile vX.Y.Z con note di rilascio e data · download con barra di avanzamento · pronto, "Riavvia e aggiorna" · errore spiegato); controllo automatico all'avvio e ogni 24 h (sì/no, default sì: avvisa, non installa mai da solo); **token GitHub** (incolla, sostituisci, rimuovi; mostra solo "salvato il …", mai il token; link alle istruzioni per crearlo) |
 | **Avanzate** | livello di log, apri cartella dati, svuota cache, ricostruisci indice di ricerca, esporta/importa impostazioni |
 
 ## 13. Altre schermate

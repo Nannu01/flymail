@@ -4,7 +4,7 @@
 
 ## 1. Convenzioni
 
-- **Database**: un file `flymail.db` nella cartella dati dell'app (`~/Library/Application Support/dev.flymail.app/` su macOS, `%APPDATA%\dev.flymail.app\` su Windows), cifrato con **SQLCipher** (chiave nel portachiavi, vedi [SECURITY.md](SECURITY.md#2-gestione-dei-segreti)).
+- **Database**: un file `flymail.db` nella cartella dati dell'app (`~/Library/Application Support/dev.flymail.desktop/` su macOS, `%APPDATA%\dev.flymail.desktop\` su Windows), cifrato con **SQLCipher** (chiave nel portachiavi, vedi [SECURITY.md](SECURITY.md#2-gestione-dei-segreti)).
 - **PRAGMA per connessione**: `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `temp_store=MEMORY`, `cache_size=-65536` (64 MB), `mmap_size` disabilitato (incompatibile con la cifratura di pagina).
 - **ID**: `INTEGER PRIMARY KEY` locali (alias del rowid, i più veloci). Gli ID remoti (ID Gmail, UID IMAP, href CalDAV) stanno in colonne separate. Verso MCP e UI gli ID locali sono esposti come stringhe opache con prefisso (`acc_3`, `thr_812`, `msg_9921`, `evt_44`, `con_7`).
 - **Tempo**: tutte le date sono `INTEGER` in millisecondi Unix UTC. Il fuso orario originale, dove serve, sta in una colonna `*_tz` (IANA, es. `Europe/Rome`).
@@ -608,6 +608,8 @@ CREATE TABLE settings (
 ) WITHOUT ROWID;
 ```
 
+**Backup prima delle migrazioni**: se all'apertura lo schema del DB è più vecchio dell'ultima migrazione, prima di migrare il file viene copiato (dopo un checkpoint del WAL, quindi completo e ancora cifrato) in `backups/flymail-v<versione>-<data>.db` nella cartella dati; si tengono gli ultimi 3. Un DB nuovo non ha bisogno di backup.
+
 Le impostazioni sono **tipizzate in Rust** (una `struct Settings` con valori di default e validazione, generata anche in TypeScript): la tabella salva solo i valori diversi dal default, così aggiungere un'impostazione non richiede migrazioni. Alcuni esempi delle chiavi (elenco completo in [UI_SPEC.md §12](UI_SPEC.md#12-impostazioni)):
 
 ```json
@@ -625,6 +627,7 @@ Le impostazioni sono **tipizzate in Rust** (una `struct Settings` con valori di 
     "sensitivity": 1.0, "mouse_drag": false
   },
   "compose.undo_send_seconds": 10,
+  "updates.auto_check": true,
   "privacy.avatar_sources": ["contact", "gravatar", "libravatar", "bimi", "favicon"]
 }
 ```
