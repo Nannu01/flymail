@@ -98,6 +98,16 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      # OpenSSL (vendored for SQLCipher) is configured with Perl. Under the Git Bash used by
+      # `shell: bash`, the MSYS Perl lacks modules OpenSSL needs: use the runner's native one.
+      - name: Use Strawberry Perl for OpenSSL
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          perl=C:/Strawberry/perl/bin/perl.exe
+          test -x "$perl"
+          echo "OPENSSL_SRC_PERL=$perl" >> "$GITHUB_ENV"
+
       - run: pnpm install --frozen-lockfile
 
       # Our own certificate (D21): the same one for every version, so the macOS keychain keeps
