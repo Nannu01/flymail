@@ -1123,7 +1123,7 @@ dependencies = [
 
 [[package]]
 name = "flymail"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "flymail-auth",
@@ -1155,7 +1155,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-auth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flymail-core",
  "keyring",
@@ -1165,21 +1165,21 @@ dependencies = [
 
 [[package]]
 name = "flymail-calendar"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flymail-core",
 ]
 
 [[package]]
 name = "flymail-contacts"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flymail-core",
 ]
 
 [[package]]
 name = "flymail-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1189,32 +1189,32 @@ dependencies = [
 
 [[package]]
 name = "flymail-mail"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flymail-core",
 ]
 
 [[package]]
 name = "flymail-mcp-bridge"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "flymail-mcp-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flymail-core",
 ]
 
 [[package]]
 name = "flymail-net"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flymail-core",
 ]
 
 [[package]]
 name = "flymail-store"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flymail-core",
  "getrandom 0.4.4",
@@ -1229,7 +1229,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-tls-legacy"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "fnv"
