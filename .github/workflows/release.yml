@@ -51,14 +51,20 @@ jobs:
             exit 1
           fi
           if [ -z "${id:-}" ]; then
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \
-              --title "Flymail ${GITHUB_REF_NAME#v}"
-            read -r id draft <<< "$(find_id)"
+            # The API answers with the new release's id. (Looking it up in the list right
+            # after creating it is not reliable: a fresh draft may not be listed yet.)
+            id="$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$GITHUB_REF_NAME" -f name="Flymail ${GITHUB_REF_NAME#v}" \
+              -F draft=true -F generate_release_notes=true --jq .id)"
           else
             # Assets from the failed run would clash with the new upload.
             for asset in $(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" --jq '.[].id'); do
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset"
             done
+          fi
+          if ! [[ "${id:-}" =~ ^[0-9]+$ ]]; then
+            echo "::error::could not determine the release id"
+            exit 1
           fi
           echo "release_id=$id" >> "$GITHUB_OUTPUT"
 
@@ -67,8 +73,8 @@ jobs:
     needs: create
     strategy:
       fail-fast: true
-      # One at a time: both jobs update the same latest.json.
-      max-parallel: 1
+      # Both jobs add their platform to the same latest.json. If their updates ever overlap
+      # and one is lost, the publish job finds a platform missing and leaves the draft as is.
       matrix:
         include:
           - name: macOS universal
