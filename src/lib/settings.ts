@@ -1,0 +1,38 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+
+import { DEFAULT_SETTINGS, type Appearance, type AppSettings } from "@/lib/settings-model";
+import { api } from "@/lib/tauri";
+
+const KEY = ["settings"] as const;
+
+/** Current settings; defaults until the first load completes (or if the database is down). */
+export function useSettings(): AppSettings {
+  const { data } = useQuery({ queryKey: KEY, queryFn: api.getSettings, staleTime: Infinity });
+  return data ?? DEFAULT_SETTINGS;
+}
+
+/** Updates settings optimistically, then stores them; rolls back and warns on failure. */
+export function useUpdateSettings() {
+  const client = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: api.saveSettings,
+    onMutate: async (next: AppSettings) => {
+      await client.cancelQueries({ queryKey: KEY });
+      const previous = client.getQueryData<AppSettings>(KEY);
+      client.setQueryData(KEY, next);
+      return { previous };
+    },
+    onError: (_err, _next, ctx) => {
+      if (ctx?.previous) client.setQueryData(KEY, ctx.previous);
+      toast.error("Impossibile salvare le impostazioni");
+    },
+    onSuccess: (saved) => client.setQueryData(KEY, saved),
+  });
+
+  const current = () => client.getQueryData<AppSettings>(KEY) ?? DEFAULT_SETTINGS;
+  return {
+    setAppearance: (patch: Partial<Appearance>) =>
+      mutation.mutate({ ...current(), appearance: { ...current().appearance, ...patch } }),
+  };
+}

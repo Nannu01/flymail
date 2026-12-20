@@ -1,0 +1,89 @@
+import { useQuery } from "@tanstack/react-query";
+import { DatabaseZap, KeyRound, LockKeyhole, RefreshCw } from "lucide-react";
+import { useEffect } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { AppShell } from "@/features/shell/app-shell";
+import type { DbFailure } from "@/lib/bindings";
+import { api } from "@/lib/tauri";
+import { useApplyAppearance } from "@/lib/theme";
+
+export function App() {
+  useApplyAppearance();
+  const info = useQuery({ queryKey: ["app-info"], queryFn: api.appInfo, staleTime: Infinity });
+
+  // Show the (initially hidden) window once the first real screen is committed. Not
+  // requestAnimationFrame: a hidden WebView does not paint, so it would never fire.
+  useEffect(() => {
+    if (!info.isFetched) return;
+    const id = setTimeout(() => {
+      api.frontendReady().catch(() => undefined);
+    }, 0);
+    return () => clearTimeout(id);
+  }, [info.isFetched]);
+
+  if (!info.data) return <div className="h-full bg-canvas" />;
+  const db = info.data.database;
+
+  return (
+    <TooltipProvider delayDuration={500}>
+      {db.status === "ready" ? <AppShell /> : <DatabaseError failure={db} />}
+      <Toaster position="bottom-center" />
+    </TooltipProvider>
+  );
+}
+
+const FAILURE_TEXT: Record<
+  DbFailure["reason"],
+  { title: string; body: string; icon: typeof KeyRound }
+> = {
+  keyMissing: {
+    title: "Chiave del database non trovata",
+    body: "Il database esiste ma la sua chiave non è più nel portachiavi del sistema. Senza la chiave i dati locali non si possono leggere: se l'hai rimossa per errore, ripristinala dal backup del portachiavi. In alternativa puoi ripartire da zero, perché la posta si riscarica dagli account.",
+    icon: KeyRound,
+  },
+  wrongKey: {
+    title: "Chiave del database non valida",
+    body: "La chiave nel portachiavi non apre il database. Può succedere se il portachiavi è stato ripristinato da un altro computer.",
+    icon: LockKeyhole,
+  },
+  tooNew: {
+    title: "Database creato da una versione più recente",
+    body: "Questo database è stato aggiornato da una versione di Flymail più nuova di quella installata. Aggiorna Flymail per continuare.",
+    icon: DatabaseZap,
+  },
+  keychainUnavailable: {
+    title: "Portachiavi non disponibile",
+    body: "Flymail tiene la chiave del database nel portachiavi del sistema (Portachiavi su macOS, Gestione credenziali su Windows), che ora non risponde. Sblocca il portachiavi e riprova.",
+    icon: KeyRound,
+  },
+  other: {
+    title: "Impossibile aprire il database",
+    body: "Si è verificato un errore aprendo il database locale.",
+    icon: DatabaseZap,
+  },
+};
+
+function DatabaseError({ failure }: { failure: DbFailure }) {
+  const text = FAILURE_TEXT[failure.reason];
+  const Icon = text.icon;
+  return (
+    <div className="flex h-full items-center justify-center bg-canvas p-6" data-tauri-drag-region>
+      <div className="flex max-w-lg flex-col items-start gap-4 rounded-island border bg-island p-8 shadow-island">
+        <div className="flex size-11 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
+          <Icon className="size-5" />
+        </div>
+        <h1 className="font-display text-xl font-semibold tracking-tight">{text.title}</h1>
+        <p className="text-sm leading-6 text-muted-foreground">{text.body}</p>
+        <pre className="w-full overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs text-muted-foreground">
+          {failure.message}
+        </pre>
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          <RefreshCw /> Riprova
+        </Button>
+      </div>
+    </div>
+  );
+}
