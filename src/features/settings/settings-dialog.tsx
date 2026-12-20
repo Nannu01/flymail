@@ -33,6 +33,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useMail } from "@/features/mail/store";
+import { AccountsSection } from "@/features/settings/accounts-section";
 import { Row } from "@/features/settings/row";
 import { UpdatesSection } from "@/features/settings/updates-section";
 import { ACCENT_CHOICES } from "@/lib/accent";
@@ -62,7 +63,7 @@ type SectionId =
 const SECTIONS: { id: SectionId; label: string; icon: LucideIcon; phase?: string }[] = [
   { id: "general", label: "Generale", icon: Settings2, phase: "7" },
   { id: "appearance", label: "Aspetto", icon: Palette },
-  { id: "accounts", label: "Account", icon: UserRound, phase: "2" },
+  { id: "accounts", label: "Account", icon: UserRound },
   { id: "inbox", label: "Posta in arrivo", icon: Inbox, phase: "2" },
   { id: "gestures", label: "Gesti", icon: Hand, phase: "3" },
   { id: "compose", label: "Composizione", icon: PenLine, phase: "3" },
@@ -124,6 +125,7 @@ export function SettingsDialog() {
             {current.label}
           </h2>
           {section === "appearance" && <AppearanceSection />}
+          {section === "accounts" && <AccountsSection />}
           {section === "updates" && <UpdatesSection />}
           {section === "about" && <AboutSection />}
           {current.phase && (

@@ -7,12 +7,15 @@ import {
   FilePen,
   Inbox,
   Mail,
+  Mails,
+  Plus,
   PanelLeftClose,
   PanelLeftOpen,
   Send,
   Settings,
   SquarePen,
   Star,
+  Tag,
   Trash2,
   TriangleAlert,
   type LucideIcon,
@@ -24,7 +27,8 @@ import { AccountBubble, AccountDot } from "@/components/mail/account-mark";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { accounts, useFolders, useMail, type Section } from "@/features/mail/store";
+import { useAccounts, useFolders, useSyncProgress } from "@/features/mail/data";
+import { useMail, type Section } from "@/features/mail/store";
 import type { Folder, FolderRole } from "@/features/mail/types";
 import { MOD } from "@/lib/platform";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
@@ -40,15 +44,17 @@ export const SIDEBAR_WIDE = 232;
  */
 export const SIDEBAR_NARROW = 88;
 
-const ROLE_ICON: Record<FolderRole | "custom", LucideIcon> = {
+const ROLE_ICON: Record<FolderRole, LucideIcon> = {
   inbox: Inbox,
   starred: Star,
+  important: Star,
   drafts: FilePen,
   sent: Send,
+  all: Mails,
   archive: Archive,
   trash: Trash2,
   spam: TriangleAlert,
-  custom: Inbox,
+  custom: Tag,
 };
 
 const SECTIONS: { id: Section; label: string; icon: LucideIcon }[] = [
@@ -196,12 +202,7 @@ export function Sidebar() {
           collapsed && "flex-col px-0",
         )}
       >
-        {!collapsed && (
-          <span className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
-            <span className="size-1.5 shrink-0 rounded-full bg-success" />
-            <span className="truncate">Dati di prova</span>
-          </span>
-        )}
+        {!collapsed && <SyncStatus />}
         <WithTooltip show label="Impostazioni">
           <Button
             variant="ghost"
@@ -218,13 +219,52 @@ export function Sidebar() {
   );
 }
 
+/** Sync state at the bottom of the sidebar: progress of a first sync, or the account status. */
+function SyncStatus() {
+  const { accounts } = useAccounts();
+  const progress = useSyncProgress();
+  const running = progress.filter((p) => p.total > 0);
+  const done = running.reduce((s, p) => s + p.done, 0);
+  const total = running.reduce((s, p) => s + p.total, 0);
+  const problems = accounts.filter((a) => ["auth_required", "error", "offline"].includes(a.status));
+  let dot = "bg-success";
+  let text = accounts.length === 0 ? "Nessun account" : "Aggiornato";
+  if (total > 0) {
+    dot = "bg-primary animate-pulse";
+    text = `Sincronizzazione ${done.toLocaleString("it-IT")} di ${total.toLocaleString("it-IT")}`;
+  } else if (accounts.some((a) => a.status === "syncing")) {
+    dot = "bg-primary animate-pulse";
+    text = "Sincronizzazione…";
+  } else if (problems.length > 0) {
+    dot = "bg-warning";
+    text =
+      problems.length === 1 ? `${problems[0]!.label}: da controllare` : "Account da controllare";
+  }
+  return (
+    <span className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground">
+      <span className="flex items-center gap-2">
+        <span className={cn("size-1.5 shrink-0 rounded-full", dot)} />
+        <span className="truncate">{text}</span>
+      </span>
+      {total > 0 && (
+        <span className="h-0.5 overflow-hidden rounded-full bg-border">
+          <span
+            className="block h-full bg-primary transition-[width]"
+            style={{ width: `${Math.round((done / total) * 100)}%` }}
+          />
+        </span>
+      )}
+    </span>
+  );
+}
+
 function FolderItem({ folder, indent = false }: { folder: Folder; indent?: boolean }) {
-  const active = useMail((s) => s.folderId === folder.id && s.section === "mail");
+  const active = useMail((s) => s.folderId === folder.key && s.section === "mail");
   const setFolder = useMail((s) => s.setFolder);
   const Icon = ROLE_ICON[folder.role];
   return (
     <button
-      onClick={() => setFolder(folder.id)}
+      onClick={() => setFolder(folder.key)}
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm text-foreground/85 transition-colors hover:bg-hover",
@@ -232,7 +272,11 @@ function FolderItem({ folder, indent = false }: { folder: Folder; indent?: boole
         active && "bg-selection font-medium text-foreground",
       )}
     >
-      <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+      <Icon
+        className="size-4 shrink-0 text-muted-foreground"
+        strokeWidth={1.75}
+        style={folder.color ? { color: folder.color } : undefined}
+      />
       <span className="min-w-0 flex-1 truncate">{folder.name}</span>
       {folder.unread > 0 && (
         <span className="text-xs font-medium text-muted-foreground tabular">
@@ -245,6 +289,8 @@ function FolderItem({ folder, indent = false }: { folder: Folder; indent?: boole
 
 function MailNav() {
   const folders = useFolders();
+  const { accounts } = useAccounts();
+  const openWizard = useMail((s) => s.openWizard);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const unified = folders.filter((f) => f.accountId === null);
 
@@ -255,7 +301,7 @@ function MailNav() {
           Posta unificata
         </div>
         {unified.map((f) => (
-          <FolderItem key={f.id} folder={f} />
+          <FolderItem key={f.key} folder={f} />
         ))}
       </div>
       {accounts.map((account) => {
@@ -291,19 +337,27 @@ function MailNav() {
             {isOpen &&
               folders
                 .filter((f) => f.accountId === account.id)
-                .map((f) => <FolderItem key={f.id} folder={f} indent />)}
+                .map((f) => <FolderItem key={f.key} folder={f} indent />)}
           </div>
         );
       })}
+      <button
+        onClick={() => openWizard()}
+        className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+      >
+        <Plus className="size-4 shrink-0" strokeWidth={1.75} />
+        Aggiungi account
+      </button>
     </div>
   );
 }
 
 function CollapsedMailNav() {
   const folders = useFolders();
+  const { accounts } = useAccounts();
   const folderId = useMail((s) => s.folderId);
   const setFolder = useMail((s) => s.setFolder);
-  const unifiedInbox = folders.find((f) => f.id === "all:inbox");
+  const unifiedInbox = folders.find((f) => f.key === "all:inbox");
 
   return (
     <div className="flex flex-col items-center gap-1.5 pt-1">
@@ -322,15 +376,15 @@ function CollapsedMailNav() {
       </WithTooltip>
       <div className="my-1 h-px w-8 bg-border" />
       {accounts.map((account) => {
-        const inbox = folders.find((f) => f.id === `${account.id}:inbox`);
+        const inbox = folders.find((f) => f.accountId === account.id && f.role === "inbox");
         return (
           <WithTooltip key={account.id} show label={`${account.label} · ${account.email}`}>
             <button
               aria-label={`Posta in arrivo di ${account.label}`}
-              onClick={() => setFolder(`${account.id}:inbox`)}
+              onClick={() => inbox && setFolder(inbox.key)}
               className={cn(
                 "relative flex size-10 items-center justify-center rounded-lg hover:bg-hover",
-                folderId === `${account.id}:inbox` && "bg-selection",
+                inbox && folderId === inbox.key && "bg-selection",
               )}
             >
               <AccountBubble account={account} />

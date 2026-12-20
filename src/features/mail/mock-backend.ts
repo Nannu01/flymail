@@ -1,0 +1,214 @@
+/**
+ * In-memory stand-in for the Rust mail commands, used when the UI runs in a plain browser
+ * (Vite preview, unit tests). Same shapes as the real commands, built on the fake mailbox.
+ */
+import type {
+  Account_Serialize,
+  CategoryCount,
+  Folder_Serialize,
+  MessageBody,
+  Thread_Serialize,
+  ThreadDetail_Serialize,
+  ThreadListQuery_Deserialize,
+} from "@/lib/bindings";
+
+import { FAKE_ACCOUNTS, generateThreads, type FakeThread } from "./fake-data";
+
+const THREAD_COUNT = 50_000;
+
+/** Mock folder ids: account * 10 + role index. */
+const ROLES = [
+  ["inbox", "Posta in arrivo"],
+  ["starred", "Speciali"],
+  ["drafts", "Bozze"],
+  ["sent", "Inviati"],
+  ["all", "Tutti i messaggi"],
+  ["trash", "Cestino"],
+  ["spam", "Spam"],
+] as const;
+
+type MockState = {
+  accounts: Account_Serialize[];
+  threads: FakeThread[];
+  folderOf: Map<number, Set<number>>;
+};
+
+let state: MockState | null = null;
+
+function accountNumber(id: string): number {
+  return FAKE_ACCOUNTS.findIndex((a) => a.id === id) + 1;
+}
+
+function folderId(account: number, role: (typeof ROLES)[number][0]): number {
+  return account * 10 + ROLES.findIndex(([r]) => r === role);
+}
+
+function load(): MockState {
+  if (state) return state;
+  const threads = generateThreads(THREAD_COUNT);
+  const folderOf = new Map<number, Set<number>>();
+  for (const t of threads) {
+    const acc = accountNumber(t.accountId);
+    const set = new Set([folderId(acc, "all")]);
+    if (t.folderRole === "inbox") set.add(folderId(acc, "inbox"));
+    if (t.folderRole === "sent") set.add(folderId(acc, "sent"));
+    if (t.starred) set.add(folderId(acc, "starred"));
+    folderOf.set(t.id, set);
+  }
+  const accounts = FAKE_ACCOUNTS.map((a, i) => ({
+    id: i + 1,
+    provider: a.id === "gmail" ? "gmail" : "imap",
+    email: a.email,
+    displayName: "Niccolò",
+    label: a.label,
+    color: a.color,
+    status: "ok",
+    statusDetail: null,
+  }));
+  state = { accounts, threads, folderOf };
+  return state;
+}
+
+function toBackend(t: FakeThread): Thread_Serialize {
+  return {
+    id: t.id,
+    accountId: accountNumber(t.accountId),
+    subject: t.subject,
+    snippet: t.snippet,
+    participants: t.participants.map((p) => ({ name: p.name, email: p.email })),
+    lastMessageAt: t.lastMessageAt,
+    messageCount: t.messageCount,
+    unreadCount: t.unread ? 1 : 0,
+    starred: t.starred,
+    hasInvite: t.hasInvite,
+    attachmentCount: t.attachments.length,
+    attachments: t.attachments.slice(0, 2),
+    category: t.category,
+  };
+}
+
+function inFolders(t: FakeThread, folders: Set<number>): boolean {
+  for (const f of load().folderOf.get(t.id) ?? []) if (folders.has(f)) return true;
+  return false;
+}
+
+const escape = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+export const mockMail = {
+  async listAccounts(): Promise<Account_Serialize[]> {
+    return load().accounts;
+  },
+
+  async listFolders(): Promise<Folder_Serialize[]> {
+    const { accounts, threads, folderOf } = load();
+    return accounts.flatMap((a) =>
+      ROLES.map(([role, name]) => {
+        const id = folderId(a.id, role);
+        const inFolder = threads.filter((t) => folderOf.get(t.id)?.has(id));
+        return {
+          id,
+          accountId: a.id,
+          remoteId: role.toUpperCase(),
+          name,
+          role,
+          color: null,
+          hidden: false,
+          total: inFolder.length,
+          unread: inFolder.filter((t) => t.unread).length,
+        };
+      }),
+    );
+  },
+
+  async listThreads(q: ThreadListQuery_Deserialize): Promise<Thread_Serialize[]> {
+    const folders = new Set(q.folders);
+    const after = q.after;
+    const out: Thread_Serialize[] = [];
+    for (const t of load().threads) {
+      if (
+        after &&
+        (t.lastMessageAt > after.at || (t.lastMessageAt === after.at && t.id >= after.id))
+      )
+        continue;
+      if (!inFolders(t, folders)) continue;
+      if (q.category && t.category !== q.category) continue;
+      if (q.filter === "unread" && !t.unread) continue;
+      if (q.filter === "read" && t.unread) continue;
+      if (q.filter === "attachments" && t.attachments.length === 0) continue;
+      out.push(toBackend(t));
+      if (out.length >= q.limit) break;
+    }
+    return out;
+  },
+
+  async categoryCounts(folderIds: number[]): Promise<CategoryCount[]> {
+    const folders = new Set(folderIds);
+    const counts = new Map<string, CategoryCount>();
+    for (const t of load().threads) {
+      if (!inFolders(t, folders)) continue;
+      const c = counts.get(t.category) ?? { category: t.category, total: 0, unread: 0 };
+      c.total++;
+      if (t.unread) c.unread++;
+      counts.set(t.category, c);
+    }
+    return [...counts.values()];
+  },
+
+  async getThread(id: number): Promise<ThreadDetail_Serialize> {
+    const t = load().threads.find((x) => x.id === id);
+    if (!t) throw { kind: "notFound", message: "thread not found" };
+    const thread = toBackend(t);
+    const me = { name: "Niccolò", email: FAKE_ACCOUNTS.find((a) => a.id === t.accountId)!.email };
+    const messages = Array.from({ length: t.messageCount }, (_, i) => {
+      const last = i === t.messageCount - 1;
+      const from = i % 2 === 0 || last ? t.participants[0]! : me;
+      return {
+        id: id * 100 + i,
+        accountId: thread.accountId,
+        threadId: id,
+        subject: i === 0 ? t.subject : `Re: ${t.subject}`,
+        from: { name: from.name, email: from.email },
+        to: [me],
+        cc: [],
+        replyTo: [],
+        receivedAt: t.lastMessageAt - (t.messageCount - 1 - i) * 3_600_000,
+        snippet: t.snippet,
+        isRead: !(last && t.unread),
+        isStarred: t.starred,
+        isDraft: false,
+        hasCalendarInvite: false,
+        listUnsubscribe: null,
+        category: t.category,
+        categorySource: "heuristic" as const,
+        categoryReason: "heuristic:mock",
+        attachments: last
+          ? t.attachments.map((a, n) => ({
+              id: id * 100 + n,
+              messageId: id * 100 + i,
+              filename: a.name,
+              mimeType: "application/octet-stream",
+              size: a.size,
+              contentId: null,
+              isInline: false,
+              kind: a.kind,
+            }))
+          : [],
+      };
+    });
+    return { thread, messages };
+  },
+
+  async getMessageBody(id: number): Promise<MessageBody> {
+    const t = load().threads.find((x) => x.id === Math.floor(id / 100));
+    const sender = t?.participants[0]?.name.split(" ")[0] ?? "";
+    const text = `Ciao,\n\n${t?.snippet ?? ""}\n\nSe hai domande scrivimi pure: trovi i dettagli su https://www.polito.it\n\nA presto,\n${sender}`;
+    return {
+      html: `<div class="flymail-plain">${escape(text).replace(/\n/g, "<br>")}</div>`,
+      plain: true,
+      remoteImages: 0,
+      imagesShown: false,
+      trackersBlocked: 0,
+    };
+  },
+};

@@ -1,35 +1,63 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Archive,
   ArrowLeft,
   Download,
   Folder,
-  ImageIcon,
+  Forward,
+  ImageOff,
+  Loader2,
   Mail,
   MailOpen,
   MoreHorizontal,
-  Forward,
   Reply,
   ReplyAll,
+  ShieldCheck,
   Star,
   Tag,
   Trash2,
 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { AccountBadge } from "@/components/mail/account-mark";
-import { AttachmentCard } from "@/components/mail/attachment";
+import { AttachmentCard, AttachmentTile } from "@/components/mail/attachment";
 import { SenderAvatar } from "@/components/mail/sender-avatar";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { CommandError, MessageBody } from "@/lib/bindings";
 import { formatSize } from "@/lib/attachments";
 import { listDate, longDate } from "@/lib/format";
+import { api, isTauri } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
-import { accounts, useMail } from "./store";
-import type { Category, ThreadSummary } from "./types";
+import { mailKeys, useAccounts, useMessageBody, useThreadDetail } from "./data";
+import { MessageFrame } from "./message-frame";
+import { recipientsLine } from "./people";
+import { useMail } from "./store";
+import {
+  personOf,
+  toSummary,
+  type Account,
+  type Attachment,
+  type Category,
+  type Message,
+  type ThreadSummary,
+} from "./types";
 
 const CATEGORY_LABEL: Record<Category, string> = {
   people: "Persone",
@@ -38,14 +66,27 @@ const CATEGORY_LABEL: Record<Category, string> = {
   newsletters: "Newsletter",
 };
 
-const FAKE_BODY = [
-  "Ti scrivo per aggiornarti sugli ultimi sviluppi: abbiamo chiuso la prima parte del lavoro e adesso possiamo concentrarci sui dettagli che mancano.",
-  "Se hai domande o vuoi che ne parliamo a voce, fammi sapere quando sei libero questa settimana. Martedì pomeriggio e giovedì mattina andrebbero bene per me.",
-  "Grazie ancora per la disponibilità,",
-];
+const later = () => toast("Le azioni sui messaggi arrivano nella fase 3");
+const reply = () => toast("La risposta arriva nella fase 3");
+
+/** URL of an image attachment, served by the backend (`src-tauri/src/protocols.rs`). */
+function attachmentUrl(id: number): string {
+  const windows = typeof navigator !== "undefined" && /Win/.test(navigator.platform);
+  return windows ? `http://flymail-att.localhost/${id}` : `flymail-att://localhost/${id}`;
+}
+
+function errorText(e: unknown): string {
+  const kind = (e as CommandError | undefined)?.kind;
+  if (kind === "accountUnavailable") return "L'account non è collegato: ricollegalo per leggere.";
+  if (kind === "network") return "Non riesco a raggiungere il server. Riprova tra poco.";
+  if (kind === "googleRevoked") return "Google ha revocato l'accesso: ricollega l'account.";
+  return "Non è stato possibile caricare il messaggio.";
+}
 
 export function Reader({ onBack }: { onBack?: () => void }) {
-  const thread = useMail((s) => s.threads.find((t) => t.id === s.selectedId) ?? null);
+  const selectedId = useMail((s) => s.selectedId);
+  const detail = useThreadDetail(selectedId);
+  const thread = detail.data ? toSummary(detail.data.thread) : null;
 
   return (
     <section
@@ -53,7 +94,7 @@ export function Reader({ onBack }: { onBack?: () => void }) {
       className="flex h-full min-w-0 flex-col overflow-hidden rounded-island border bg-island shadow-island"
     >
       <AnimatePresence mode="wait" initial={false}>
-        {thread ? (
+        {selectedId !== null && thread && detail.data ? (
           <motion.div
             key={thread.id}
             className="flex min-h-0 flex-1 flex-col"
@@ -64,7 +105,7 @@ export function Reader({ onBack }: { onBack?: () => void }) {
           >
             <Toolbar thread={thread} onBack={onBack} />
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <ThreadView thread={thread} />
+              <ThreadView thread={thread} messages={detail.data.messages} />
             </div>
           </motion.div>
         ) : (
@@ -76,8 +117,14 @@ export function Reader({ onBack }: { onBack?: () => void }) {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
           >
-            <Mail className="size-10" strokeWidth={1.1} />
-            <p className="text-sm">Seleziona una conversazione</p>
+            {selectedId !== null && detail.isLoading ? (
+              <Loader2 className="size-6 animate-spin" />
+            ) : (
+              <>
+                <Mail className="size-10" strokeWidth={1.1} />
+                <p className="text-sm">Seleziona una conversazione</p>
+              </>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -115,29 +162,24 @@ function ToolButton({
 }
 
 function Toolbar({ thread, onBack }: { thread: ThreadSummary; onBack?: () => void }) {
-  const remove = useMail((s) => s.remove);
-  const toggleRead = useMail((s) => s.toggleRead);
-  const toggleStar = useMail((s) => s.toggleStar);
-  const later = () => toast("Questa azione arriva nella fase 3");
-  const reply = () => toast("La risposta arriva nella fase 3");
   return (
     <div data-tauri-drag-region className="flex h-12 shrink-0 items-center gap-0.5 border-b px-3">
       {onBack && <ToolButton label="Torna alla lista (Esc)" icon={ArrowLeft} onClick={onBack} />}
-      <ToolButton label="Archivia (E)" icon={Archive} onClick={() => remove(thread.id)} />
-      <ToolButton label="Cestina (#)" icon={Trash2} onClick={() => remove(thread.id)} />
+      <ToolButton label="Archivia (E)" icon={Archive} onClick={later} />
+      <ToolButton label="Cestina (#)" icon={Trash2} onClick={later} />
       <Separator orientation="vertical" className="mx-1 !h-5" />
       <ToolButton label="Sposta in… (V)" icon={Folder} onClick={later} />
       <ToolButton label="Etichetta… (L)" icon={Tag} onClick={later} />
       <ToolButton
         label={thread.unread ? "Segna come letto" : "Segna come non letto"}
         icon={thread.unread ? MailOpen : Mail}
-        onClick={() => toggleRead(thread.id)}
+        onClick={later}
       />
       <ToolButton
         label={thread.starred ? "Togli speciale" : "Speciale (S)"}
         icon={Star}
         active={thread.starred}
-        onClick={() => toggleStar(thread.id)}
+        onClick={later}
       />
       <Separator orientation="vertical" className="mx-1 !h-5" />
       <ToolButton label="Rispondi (R)" icon={Reply} onClick={reply} />
@@ -149,106 +191,333 @@ function Toolbar({ thread, onBack }: { thread: ThreadSummary; onBack?: () => voi
   );
 }
 
-function ThreadView({ thread }: { thread: ThreadSummary }) {
-  const account = accounts.find((a) => a.id === thread.accountId)!;
-  const sender = thread.participants[0]!;
-  const images = thread.attachments.filter((a) => a.kind === "image");
-  const files = thread.attachments.filter((a) => a.kind !== "image");
-  const saveAll = () => toast("Il salvataggio degli allegati arriva nella fase 2");
+function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Message[] }) {
+  const { accounts } = useAccounts();
+  const account = accounts.find((a) => a.id === thread.accountId);
+  const last = messages[messages.length - 1];
+  // The last message and the unread ones start open; the others are one line each.
+  const [open, setOpen] = useState<Set<number>>(
+    () =>
+      new Set(messages.filter((m, i) => i === messages.length - 1 || !m.isRead).map((m) => m.id)),
+  );
+  const [showAll, setShowAll] = useState(messages.length <= 4);
+  const hidden = showAll ? [] : messages.slice(1, -2).filter((m) => !open.has(m.id));
+  const hiddenIds = new Set(hidden.map((m) => m.id));
 
   return (
-    <article className="mx-auto flex max-w-3xl flex-col gap-5 px-8 pt-6 pb-10">
+    <article className="mx-auto flex max-w-3xl flex-col gap-4 px-8 pt-6 pb-10">
       <header className="flex flex-col gap-2.5">
-        <h2 className="font-display text-2xl leading-8 font-semibold tracking-tight text-balance">
+        <h2 className="font-display text-2xl leading-8 font-semibold tracking-tight text-balance select-text">
           {thread.subject}
         </h2>
         <div className="flex flex-wrap items-center gap-1.5">
-          <AccountBadge account={account} />
-          <Badge variant="secondary" className="rounded-full font-normal">
+          {account && <AccountBadge account={account} />}
+          <Badge
+            variant="secondary"
+            className="rounded-full font-normal"
+            title={last?.categoryReason ? `Motivo: ${last.categoryReason}` : undefined}
+          >
             {CATEGORY_LABEL[thread.category]}
           </Badge>
         </div>
       </header>
 
-      {thread.messageCount > 1 && (
-        <button className="flex items-center gap-3 rounded-xl border border-dashed px-4 py-2.5 text-left text-sm text-muted-foreground hover:bg-hover">
-          <span className="flex -space-x-2">
-            {thread.participants.map((p) => (
-              <SenderAvatar key={p.email} person={p} size={22} className="ring-2 ring-island" />
-            ))}
-          </span>
-          {thread.messageCount - 1} messaggi precedenti
-        </button>
+      {messages.map((m, i) => {
+        if (hiddenIds.has(m.id)) {
+          if (m.id !== hidden[0]!.id) return null;
+          return (
+            <button
+              key="more"
+              onClick={() => setShowAll(true)}
+              className="flex items-center gap-3 rounded-xl border border-dashed px-4 py-2 text-left text-sm text-muted-foreground hover:bg-hover"
+            >
+              {hidden.length} messaggi precedenti
+            </button>
+          );
+        }
+        return open.has(m.id) ? (
+          <MessageView
+            key={m.id}
+            message={m}
+            account={account}
+            onCollapse={
+              i < messages.length - 1
+                ? () => setOpen((s) => new Set([...s].filter((x) => x !== m.id)))
+                : undefined
+            }
+          />
+        ) : (
+          <CollapsedMessage
+            key={m.id}
+            message={m}
+            onOpen={() => setOpen((s) => new Set(s).add(m.id))}
+          />
+        );
+      })}
+    </article>
+  );
+}
+
+function CollapsedMessage({ message: m, onOpen }: { message: Message; onOpen: () => void }) {
+  const sender = personOf(m.from, m.category !== "people");
+  return (
+    <button
+      onClick={onOpen}
+      className="flex items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-hover"
+    >
+      <SenderAvatar person={sender} size={28} />
+      <span className="w-36 shrink-0 truncate text-sm font-medium">{sender.name}</span>
+      <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{m.snippet}</span>
+      <span className="shrink-0 text-xs text-muted-foreground tabular">
+        {listDate(m.receivedAt)}
+      </span>
+    </button>
+  );
+}
+
+function MessageView({
+  message: m,
+  account,
+  onCollapse,
+}: {
+  message: Message;
+  account: Account | undefined;
+  onCollapse?: () => void;
+}) {
+  const sender = personOf(m.from, m.category !== "people");
+  const body = useMessageBody(m.id, true);
+  const files = m.attachments.filter((a) => !a.isInline);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-start gap-3" onClick={onCollapse}>
+        <SenderAvatar person={sender} size={40} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline gap-2">
+            <span className="truncate font-semibold" title={sender.email}>
+              {sender.name}
+            </span>
+            <span className="truncate text-xs text-muted-foreground select-text">
+              {sender.email}
+            </span>
+            <span
+              className="ml-auto shrink-0 text-xs text-muted-foreground tabular"
+              title={longDate(m.receivedAt)}
+            >
+              {listDate(m.receivedAt)}
+            </span>
+          </div>
+          <div className="truncate text-xs text-muted-foreground">
+            {recipientsLine(m, account?.email ?? "")}
+          </div>
+        </div>
+      </div>
+
+      <div className="pl-[52px] select-text">
+        {body.isLoading ? (
+          <div className="flex flex-col gap-2 py-2" aria-label="Caricamento del messaggio">
+            <div className="h-3 w-4/5 animate-pulse rounded bg-hover" />
+            <div className="h-3 w-3/5 animate-pulse rounded bg-hover" />
+            <div className="h-3 w-2/3 animate-pulse rounded bg-hover" />
+          </div>
+        ) : body.isError ? (
+          <div className="flex flex-col gap-2 text-sm text-muted-foreground">
+            <p>{m.snippet}</p>
+            <p className="text-destructive">{errorText(body.error)}</p>
+            <Button
+              size="xs"
+              variant="outline"
+              className="self-start"
+              onClick={() => void body.refetch()}
+            >
+              Riprova
+            </Button>
+          </div>
+        ) : body.data ? (
+          <div className="flex flex-col gap-2">
+            <ImagesBanner messageId={m.id} body={body.data} />
+            <MessageFrame body={body.data} title={`Messaggio di ${sender.name}`} />
+          </div>
+        ) : null}
+      </div>
+
+      {files.length > 0 && <Attachments message={m} files={files} />}
+    </div>
+  );
+}
+
+/** "Remote images blocked · Load · Always from this sender" (docs/UI_SPEC.md §5). */
+function ImagesBanner({ messageId, body }: { messageId: number; body: MessageBody }) {
+  const client = useQueryClient();
+  const show = async (scope: "once" | "sender") => {
+    await api.mail.showRemoteImages(messageId, scope);
+    await client.invalidateQueries({ queryKey: mailKeys.body(messageId) });
+  };
+  const blocked = body.remoteImages > 0 && !body.imagesShown;
+  if (!blocked && body.trackersBlocked === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] bg-hover px-3 py-1.5 text-xs text-muted-foreground">
+      {blocked && (
+        <>
+          <ImageOff className="size-3.5" strokeWidth={1.75} />
+          <span>Immagini remote bloccate</span>
+          <button
+            className="font-medium text-primary hover:underline"
+            onClick={() => void show("once")}
+          >
+            Carica
+          </button>
+          <button
+            className="font-medium text-primary hover:underline"
+            onClick={() => void show("sender")}
+          >
+            Sempre da questo mittente
+          </button>
+        </>
       )}
+      {body.trackersBlocked > 0 && (
+        <span className="ml-auto flex items-center gap-1" title="Pixel di tracciamento rimossi">
+          <ShieldCheck className="size-3.5" strokeWidth={1.75} />
+          {body.trackersBlocked === 1
+            ? "1 tracciatore bloccato"
+            : `${body.trackersBlocked} tracciatori bloccati`}
+        </span>
+      )}
+    </div>
+  );
+}
 
-      <div className="flex flex-col gap-5">
-        <div className="flex items-start gap-3">
-          <SenderAvatar person={sender} size={40} />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-baseline gap-2">
-              <span className="truncate font-semibold" title={sender.email}>
-                {sender.name}
-              </span>
-              <span className="truncate text-xs text-muted-foreground">{sender.email}</span>
-              <span
-                className="ml-auto shrink-0 text-xs text-muted-foreground tabular"
-                title={longDate(thread.lastMessageAt)}
-              >
-                {listDate(thread.lastMessageAt)}
-              </span>
-            </div>
-            <div className="text-xs text-muted-foreground">a me</div>
-          </div>
-        </div>
+function Attachments({ message, files }: { message: Message; files: Attachment[] }) {
+  const [viewer, setViewer] = useState<Attachment | null>(null);
+  const [suspicious, setSuspicious] = useState<{ id: number; reason: string } | null>(null);
+  const images = files.filter((a) => a.kind === "image");
+  const others = files.filter((a) => a.kind !== "image");
+  const size = files.reduce((s, a) => s + (a.size ?? 0), 0);
 
-        <div className="space-y-3 pl-[52px] text-base leading-[1.65] text-foreground/90 select-text">
-          <p>Ciao,</p>
-          <p>{thread.snippet}</p>
-          {FAKE_BODY.map((p) => (
-            <p key={p}>{p}</p>
-          ))}
-          <p>{sender.name.split(" ")[0]}</p>
-        </div>
+  const save = async (id: number, force = false) => {
+    try {
+      const r = await api.mail.saveAttachment(id, force);
+      if (r.outcome === "saved") toast.success("Allegato salvato", { description: r.path });
+      else if (r.outcome === "suspicious") setSuspicious({ id, reason: r.reason });
+      else if (!isTauri) toast("Il salvataggio funziona nell'app installata");
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  };
+  const saveAll = async () => {
+    try {
+      const r = await api.mail.saveAllAttachments(message.id);
+      if (r.cancelled) {
+        if (!isTauri) toast("Il salvataggio funziona nell'app installata");
+        return;
+      }
+      toast.success(r.saved === 1 ? "1 allegato salvato" : `${r.saved} allegati salvati`, {
+        description:
+          r.skipped.length > 0 ? `Programmi non salvati: ${r.skipped.join(", ")}` : undefined,
+      });
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  };
 
-        {(images.length > 0 || files.length > 0) && (
-          <div className="flex flex-col gap-3 pl-[52px]">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              {thread.attachments.length}{" "}
-              {thread.attachments.length === 1 ? "allegato" : "allegati"} ·{" "}
-              {formatSize(thread.attachments.reduce((s, a) => s + a.size, 0))}
-              <Button
-                variant="ghost"
-                size="xs"
-                className="ml-auto text-muted-foreground"
-                onClick={saveAll}
-              >
-                <Download /> Salva tutti
-              </Button>
-            </div>
-            {images.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {images.map((img, i) => (
-                  <div
-                    key={i}
-                    title={img.name}
-                    className="flex h-28 w-40 flex-col items-center justify-center gap-1 rounded-[10px] border bg-hover text-muted-foreground"
-                  >
-                    <ImageIcon className="size-6" strokeWidth={1.5} />
-                    <span className="max-w-[90%] truncate text-2xs">{img.name}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-            {files.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {files.map((f, i) => (
-                  <AttachmentCard key={i} attachment={f} />
-                ))}
-              </div>
-            )}
-          </div>
+  return (
+    <div className="flex flex-col gap-3 pl-[52px]">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        {files.length} {files.length === 1 ? "allegato" : "allegati"} · {formatSize(size)}
+        {files.length > 1 && (
+          <Button
+            variant="ghost"
+            size="xs"
+            className="ml-auto text-muted-foreground"
+            onClick={() => void saveAll()}
+          >
+            <Download /> Salva tutti
+          </Button>
         )}
       </div>
-    </article>
+      {images.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {images.map((img) => (
+            <ImageThumb key={img.id} image={img} onOpen={() => setViewer(img)} />
+          ))}
+        </div>
+      )}
+      {others.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {others.map((f) => (
+            <AttachmentCard
+              key={f.id}
+              attachment={{ name: f.filename, kind: f.kind, size: f.size ?? 0 }}
+              onSave={() => void save(f.id)}
+            />
+          ))}
+        </div>
+      )}
+
+      <Dialog open={viewer !== null} onOpenChange={(o) => !o && setViewer(null)}>
+        <DialogContent className="max-w-[min(90vw,1100px)] gap-3">
+          <DialogTitle className="truncate pr-8 text-sm">{viewer?.filename}</DialogTitle>
+          <DialogDescription className="sr-only">
+            Anteprima dell'immagine allegata
+          </DialogDescription>
+          {viewer && (
+            <>
+              <img
+                src={attachmentUrl(viewer.id)}
+                alt={viewer.filename}
+                className="max-h-[75vh] w-full rounded-lg object-contain"
+              />
+              <Button className="self-end" onClick={() => void save(viewer.id)}>
+                <Download /> Salva
+              </Button>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={suspicious !== null} onOpenChange={(o) => !o && setSuspicious(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Questo allegato è un programma</AlertDialogTitle>
+            <AlertDialogDescription>
+              {suspicious?.reason} Aprilo solo se lo aspettavi da questo mittente: i programmi
+              ricevuti per email sono il modo più comune per installare virus.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Non salvare</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => suspicious && void save(suspicious.id, true)}
+            >
+              Salva comunque
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function ImageThumb({ image, onOpen }: { image: Attachment; onOpen: () => void }) {
+  const [failed, setFailed] = useState(!isTauri);
+  return (
+    <button
+      onClick={onOpen}
+      title={`${image.filename} · ${formatSize(image.size ?? 0)}`}
+      className="relative flex h-28 w-40 items-center justify-center overflow-hidden rounded-[10px] border bg-hover"
+    >
+      {failed ? (
+        <AttachmentTile kind="image" filename={image.filename} />
+      ) : (
+        <img
+          src={attachmentUrl(image.id)}
+          alt={image.filename}
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className="size-full object-cover"
+        />
+      )}
+    </button>
   );
 }

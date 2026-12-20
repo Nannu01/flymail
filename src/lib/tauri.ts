@@ -5,14 +5,27 @@
 import { Channel } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
+import { mockMail } from "@/features/mail/mock-backend";
 import {
   commands,
+  type Account_Serialize,
   type AppInfo,
   type CommandError,
   type InstallProgress_Deserialize,
   type InstallProgress_Serialize,
   type Settings_Serialize,
   type UpdateCheck_Serialize,
+  type CategoryCount,
+  type Folder_Serialize,
+  type GoogleClientInfo_Serialize,
+  type ImageScope,
+  type MessageBody,
+  type SaveAllOutcome,
+  type SaveOutcome,
+  type SyncProgress,
+  type Thread_Serialize,
+  type ThreadDetail_Serialize,
+  type ThreadListQuery_Deserialize,
   type UpdateInfo_Serialize,
 } from "@/lib/bindings";
 import { DEFAULT_SETTINGS, normalizeSettings, type AppSettings } from "@/lib/settings-model";
@@ -21,6 +34,7 @@ export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in
 
 const MOCK_KEY = "flymail.mock.settings";
 const MOCK_TOKEN = "flymail.mock.update-token";
+const MOCK_GOOGLE = "flymail.mock.google-client";
 const MOCK_UPDATE_INFO: UpdateInfo_Serialize = {
   currentVersion: "0.1.0-browser",
   repository: "Nannu01/flymail",
@@ -82,6 +96,87 @@ export const api = {
       // The backend serializes the `_Serialize` shape; the generated parameter type is the
       // (looser) `_Deserialize` one.
       await commands.installUpdate(channel as unknown as Channel<InstallProgress_Deserialize>);
+    },
+  },
+
+  mail: {
+    async accounts(): Promise<Account_Serialize[]> {
+      return isTauri ? commands.listAccounts() : mockMail.listAccounts();
+    },
+    async folders(): Promise<Folder_Serialize[]> {
+      return isTauri ? commands.listFolders() : mockMail.listFolders();
+    },
+    async threads(query: ThreadListQuery_Deserialize): Promise<Thread_Serialize[]> {
+      return isTauri ? commands.listThreads(query) : mockMail.listThreads(query);
+    },
+    async categoryCounts(folders: number[]): Promise<CategoryCount[]> {
+      return isTauri ? commands.categoryCounts(folders) : mockMail.categoryCounts(folders);
+    },
+    async thread(id: number): Promise<ThreadDetail_Serialize> {
+      return isTauri ? commands.getThread(id) : mockMail.getThread(id);
+    },
+    async body(id: number): Promise<MessageBody> {
+      return isTauri ? commands.getMessageBody(id) : mockMail.getMessageBody(id);
+    },
+    async showRemoteImages(message: number, scope: ImageScope): Promise<void> {
+      if (isTauri) await commands.showRemoteImages(message, scope);
+    },
+    async syncStatus(): Promise<SyncProgress[]> {
+      return isTauri ? commands.syncStatus() : [];
+    },
+    async syncNow(account: number | null = null): Promise<void> {
+      if (isTauri) await commands.syncNow(account);
+    },
+    async saveAttachment(id: number, force = false): Promise<SaveOutcome> {
+      if (!isTauri) return { outcome: "cancelled" };
+      return commands.saveAttachment(id, force);
+    },
+    async saveAllAttachments(message: number): Promise<SaveAllOutcome> {
+      if (!isTauri) return { cancelled: true, saved: 0, skipped: [] };
+      return commands.saveAllAttachments(message);
+    },
+  },
+
+  accounts: {
+    async googleClient(): Promise<GoogleClientInfo_Serialize> {
+      if (isTauri) return commands.googleClientInfo();
+      return {
+        saved: localStorage.getItem(MOCK_GOOGLE) !== null,
+        clientId: localStorage.getItem(MOCK_GOOGLE),
+      };
+    },
+    async saveGoogleClient(
+      clientId: string,
+      clientSecret: string,
+    ): Promise<GoogleClientInfo_Serialize> {
+      if (isTauri) return commands.saveGoogleClient(clientId, clientSecret);
+      if (!clientId.trim().endsWith(".apps.googleusercontent.com"))
+        throw mockError("googleBadClient");
+      localStorage.setItem(MOCK_GOOGLE, clientId.trim());
+      return { saved: true, clientId: clientId.trim() };
+    },
+    async connectGoogle(
+      account: number | null,
+      label: string,
+      color: string,
+    ): Promise<Account_Serialize> {
+      if (isTauri) return commands.connectGoogle(account, label, color);
+      await new Promise((r) => setTimeout(r, 1200));
+      const accounts = await mockMail.listAccounts();
+      return accounts[0]!;
+    },
+    async cancelGoogle(): Promise<void> {
+      if (isTauri) await commands.cancelGoogleAuth();
+    },
+    async update(id: number, label: string, color: string): Promise<Account_Serialize> {
+      if (isTauri) return commands.updateAccount(id, label, color);
+      const accounts = await mockMail.listAccounts();
+      const a = accounts.find((x) => x.id === id)!;
+      Object.assign(a, { label, color });
+      return a;
+    },
+    async remove(id: number): Promise<void> {
+      if (isTauri) await commands.removeAccount(id);
     },
   },
 

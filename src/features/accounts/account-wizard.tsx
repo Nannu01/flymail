@@ -1,0 +1,345 @@
+/**
+ * "Aggiungi account" (docs/UI_SPEC.md §13): provider → credentials → sign-in → name and color.
+ * Phase 2 connects Google; the IMAP providers arrive in phase 4.
+ */
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, ExternalLink, Loader2, Mail, Server } from "lucide-react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { mailKeys, refreshAccounts, useAccounts } from "@/features/mail/data";
+import { useMail } from "@/features/mail/store";
+import type { Account } from "@/features/mail/types";
+import type { CommandError } from "@/lib/bindings";
+import { nextFreeColor, type AccountColor } from "@/lib/colors";
+import { api, openExternal } from "@/lib/tauri";
+import { cn } from "@/lib/utils";
+
+import { ColorPicker } from "./color-picker";
+import { googleErrorText } from "./google-errors";
+
+const GUIDE_URL = "https://github.com/Nannu01/flymail/blob/main/docs/SETUP_GOOGLE.md";
+
+type Step = "provider" | "client" | "signin" | "appearance";
+
+const PROVIDERS = [
+  { id: "google", label: "Google", detail: "Gmail, Calendar e Contatti", ready: true },
+  { id: "icloud", label: "iCloud", detail: "Posta, calendari e contatti", ready: false },
+  { id: "tim", label: "TimMail", detail: "IMAP con compatibilità legacy", ready: false },
+  { id: "polito", label: "PoliTo studenti", detail: "@studenti.polito.it", ready: false },
+  { id: "imap", label: "Altro IMAP", detail: "Qualsiasi server IMAP/SMTP", ready: false },
+] as const;
+
+export function AccountWizard() {
+  const { open, reconnect } = useMail((s) => s.wizard);
+  const close = useMail((s) => s.closeWizard);
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && close()}>
+      <DialogContent className="sm:max-w-md">
+        {open && <Wizard reconnect={reconnect} onDone={close} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Wizard({ reconnect, onDone }: { reconnect: number | null; onDone: () => void }) {
+  const client = useQueryClient();
+  const { accounts } = useAccounts();
+  const target = accounts.find((a) => a.id === reconnect) ?? null;
+  const google = useQuery({ queryKey: mailKeys.googleClient, queryFn: api.accounts.googleClient });
+  const [step, setStep] = useState<Step>(reconnect !== null ? "signin" : "provider");
+  const [connected, setConnected] = useState<Account | null>(null);
+
+  // Reconnecting without a saved client (e.g. after removing it) starts from the client.
+  const current: Step = step === "signin" && google.data && !google.data.saved ? "client" : step;
+
+  const afterConnect = (account: Account) => {
+    refreshAccounts(client);
+    if (target) {
+      toast.success(`${target.label} è di nuovo collegato`);
+      onDone();
+      return;
+    }
+    setConnected(account);
+    setStep("appearance");
+  };
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{target ? `Ricollega ${target.label}` : "Aggiungi account"}</DialogTitle>
+        <DialogDescription>
+          {current === "provider" && "Scegli dove si trova la tua posta."}
+          {current === "client" && "Il collegamento usa il tuo progetto Google Cloud."}
+          {current === "signin" && "L'accesso avviene nel browser, sulla pagina di Google."}
+          {current === "appearance" && "Scegli come riconoscere l'account nell'app."}
+        </DialogDescription>
+      </DialogHeader>
+      {current === "provider" && (
+        <ProviderStep
+          onGoogle={() => setStep(google.data?.saved ? "signin" : "client")}
+          loading={google.isLoading}
+        />
+      )}
+      {current === "client" && (
+        <ClientStep
+          onSaved={() => {
+            void client.invalidateQueries({ queryKey: mailKeys.googleClient });
+            setStep("signin");
+          }}
+        />
+      )}
+      {current === "signin" && (
+        <SignInStep
+          target={target}
+          usedColors={accounts.map((a) => a.color)}
+          onConnected={afterConnect}
+          onChangeClient={() => setStep("client")}
+        />
+      )}
+      {current === "appearance" && connected && (
+        <AppearanceStep account={connected} onDone={onDone} />
+      )}
+    </>
+  );
+}
+
+function ProviderStep({ onGoogle, loading }: { onGoogle: () => void; loading: boolean }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      {PROVIDERS.map((p) => (
+        <button
+          key={p.id}
+          disabled={!p.ready || loading}
+          onClick={p.id === "google" ? onGoogle : undefined}
+          className={cn(
+            "flex items-center gap-3 rounded-[10px] border px-3 py-2.5 text-left transition-colors",
+            p.ready ? "hover:bg-hover" : "opacity-55",
+          )}
+        >
+          {p.id === "google" ? (
+            <Mail className="size-5 text-primary" strokeWidth={1.75} />
+          ) : (
+            <Server className="size-5 text-muted-foreground" strokeWidth={1.75} />
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium">{p.label}</span>
+            <span className="block text-xs text-muted-foreground">{p.detail}</span>
+          </span>
+          {!p.ready && (
+            <span className="rounded-full border px-2 text-2xs text-muted-foreground">fase 4</span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ClientStep({ onSaved }: { onSaved: () => void }) {
+  const [id, setId] = useState("");
+  const [secret, setSecret] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.accounts.saveGoogleClient(id, secret);
+      setSecret("");
+      onSaved();
+    } catch (e) {
+      setError(googleErrorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <p className="text-sm text-muted-foreground">
+        Crea un client OAuth di tipo <b>App desktop</b> nella Google Cloud Console e incolla qui ID
+        e secret. Si fa una volta sola e vale per tutti i tuoi account Google.{" "}
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+          onClick={() => openExternal(GUIDE_URL)}
+        >
+          Guida passo passo <ExternalLink className="size-3" />
+        </button>
+      </p>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="google-client-id">ID client</Label>
+        <Input
+          id="google-client-id"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="123456-abc.apps.googleusercontent.com"
+          value={id}
+          onChange={(e) => setId(e.target.value)}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="google-client-secret">Client secret</Label>
+        <Input
+          id="google-client-secret"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="GOCSPX-…"
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+        />
+        <span className="text-xs text-muted-foreground">
+          Resta nel Portachiavi del sistema, mai nel database o nei log.
+        </span>
+      </div>
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      <DialogFooter>
+        <Button type="submit" disabled={busy || !id.trim() || !secret.trim()}>
+          {busy && <Loader2 className="animate-spin" />} Salva e continua
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function SignInStep({
+  target,
+  usedColors,
+  onConnected,
+  onChangeClient,
+}: {
+  target: Account | null;
+  usedColors: AccountColor[];
+  onConnected: (a: Account) => void;
+  onChangeClient: () => void;
+}) {
+  const [waiting, setWaiting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const start = async () => {
+    setWaiting(true);
+    setError(null);
+    try {
+      const a = await api.accounts.connectGoogle(
+        target?.id ?? null,
+        "Gmail",
+        nextFreeColor(usedColors),
+      );
+      onConnected({ ...a, color: a.color as AccountColor, status: "syncing", legacy: false });
+    } catch (e) {
+      if ((e as CommandError | undefined)?.kind !== "googleCancelled") setError(googleErrorText(e));
+    } finally {
+      setWaiting(false);
+    }
+  };
+  // Closing the dialog while waiting stops the consent.
+  useEffect(() => () => void api.accounts.cancelGoogle(), []);
+
+  return (
+    <div className="flex flex-col gap-4">
+      {waiting ? (
+        <div className="flex flex-col items-center gap-3 py-4 text-center">
+          <Loader2 className="size-7 animate-spin text-primary" />
+          <p className="text-sm">Completa l'accesso nella pagina di Google che si è aperta.</p>
+          <p className="max-w-80 text-xs text-muted-foreground">
+            Se Google avvisa che l'app non è verificata, scegli <i>Avanzate → Vai a Flymail</i>: è
+            il tuo progetto. Lascia selezionate tutte le autorizzazioni.
+          </p>
+          <Button variant="ghost" size="sm" onClick={() => void api.accounts.cancelGoogle()}>
+            Annulla
+          </Button>
+        </div>
+      ) : (
+        <>
+          <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
+            {[
+              "Si apre il browser sulla pagina di accesso di Google.",
+              target ? `Entra con ${target.email}.` : "Scegli l'account da collegare.",
+              "Torna qui: la posta inizia a scaricarsi subito.",
+            ].map((t) => (
+              <li key={t} className="flex gap-2">
+                <Check className="mt-0.5 size-4 shrink-0 text-success" /> {t}
+              </li>
+            ))}
+          </ul>
+          {error && <p className="text-sm text-destructive">{error}</p>}
+          <DialogFooter className="sm:justify-between">
+            <Button variant="ghost" size="sm" onClick={onChangeClient}>
+              Cambia client OAuth
+            </Button>
+            <Button onClick={() => void start()}>Accedi con Google</Button>
+          </DialogFooter>
+        </>
+      )}
+    </div>
+  );
+}
+
+function AppearanceStep({ account, onDone }: { account: Account; onDone: () => void }) {
+  const client = useQueryClient();
+  const [label, setLabel] = useState(account.label);
+  const [color, setColor] = useState<AccountColor>(account.color);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.accounts.update(account.id, label, color);
+      refreshAccounts(client);
+      toast.success(`${label.trim()} collegato`, {
+        description: "Sto scaricando gli ultimi 90 giorni di posta.",
+      });
+      onDone();
+    } catch {
+      toast.error("Il nome deve avere da 1 a 40 caratteri");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <p className="flex items-center gap-2 text-sm">
+        <Check className="size-4 text-success" /> Collegato come <b>{account.email}</b>
+      </p>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="account-label">Nome</Label>
+        <Input
+          id="account-label"
+          value={label}
+          maxLength={40}
+          onChange={(e) => setLabel(e.target.value)}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label>Colore</Label>
+        <ColorPicker value={color} onChange={setColor} />
+      </div>
+      <DialogFooter>
+        <Button type="submit" disabled={busy || !label.trim()}>
+          Fine
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}

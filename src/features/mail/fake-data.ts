@@ -1,12 +1,40 @@
 /**
- * Deterministic fake mailbox for phase 1 (no backend mail yet). Generates up to 50,000
- * threads so we can measure list virtualization with a realistic volume.
+ * Deterministic fake mailbox, served by the browser mock of the backend (`mock-backend.ts`)
+ * when the UI runs outside Tauri. Generates up to 50,000 threads so list virtualization can be
+ * measured with a realistic volume.
  */
 import { kindOf, type AttachmentKind } from "@/lib/attachments";
+import type { AccountColor } from "@/lib/colors";
 
-import type { Account, Category, Folder, FolderRole, Person, ThreadSummary } from "./types";
+import type { AttachmentPreview, Category, Person } from "./types";
 
-export const FAKE_ACCOUNTS: Account[] = [
+export type FakeAccount = {
+  id: string;
+  label: string;
+  email: string;
+  color: AccountColor;
+  legacy: boolean;
+};
+
+export type FakeRole = "inbox" | "archive" | "sent";
+
+export type FakeThread = {
+  id: number;
+  accountId: string;
+  folderRole: FakeRole;
+  subject: string;
+  snippet: string;
+  participants: Person[];
+  messageCount: number;
+  lastMessageAt: number;
+  unread: boolean;
+  starred: boolean;
+  hasInvite: boolean;
+  category: Category;
+  attachments: AttachmentPreview[];
+};
+
+export const FAKE_ACCOUNTS: FakeAccount[] = [
   { id: "gmail", label: "Gmail", email: "niccolo@gmail.com", color: "palette:red", legacy: false },
   {
     id: "polito",
@@ -150,12 +178,12 @@ const FILES = [
   "Ricevuta.pdf",
 ];
 
-const ROLES: FolderRole[] = ["inbox", "inbox", "inbox", "inbox", "inbox", "archive", "sent"];
+const ROLES: FakeRole[] = ["inbox", "inbox", "inbox", "inbox", "inbox", "archive", "sent"];
 
-export function generateThreads(count: number, seed = 42, now = Date.now()): ThreadSummary[] {
+export function generateThreads(count: number, seed = 42, now = Date.now()): FakeThread[] {
   const rand = prng(seed);
   const pick = <T>(list: readonly T[]): T => list[Math.floor(rand() * list.length)] as T;
-  const threads: ThreadSummary[] = [];
+  const threads: FakeThread[] = [];
   let t = now;
   for (let i = 0; i < count; i++) {
     // Messages get sparser going back in time: a few minutes apart at first, then hours.
@@ -164,7 +192,7 @@ export function generateThreads(count: number, seed = 42, now = Date.now()): Thr
     const sender = tpl.from === "people" ? pick(PEOPLE) : tpl.from;
     const participants: Person[] = [sender];
     if (tpl.from === "people" && rand() < 0.3) participants.push(pick(PEOPLE));
-    const attachments: ThreadSummary["attachments"] = [];
+    const attachments: AttachmentPreview[] = [];
     const nAtt = rand() < 0.25 ? 1 + Math.floor(rand() * 3) : 0;
     for (let a = 0; a < nAtt; a++) {
       const name = pick(FILES);
@@ -193,48 +221,9 @@ export function generateThreads(count: number, seed = 42, now = Date.now()): Thr
   return threads;
 }
 
-export function fakeFolders(threads: ThreadSummary[]): Folder[] {
-  const unread = (accountId: string | null, role: FolderRole) =>
-    threads.filter(
-      (t) => t.unread && t.folderRole === role && (accountId === null || t.accountId === accountId),
-    ).length;
-  const unified: Folder[] = [
-    {
-      id: "all:inbox",
-      accountId: null,
-      role: "inbox",
-      name: "Posta in arrivo",
-      unread: unread(null, "inbox"),
-    },
-    { id: "all:starred", accountId: null, role: "starred", name: "Speciali", unread: 0 },
-    { id: "all:drafts", accountId: null, role: "drafts", name: "Bozze", unread: 0 },
-    { id: "all:sent", accountId: null, role: "sent", name: "Inviati", unread: 0 },
-    { id: "all:archive", accountId: null, role: "archive", name: "Archivio", unread: 0 },
-    { id: "all:trash", accountId: null, role: "trash", name: "Cestino", unread: 0 },
-  ];
-  const perAccount = FAKE_ACCOUNTS.flatMap((a) => [
-    {
-      id: `${a.id}:inbox`,
-      accountId: a.id,
-      role: "inbox" as const,
-      name: "Posta in arrivo",
-      unread: unread(a.id, "inbox"),
-    },
-    { id: `${a.id}:sent`, accountId: a.id, role: "sent" as const, name: "Inviati", unread: 0 },
-    {
-      id: `${a.id}:archive`,
-      accountId: a.id,
-      role: "archive" as const,
-      name: "Archivio",
-      unread: 0,
-    },
-  ]);
-  return [...unified, ...perAccount];
-}
-
 /** Threads visible in a folder, newest first. */
-export function threadsInFolder(threads: ThreadSummary[], folderId: string): ThreadSummary[] {
-  const [scope, role] = folderId.split(":") as [string, FolderRole];
+export function threadsInFolder(threads: FakeThread[], folderId: string): FakeThread[] {
+  const [scope, role] = folderId.split(":") as [string, FakeRole | "starred"];
   return threads.filter((t) => {
     if (scope !== "all" && t.accountId !== scope) return false;
     if (role === "starred") return t.starred;

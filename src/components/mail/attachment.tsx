@@ -62,11 +62,16 @@ export function AttachmentChip({ attachment }: { attachment: AttachmentPreview }
 export function AttachmentCard({
   attachment,
   className,
+  onPreview,
+  onSave,
 }: {
   attachment: AttachmentPreview;
   className?: string;
+  onPreview?: () => void;
+  onSave?: () => void;
 }) {
   const info = KIND_INFO[attachment.kind];
+  const program = attachment.kind === "executable";
   return (
     <div
       className={cn(
@@ -80,17 +85,24 @@ export function AttachmentCard({
         <div className="truncate text-sm font-medium" title={attachment.name}>
           {middleTruncate(attachment.name, 24)}
         </div>
-        <div className="text-xs text-muted-foreground tabular">
-          {info.label} · {formatSize(attachment.size)}
+        <div
+          className={cn("text-xs tabular", program ? "text-destructive" : "text-muted-foreground")}
+        >
+          {program ? "Programma: aprilo solo se lo aspettavi" : info.label} ·{" "}
+          {formatSize(attachment.size)}
         </div>
       </div>
       <div className="flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-        <Button variant="ghost" size="icon-xs" aria-label="Anteprima">
-          <Eye />
-        </Button>
-        <Button variant="ghost" size="icon-xs" aria-label="Salva">
-          <Download />
-        </Button>
+        {onPreview && (
+          <Button variant="ghost" size="icon-xs" aria-label="Anteprima" onClick={onPreview}>
+            <Eye />
+          </Button>
+        )}
+        {onSave && (
+          <Button variant="ghost" size="icon-xs" aria-label="Salva" onClick={onSave}>
+            <Download />
+          </Button>
+        )}
       </div>
     </div>
   );

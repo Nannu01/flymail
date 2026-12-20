@@ -1,0 +1,222 @@
+/**
+ * Mail data from the backend through TanStack Query. The backend announces changes with
+ * events (`mail-changed`, `accounts-changed`, `sync-progress`) and the queries reload.
+ */
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
+
+import type { Folder_Serialize } from "@/lib/bindings";
+import type { AccountColor } from "@/lib/colors";
+import { api, isTauri } from "@/lib/tauri";
+
+import type { QuickFilter } from "./store";
+import {
+  toSummary,
+  type Account,
+  type AccountStatus,
+  type Folder,
+  type FolderRole,
+  type SyncProgress,
+} from "./types";
+
+export const PAGE_SIZE = 200;
+
+export const mailKeys = {
+  all: ["mail"] as const,
+  accounts: ["mail", "accounts"] as const,
+  folders: ["mail", "folders"] as const,
+  threads: (folderIds: number[], filter: QuickFilter) =>
+    ["mail", "threads", folderIds, filter] as const,
+  thread: (id: number) => ["mail", "thread", id] as const,
+  body: (id: number) => ["mail", "body", id] as const,
+  sync: ["mail", "sync"] as const,
+  googleClient: ["accounts", "google-client"] as const,
+};
+
+export function useAccounts(): { accounts: Account[]; isLoading: boolean } {
+  const q = useQuery({ queryKey: mailKeys.accounts, queryFn: api.mail.accounts });
+  const accounts = useMemo(
+    () =>
+      (q.data ?? []).map((a) => ({
+        ...a,
+        color: a.color as AccountColor,
+        status: a.status as AccountStatus,
+        legacy: false,
+      })),
+    [q.data],
+  );
+  return { accounts, isLoading: q.isLoading };
+}
+
+/** Order of the system folders in the sidebar. */
+const ROLE_ORDER: FolderRole[] = ["inbox", "starred", "drafts", "sent", "all", "spam", "trash"];
+const UNIFIED_NAMES: Partial<Record<FolderRole, string>> = {
+  inbox: "Posta in arrivo",
+  starred: "Speciali",
+  drafts: "Bozze",
+  sent: "Inviati",
+  all: "Tutti i messaggi",
+  spam: "Spam",
+  trash: "Cestino",
+};
+/** Unread counts that matter: elsewhere (sent, trash…) they are noise. */
+const COUNT_UNREAD: FolderRole[] = ["inbox", "spam", "custom"];
+
+export function buildFolders(accounts: Account[], rows: Folder_Serialize[]): Folder[] {
+  const visible = rows.filter((f) => !f.hidden);
+  const role = (f: Folder_Serialize) =>
+    (ROLE_ORDER.includes(f.role as FolderRole) ? f.role : "custom") as FolderRole;
+  const unified: Folder[] = ROLE_ORDER.flatMap((r) => {
+    const members = visible.filter((f) => role(f) === r);
+    if (members.length === 0 && r !== "inbox") return [];
+    return [
+      {
+        key: `all:${r}`,
+        accountId: null,
+        role: r,
+        name: UNIFIED_NAMES[r]!,
+        color: null,
+        unread: COUNT_UNREAD.includes(r) ? members.reduce((s, f) => s + f.unread, 0) : 0,
+        total: members.reduce((s, f) => s + f.total, 0),
+        folderIds: members.map((f) => f.id),
+      },
+    ];
+  });
+  const perAccount = accounts.flatMap((a) => {
+    const mine = visible.filter((f) => f.accountId === a.id);
+    const system = ROLE_ORDER.flatMap((r) => mine.filter((f) => role(f) === r));
+    const custom = mine
+      .filter((f) => role(f) === "custom")
+      .sort((x, y) => x.name.localeCompare(y.name, "it"));
+    return [...system, ...custom].map((f): Folder => ({
+      key: `${a.id}:${f.id}`,
+      accountId: a.id,
+      role: role(f),
+      name: f.name,
+      color: f.color,
+      unread: COUNT_UNREAD.includes(role(f)) ? f.unread : 0,
+      total: f.total,
+      folderIds: [f.id],
+    }));
+  });
+  return [...unified, ...perAccount];
+}
+
+export function useFolders(): Folder[] {
+  const { accounts } = useAccounts();
+  const q = useQuery({ queryKey: mailKeys.folders, queryFn: api.mail.folders });
+  return useMemo(() => buildFolders(accounts, q.data ?? []), [accounts, q.data]);
+}
+
+/** Threads of a folder, newest first, loaded in pages as the list scrolls. */
+export function useThreads(folder: Folder | undefined, filter: QuickFilter) {
+  const folderIds = folder?.folderIds ?? [];
+  const q = useInfiniteQuery({
+    queryKey: mailKeys.threads(folderIds, filter),
+    enabled: folderIds.length > 0,
+    initialPageParam: null as { at: number; id: number } | null,
+    queryFn: ({ pageParam }) =>
+      api.mail.threads({
+        folders: folderIds,
+        category: null,
+        filter,
+        after: pageParam,
+        limit: PAGE_SIZE,
+      }),
+    getNextPageParam: (last) => {
+      if (last.length < PAGE_SIZE) return undefined;
+      const t = last[last.length - 1]!;
+      return { at: t.lastMessageAt, id: t.id };
+    },
+    placeholderData: keepPreviousData,
+  });
+  const threads = useMemo(() => (q.data?.pages ?? []).flat().map(toSummary), [q.data]);
+  return {
+    threads,
+    isLoading: q.isLoading,
+    hasNextPage: q.hasNextPage,
+    isFetchingNextPage: q.isFetchingNextPage,
+    fetchNextPage: q.fetchNextPage,
+  };
+}
+
+export function useThreadDetail(id: number | null) {
+  return useQuery({
+    queryKey: mailKeys.thread(id ?? -1),
+    queryFn: () => api.mail.thread(id!),
+    enabled: id !== null,
+  });
+}
+
+export function useMessageBody(id: number, enabled: boolean) {
+  return useQuery({
+    queryKey: mailKeys.body(id),
+    queryFn: () => api.mail.body(id),
+    enabled,
+    staleTime: Infinity,
+    retry: 1,
+  });
+}
+
+export function useSyncProgress(): SyncProgress[] {
+  return useQuery({ queryKey: mailKeys.sync, queryFn: api.mail.syncStatus }).data ?? [];
+}
+
+function invalidateMail(client: QueryClient) {
+  void client.invalidateQueries({ queryKey: mailKeys.folders });
+  void client.invalidateQueries({ queryKey: ["mail", "threads"] });
+  void client.invalidateQueries({ queryKey: ["mail", "thread"] });
+}
+
+/** Subscribes to the backend's events; mounted once by the app shell. */
+export function useMailEvents() {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!isTauri) return;
+    let disposed = false;
+    const unlisten: (() => void)[] = [];
+    // Batches arrive every few hundred milliseconds during the first sync: reload at most
+    // twice a second.
+    let pending: ReturnType<typeof setTimeout> | null = null;
+    const changed = () => {
+      if (pending) return;
+      pending = setTimeout(() => {
+        pending = null;
+        invalidateMail(client);
+      }, 500);
+    };
+    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+      const subs = await Promise.all([
+        listen("mail-changed", changed),
+        listen("accounts-changed", () => {
+          void client.invalidateQueries({ queryKey: mailKeys.accounts });
+        }),
+        listen<SyncProgress>("sync-progress", ({ payload }) => {
+          client.setQueryData<SyncProgress[]>(mailKeys.sync, (old = []) => {
+            const rest = old.filter((p) => p.accountId !== payload.accountId);
+            return payload.done >= payload.total ? rest : [...rest, payload];
+          });
+        }),
+      ]);
+      if (disposed) subs.forEach((u) => u());
+      else unlisten.push(...subs);
+    });
+    return () => {
+      disposed = true;
+      if (pending) clearTimeout(pending);
+      unlisten.forEach((u) => u());
+    };
+  }, [client]);
+}
+
+/** Reloads everything account-related after adding, editing or removing an account. */
+export function refreshAccounts(client: QueryClient) {
+  void client.invalidateQueries({ queryKey: mailKeys.accounts });
+  invalidateMail(client);
+}

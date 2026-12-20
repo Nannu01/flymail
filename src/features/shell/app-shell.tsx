@@ -2,6 +2,8 @@ import { BookUser, CalendarDays } from "lucide-react";
 import { useCallback } from "react";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { AccountWizard } from "@/features/accounts/account-wizard";
+import { useMailEvents } from "@/features/mail/data";
 import { Reader } from "@/features/mail/reader";
 import { useMail } from "@/features/mail/store";
 import { ThreadList } from "@/features/mail/thread-list";
@@ -15,6 +17,7 @@ import { useGlobalShortcuts } from "./shortcuts";
 /** Island layout (docs/UI_SPEC.md §1, §3): islands on a darker canvas, 8 px apart. */
 export function AppShell() {
   useGlobalShortcuts();
+  useMailEvents();
   const section = useMail((s) => s.section);
   const setSettingsOpen = useMail((s) => s.setSettingsOpen);
   const openUpdates = useCallback(() => setSettingsOpen(true, "updates"), [setSettingsOpen]);
@@ -38,6 +41,7 @@ export function AppShell() {
         )}
       </main>
       <SettingsDialog />
+      <AccountWizard />
     </div>
   );
 }
