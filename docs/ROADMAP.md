@@ -28,6 +28,16 @@
 7. CI verde su `macos-latest` e `windows-latest`: fmt, clippy, test Rust, lint/typecheck/test frontend, `cargo audit`, `pnpm audit`, `tauri build`; su Windows un job avvia l'eseguibile con `--smoke-test` (carica il frontend, apre il DB, esce con codice 0).
 8. CSP attiva: un test verifica che `eval` nel frontend sia bloccato.
 
+**Stato al 2026-12-20**
+1. ☑ La finestra si apre sia con `pnpm tauri dev` sia dalla build di release (`Flymail.app`, 10,6 MiB), con le tre isole e i dati finti.
+2. ☑ La barra si comprime con il pulsante e con `Mod \`, e lo stato passa da `save_settings`. Nell'app nativa ho verificato a mano solo l'avvio: la finestra non riceveva clic in background. La persistenza è coperta dai test (round trip nel DB cifrato e formato JSON scambiato col frontend). Prova manuale consigliata: comprimi, chiudi, riapri.
+3. ☑ Misurato sulla build di produzione: scorrimento continuo con mediana 2,4 ms per passo, 95° percentile 3,8 ms, massimo 8,9 ms. Salti casuali con massimo 26 ms. Nessun task oltre i 50 ms.
+4. ☑ "Sistema" segue il cambio di tema ad app aperta (provato emulando il cambio di `prefers-color-scheme`); Chiaro e Scuro si salvano come le altre impostazioni. Il cambio dell'accento è immediato.
+5. ☑ `sqlite3 flymail.db .tables` restituisce "file is not a database"; la voce `dev.flymail.app` / `db:key` è presente nel Portachiavi.
+6. ☑ 7 test di integrazione dello `store`.
+7. ◐ Workflow scritto e tutti i passi eseguiti in locale su macOS: fmt, clippy `-D warnings`, test Rust (13), lint, typecheck, test frontend (78), Prettier, `cargo audit`, `pnpm audit`, build di release, smoke test. Windows ⊘ finché la CI non gira (serve il push su GitHub).
+8. ☑ Lo smoke test riceve dal WebView l'esito di `new Function`, e nella build di release risulta `eval_blocked=true`.
+
 ## Fase 2 — Gmail in lettura ☐
 
 **Contenuto**: `auth` (OAuth2 PKCE loopback, refresh, keyring, gestione `invalid_grant`); procedura guidata con **nome e colore** dell'account; provider Gmail API (sync iniziale, backfill, incrementale con `history.list`, corpi on-demand e prefetch); threading; sanitizzazione + iframe sicuro + immagini remote bloccate; **allegati in lettura** (tessere per tipo, miniature, anteprima PDF/immagini/testo); **avatar** (Gravatar, Libravatar, BIMI, icone dei siti, iniziali); **Smart Inbox** (classificatore, viste a sezioni / a schede / classica, regole per mittente); ricerca FTS con operatori; generatore di dataset sintetico e benchmark.
@@ -133,3 +143,4 @@
 | 2026-12-20 | 0 | Documenti di progetto scritti; prove TLS su TimMail e PoliTo studenti. In attesa di approvazione. |
 | 2026-12-20 | 0 | Revisione 2 su richiesta: isole, Inter + Geist, colori account, swipe, firme per account, modelli, avatar, allegati per tipo, Smart Inbox, impostazioni estese, sezione Calendario. In attesa di approvazione. |
 | 2026-12-20 | 0 | Progetto approvato. Inizio fase 1. |
+| 2026-12-20 | 1 | Scheletro completo: workspace Rust con store SQLCipher e chiave nel portachiavi, app Tauri con CSP e comandi tipizzati, layout a isole con 50.000 thread finti, Impostazioni → Aspetto, CI. Corretto un difetto che avrebbe lasciato la finestra invisibile (`requestAnimationFrame` non scatta in una finestra nascosta). Resta da vedere la CI su Windows. |
