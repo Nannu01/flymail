@@ -118,7 +118,7 @@ In fondo alla barra: stato di sync, indicatore agente, **Impostazioni**.
 ### 3.2 Barra laterale (isola sinistra)
 
 - **Larga** (232 px): sezioni in alto, pulsante **Scrivi**, poi per la Posta: *Posta unificata* (In arrivo, Speciali, Bozze, Inviati, Archivio, Cestino), quindi ogni account con il suo **colore e nome**, cartelle/etichette e contatori. Badge "Legacy" sugli account in modalità compatibilità.
-- **Comprimibile in sole icone** (80 px: su macOS il semaforo resta centrato nella colonna, alla stessa distanza dai due bordi) con `Mod \`, con il pulsante in cima o trascinando il bordo. In modalità icone: sezioni, Scrivi, In arrivo unificata, un'icona per account (cerchio con il colore e l'iniziale del nome, contatore come badge), Impostazioni. Tooltip con il nome completo.
+- **Comprimibile in sole icone** (88 px: su macOS 26 il semaforo occupa 59 px e resta centrato nella colonna, a circa 14 px dai due bordi) con `Mod \`, con il pulsante in cima o trascinando il bordo. In modalità icone: sezioni, Scrivi, In arrivo unificata, un'icona per account (cerchio con il colore e l'iniziale del nome, contatore come badge), Impostazioni. Tooltip con il nome completo.
 - Account e cartelle riordinabili trascinandoli; cartelle preferite fissabili in alto.
 
 ### 3.3 Barra del titolo

@@ -32,11 +32,13 @@ import { cn } from "@/lib/utils";
 
 export const SIDEBAR_WIDE = 232;
 /**
- * The macOS traffic lights span x = 22…74 in the window (`trafficLightPosition` in
- * tauri.conf.json) and the island starts at x = 8: at 80 px they are centred in it,
- * 14 px from either edge, on the same axis as the icons below.
+ * On macOS 26 the traffic lights are 14 px buttons 23 px apart: with `trafficLightPosition.x`
+ * = 22 (tauri.conf.json) they span x = 22…81, centred on 51.5. The island starts at x = 8, so
+ * at 88 px its centre (52) sits on theirs, about 14 px from either edge, on the same axis as
+ * the icons below. (Measured on a screenshot of the release build; older macOS releases used
+ * 20 px spacing.)
  */
-export const SIDEBAR_NARROW = 80;
+export const SIDEBAR_NARROW = 88;
 
 const ROLE_ICON: Record<FolderRole | "custom", LucideIcon> = {
   inbox: Inbox,
