@@ -1157,10 +1157,13 @@ dependencies = [
 name = "flymail-auth"
 version = "0.1.1"
 dependencies = [
+ "base64 0.22.1",
  "flymail-core",
  "keyring",
+ "serde_json",
  "thiserror 2.0.21",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]

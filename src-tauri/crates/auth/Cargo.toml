@@ -10,9 +10,12 @@ publish = false
 
 [dependencies]
 flymail-core.workspace = true
+base64 = "0.22"
 keyring = "4.2"
+serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+zeroize = "1"
 
 [lints]
 workspace = true

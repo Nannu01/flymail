@@ -23,6 +23,12 @@ impl SecretKey {
         Self("updater:github-token".to_owned())
     }
 
+    /// The single macOS keychain item that holds every other secret (`docs/SECURITY.md` §2.1).
+    #[must_use]
+    pub fn vault() -> Self {
+        Self("vault".to_owned())
+    }
+
     /// A secret that belongs to an account (e.g. `oauth-refresh`, `imap-password`).
     #[must_use]
     pub fn for_account(account_id: i64, kind: &str) -> Self {

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use flymail_auth::KeychainStore;
+use flymail_auth::SystemStore;
 use flymail_store::{KeyStatus, Store, StoreError, provision_key};
 use serde::Serialize;
 use specta::Type;
@@ -67,10 +67,10 @@ pub fn data_dir(default: PathBuf) -> PathBuf {
 }
 
 /// Keychain service: `FLYMAIL_KEYCHAIN_SERVICE` overrides it so test runs never touch real secrets.
-pub fn keychain() -> KeychainStore {
+pub fn keychain() -> SystemStore {
     match std::env::var("FLYMAIL_KEYCHAIN_SERVICE") {
-        Ok(service) if !service.is_empty() => KeychainStore::with_service(&service),
-        _ => KeychainStore::new(),
+        Ok(service) if !service.is_empty() => flymail_auth::system_store(&service),
+        _ => flymail_auth::system_store(flymail_auth::SERVICE),
     }
 }
 
