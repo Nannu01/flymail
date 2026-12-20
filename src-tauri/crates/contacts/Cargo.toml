@@ -1,0 +1,15 @@
+[package]
+name = "flymail-contacts"
+description = "Contatti e avatar: People API, CardDAV, Gravatar, Libravatar, BIMI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+flymail-core.workspace = true
+
+[lints]
+workspace = true

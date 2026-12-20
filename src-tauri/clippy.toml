@@ -1,0 +1,3 @@
+doc-valid-idents = ["SQLCipher", "SQLite", "OAuth", "OAuth2", "IPv4", "IPv6", "OKLCH", "TypeScript", "WebView", "WebView2", "iCloud", "TimMail", "PoliTo", "..", "macOS", "iCalendar", "CalDAV", "CardDAV", "vCard"]
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

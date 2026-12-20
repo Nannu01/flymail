@@ -1,0 +1,15 @@
+[package]
+name = "flymail-calendar"
+description = "Calendari: Google Calendar API e CalDAV"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+flymail-core.workspace = true
+
+[lints]
+workspace = true

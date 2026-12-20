@@ -558,9 +558,10 @@ CREATE TABLE mcp_permissions (
   profile_id INTEGER NOT NULL REFERENCES mcp_profiles(id) ON DELETE CASCADE,
   account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,  -- NULL = tutti gli account
   category   TEXT NOT NULL CHECK (category IN ('mail','calendar','contacts')),
-  level      TEXT NOT NULL CHECK (level IN ('none','read','drafts','confirm','full')),
-  PRIMARY KEY (profile_id, account_id, category)
+  level      TEXT NOT NULL CHECK (level IN ('none','read','drafts','confirm','full'))
 );
+-- account_id NULL vale "tutti gli account": una PRIMARY KEY non impedirebbe duplicati con NULL.
+CREATE UNIQUE INDEX mcp_permissions_unique ON mcp_permissions(profile_id, COALESCE(account_id, 0), category);
 
 CREATE TABLE approvals (
   id          INTEGER PRIMARY KEY,

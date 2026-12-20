@@ -1,0 +1,12 @@
+fn main() {
+    // IPC allowlist: only these app commands can be invoked, and each must also be granted
+    // in `capabilities/default.json` (see docs/SECURITY.md §6).
+    let manifest = tauri_build::AppManifest::new().commands(&[
+        "app_info",
+        "frontend_ready",
+        "get_settings",
+        "save_settings",
+    ]);
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
+        .expect("failed to run tauri-build");
+}

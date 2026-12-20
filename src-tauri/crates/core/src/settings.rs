@@ -1,0 +1,313 @@
+//! Typed application settings (see `docs/UI_SPEC.md` §12 and `docs/DATA_MODEL.md` §3.10).
+//!
+//! Settings live in Rust with defaults and validation. The store keeps only the values that
+//! differ from the defaults, as flat dotted keys (`appearance.theme`), so adding a setting
+//! never needs a migration. Phase 1 covers the *Appearance* section; other sections are added
+//! by the phase that introduces their features.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use specta::Type;
+
+/// All user settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub appearance: AppearanceSettings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ThemePreference {
+    /// Follows the operating system, also while the app is open.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Density {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+/// How a message shows which account it belongs to, in multi-account views.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum AccountIndicator {
+    #[default]
+    Stripe,
+    Dot,
+    Ring,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ReadingPane {
+    #[default]
+    Right,
+    Bottom,
+    Off,
+}
+
+/// Accent color as OKLCH components.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OklchColor {
+    /// Lightness, 0..=1.
+    pub l: f64,
+    /// Chroma, 0..=0.37.
+    pub c: f64,
+    /// Hue in degrees, 0..360.
+    pub h: f64,
+}
+
+impl OklchColor {
+    pub const DEFAULT_ACCENT: Self = Self {
+        l: 0.55,
+        c: 0.19,
+        h: 260.0,
+    };
+
+    /// Clamps components to the ranges the UI can render legibly.
+    #[must_use]
+    pub fn clamped(self) -> Self {
+        Self {
+            l: self.l.clamp(0.35, 0.75),
+            c: self.c.clamp(0.0, 0.3),
+            h: self.h.rem_euclid(360.0),
+        }
+    }
+}
+
+impl Default for OklchColor {
+    fn default() -> Self {
+        Self::DEFAULT_ACCENT
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent user toggles, not a state machine"
+)]
+pub struct AppearanceSettings {
+    pub theme: ThemePreference,
+    pub accent: OklchColor,
+    pub density: Density,
+    /// Interface text scale, 0.9..=1.25.
+    pub ui_scale: f64,
+    /// Snippet lines in the message list, 0..=2.
+    pub preview_lines: u8,
+    pub show_avatars: bool,
+    pub show_attachment_chips: bool,
+    pub account_indicator: AccountIndicator,
+    pub reading_pane: ReadingPane,
+    pub sidebar_collapsed: bool,
+    pub reduce_motion: bool,
+}
+
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        Self {
+            theme: ThemePreference::System,
+            accent: OklchColor::DEFAULT_ACCENT,
+            density: Density::Comfortable,
+            ui_scale: 1.0,
+            preview_lines: 1,
+            show_avatars: true,
+            show_attachment_chips: true,
+            account_indicator: AccountIndicator::Stripe,
+            reading_pane: ReadingPane::Right,
+            sidebar_collapsed: false,
+            reduce_motion: false,
+        }
+    }
+}
+
+impl Settings {
+    /// Returns a copy with every value forced into its valid range.
+    #[must_use]
+    pub fn validated(mut self) -> Self {
+        let a = &mut self.appearance;
+        a.accent = a.accent.clamped();
+        a.ui_scale = if a.ui_scale.is_finite() {
+            a.ui_scale.clamp(0.9, 1.25)
+        } else {
+            1.0
+        };
+        a.preview_lines = a.preview_lines.min(2);
+        self
+    }
+
+    /// Flattens the settings into dotted keys, keeping only values that differ from the defaults.
+    pub fn to_overrides(&self) -> Result<BTreeMap<String, Value>, serde_json::Error> {
+        let current = serde_json::to_value(self)?;
+        let defaults = serde_json::to_value(Self::default())?;
+        let mut out = BTreeMap::new();
+        flatten_diff("", &current, &defaults, &mut out);
+        Ok(out)
+    }
+
+    /// Rebuilds settings from stored overrides. Unknown or invalid keys are skipped, so a
+    /// downgrade or a renamed setting never prevents the app from starting.
+    pub fn from_overrides<'a>(overrides: impl IntoIterator<Item = (&'a str, Value)>) -> Self {
+        let Ok(mut root) = serde_json::to_value(Self::default()) else {
+            return Self::default();
+        };
+        for (key, value) in overrides {
+            let mut candidate = root.clone();
+            if set_path(&mut candidate, key, value)
+                && serde_json::from_value::<Self>(candidate.clone()).is_ok()
+            {
+                root = candidate;
+            }
+        }
+        serde_json::from_value::<Self>(root)
+            .unwrap_or_default()
+            .validated()
+    }
+}
+
+fn flatten_diff(
+    prefix: &str,
+    current: &Value,
+    defaults: &Value,
+    out: &mut BTreeMap<String, Value>,
+) {
+    match (current, defaults) {
+        // Recurse into objects, except leaf structs like colors which are stored whole.
+        (Value::Object(cur), Value::Object(def)) if !is_leaf_object(cur) => {
+            for (k, v) in cur {
+                let key = if prefix.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{prefix}.{k}")
+                };
+                flatten_diff(&key, v, def.get(k).unwrap_or(&Value::Null), out);
+            }
+        }
+        _ => {
+            if current != defaults {
+                out.insert(prefix.to_owned(), current.clone());
+            }
+        }
+    }
+}
+
+/// Objects made only of scalars (e.g. an OKLCH color) are stored as one value.
+fn is_leaf_object(map: &Map<String, Value>) -> bool {
+    !map.is_empty() && map.values().all(Value::is_number)
+}
+
+fn set_path(root: &mut Value, dotted: &str, value: Value) -> bool {
+    let mut node = root;
+    let mut parts = dotted.split('.').peekable();
+    while let Some(part) = parts.next() {
+        let Value::Object(map) = node else {
+            return false;
+        };
+        if parts.peek().is_none() {
+            if !map.contains_key(part) {
+                return false;
+            }
+            map.insert(part.to_owned(), value);
+            return true;
+        }
+        match map.get_mut(part) {
+            Some(next) => node = next,
+            None => return false,
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The exact shape `save_settings` receives from the frontend (`src/lib/settings-model.ts`),
+    /// and what `get_settings` sends back: the two sides must agree on every key.
+    #[test]
+    fn accepts_and_produces_the_frontend_shape() {
+        let from_frontend = json!({
+            "appearance": {
+                "theme": "dark",
+                "accent": { "l": 0.5, "c": 0.19, "h": 150.0 },
+                "density": "compact",
+                "uiScale": 1.1,
+                "previewLines": 2,
+                "showAvatars": false,
+                "showAttachmentChips": true,
+                "accountIndicator": "ring",
+                "readingPane": "bottom",
+                "sidebarCollapsed": true,
+                "reduceMotion": true
+            }
+        });
+        let parsed: Settings = serde_json::from_value(from_frontend.clone()).unwrap();
+        assert_eq!(parsed.appearance.theme, ThemePreference::Dark);
+        assert!(parsed.appearance.sidebar_collapsed);
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), from_frontend);
+    }
+
+    #[test]
+    fn defaults_have_no_overrides() {
+        assert!(Settings::default().to_overrides().unwrap().is_empty());
+    }
+
+    #[test]
+    fn overrides_round_trip() {
+        let mut s = Settings::default();
+        s.appearance.theme = ThemePreference::Dark;
+        s.appearance.accent = OklchColor {
+            l: 0.6,
+            c: 0.15,
+            h: 30.0,
+        };
+        s.appearance.sidebar_collapsed = true;
+        let overrides = s.to_overrides().unwrap();
+        assert_eq!(overrides.len(), 3);
+        assert_eq!(overrides["appearance.theme"], json!("dark"));
+        assert_eq!(
+            overrides["appearance.accent"],
+            json!({"l": 0.6, "c": 0.15, "h": 30.0})
+        );
+
+        let back = Settings::from_overrides(overrides.iter().map(|(k, v)| (k.as_str(), v.clone())));
+        assert_eq!(back, s);
+    }
+
+    #[test]
+    fn unknown_or_invalid_keys_are_ignored() {
+        let s = Settings::from_overrides([
+            ("appearance.theme", json!("neon")),
+            ("appearance.nope", json!(1)),
+            ("removed.section", json!(true)),
+            ("appearance.density", json!("compact")),
+        ]);
+        assert_eq!(s.appearance.theme, ThemePreference::System);
+        assert_eq!(s.appearance.density, Density::Compact);
+    }
+
+    #[test]
+    fn values_are_clamped() {
+        let s = Settings::from_overrides([
+            ("appearance.uiScale", json!(3.0)),
+            ("appearance.previewLines", json!(9)),
+            ("appearance.accent", json!({"l": 0.1, "c": 0.9, "h": -20.0})),
+        ]);
+        assert!((s.appearance.ui_scale - 1.25).abs() < f64::EPSILON);
+        assert_eq!(s.appearance.preview_lines, 2);
+        assert!((s.appearance.accent.l - 0.35).abs() < f64::EPSILON);
+        assert!((s.appearance.accent.h - 340.0).abs() < f64::EPSILON);
+    }
+}

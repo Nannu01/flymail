@@ -1,0 +1,18 @@
+[package]
+name = "flymail-mcp-bridge"
+description = "Ponte stdio ↔ socket locale per il server MCP di Flymail"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "flymail-mcp"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints]
+workspace = true

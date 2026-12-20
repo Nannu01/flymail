@@ -1,0 +1,95 @@
+[workspace]
+resolver = "3"
+members = [".", "crates/*", "bins/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+authors = ["Niccolò Nannucci"]
+repository = "https://github.com/nicconannucci/flymail"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+dbg_macro = "warn"
+print_stdout = "warn"
+unwrap_used = "warn"
+
+[workspace.dependencies]
+flymail-core = { path = "crates/core" }
+flymail-store = { path = "crates/store" }
+flymail-auth = { path = "crates/auth" }
+flymail-net = { path = "crates/net" }
+flymail-tls-legacy = { path = "crates/tls-legacy" }
+flymail-mail = { path = "crates/mail" }
+flymail-calendar = { path = "crates/calendar" }
+flymail-contacts = { path = "crates/contacts" }
+flymail-mcp-server = { path = "crates/mcp" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+tempfile = "3"
+
+[package]
+name = "flymail"
+description = "Client desktop di posta, calendario e contatti con server MCP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+default-run = "flymail"
+
+[lib]
+name = "flymail_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+flymail-core.workspace = true
+flymail-store.workspace = true
+flymail-auth.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+specta.workspace = true
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
+specta-typescript = "0.0.15"
+
+[lints]
+workspace = true
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+[profile.dev.package."*"]
+# Dependencies (SQLCipher, OpenSSL, crypto) are much faster optimized even in debug.
+opt-level = 2

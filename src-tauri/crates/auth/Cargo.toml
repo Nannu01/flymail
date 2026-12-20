@@ -1,0 +1,18 @@
+[package]
+name = "flymail-auth"
+description = "OAuth2 (PKCE, loopback) e accesso al portachiavi di sistema"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+flymail-core.workspace = true
+keyring = "4.2"
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

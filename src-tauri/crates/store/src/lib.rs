@@ -1,0 +1,17 @@
+//! Local database: SQLite encrypted with SQLCipher, versioned migrations, FTS5.
+//!
+//! Concurrency model (see `docs/ARCHITECTURE.md` §4.1): WAL mode, **one writer thread** that
+//! runs jobs in transactions, and a small **pool of read-only connections**. Async callers use
+//! [`Store::read`] and [`Store::write`]; the SQL itself always runs on blocking threads.
+
+mod error;
+mod key;
+mod migrations;
+mod pool;
+pub mod settings;
+
+pub use error::StoreError;
+pub use key::{DbKey, KeyStatus, provision_key};
+pub use migrations::{LATEST_VERSION, MIGRATIONS};
+pub use pool::{OpenInfo, Store};
+pub use rusqlite;

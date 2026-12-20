@@ -1,0 +1,54 @@
+//! Access to secrets (OAuth tokens, passwords, the database key).
+//!
+//! The only real implementation is the OS keychain (`flymail-auth`). Secrets never go to the
+//! database, to logs or to the frontend: see `docs/SECURITY.md` §2.
+
+use std::fmt;
+
+/// Identifies one secret in the store. Rendered as `<scope>:<kind>`, e.g. `db:key`,
+/// `12:oauth-refresh`, `12:imap-password`.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct SecretKey(String);
+
+impl SecretKey {
+    /// The SQLCipher key of the local database.
+    #[must_use]
+    pub fn database_key() -> Self {
+        Self("db:key".to_owned())
+    }
+
+    /// A secret that belongs to an account (e.g. `oauth-refresh`, `imap-password`).
+    #[must_use]
+    pub fn for_account(account_id: i64, kind: &str) -> Self {
+        Self(format!("{account_id}:{kind}"))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for SecretKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The key name is not secret; the value never passes through this type.
+        f.debug_tuple("SecretKey").field(&self.0).finish()
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SecretError {
+    #[error("the secret was not found")]
+    NotFound,
+    #[error("the system keychain is not available: {0}")]
+    Unavailable(String),
+    #[error("keychain error: {0}")]
+    Other(String),
+}
+
+/// A place where secrets are kept. Implementations must be safe to share between threads.
+pub trait SecretStore: Send + Sync + fmt::Debug {
+    fn get(&self, key: &SecretKey) -> Result<Vec<u8>, SecretError>;
+    fn set(&self, key: &SecretKey, value: &[u8]) -> Result<(), SecretError>;
+    fn delete(&self, key: &SecretKey) -> Result<(), SecretError>;
+}

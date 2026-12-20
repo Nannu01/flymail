@@ -1,0 +1,83 @@
+//! Application state shared by commands.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use flymail_auth::KeychainStore;
+use flymail_store::{KeyStatus, Store, StoreError, provision_key};
+use serde::Serialize;
+use specta::Type;
+
+use crate::error::{CommandError, ErrorKind};
+
+#[derive(Debug)]
+pub struct AppState {
+    pub db: Result<Store, DbFailure>,
+    pub smoke_test: bool,
+    /// Set by `frontend_ready`; the window-reveal fallback in `lib.rs` reads it.
+    pub frontend_ready: AtomicBool,
+}
+
+impl AppState {
+    pub fn store(&self) -> Result<&Store, CommandError> {
+        self.db
+            .as_ref()
+            .map_err(|f| CommandError::new(ErrorKind::DatabaseUnavailable, f.message.clone()))
+    }
+}
+
+/// Why the database could not be opened, in a form the UI can explain.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DbFailure {
+    pub reason: DbFailureReason,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Type, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DbFailureReason {
+    KeyMissing,
+    WrongKey,
+    TooNew,
+    KeychainUnavailable,
+    Other,
+}
+
+/// Where Flymail keeps its data. `FLYMAIL_DATA_DIR` overrides it (tests, smoke test, profiles).
+pub fn data_dir(default: PathBuf) -> PathBuf {
+    std::env::var_os("FLYMAIL_DATA_DIR").map_or(default, PathBuf::from)
+}
+
+/// Keychain service: `FLYMAIL_KEYCHAIN_SERVICE` overrides it so test runs never touch real secrets.
+pub fn keychain() -> KeychainStore {
+    match std::env::var("FLYMAIL_KEYCHAIN_SERVICE") {
+        Ok(service) if !service.is_empty() => KeychainStore::with_service(&service),
+        _ => KeychainStore::new(),
+    }
+}
+
+pub fn open_database(dir: &Path) -> Result<Store, DbFailure> {
+    let path = dir.join("flymail.db");
+    let secrets = keychain();
+    let result = provision_key(&secrets, &path).and_then(|(key, status)| {
+        if status == KeyStatus::Created {
+            tracing::info!("created a new database key in the keychain");
+        }
+        Store::open(&path, &key)
+    });
+    result.map_err(|e| {
+        let reason = match &e {
+            StoreError::KeyMissing => DbFailureReason::KeyMissing,
+            StoreError::WrongKey => DbFailureReason::WrongKey,
+            StoreError::TooNew { .. } => DbFailureReason::TooNew,
+            StoreError::Secret(_) => DbFailureReason::KeychainUnavailable,
+            _ => DbFailureReason::Other,
+        };
+        tracing::error!(?reason, error = %e, "could not open the database");
+        DbFailure {
+            reason,
+            message: e.to_string(),
+        }
+    })
+}

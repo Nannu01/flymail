@@ -1,0 +1,15 @@
+[package]
+name = "flymail-tls-legacy"
+description = "Connettore TLS permissivo basato su OpenSSL vendored, per account legacy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+
+
+[lints]
+workspace = true

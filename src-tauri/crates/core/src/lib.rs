@@ -1,0 +1,10 @@
+//! Flymail core: domain types, settings and the traits that connect the other crates.
+//!
+//! `core` depends on no other Flymail crate. Concrete implementations (storage, providers,
+//! keychain) live in their own crates and are wired together by the app.
+
+pub mod secrets;
+pub mod settings;
+
+pub use secrets::{SecretError, SecretKey, SecretStore};
+pub use settings::Settings;
