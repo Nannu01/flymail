@@ -76,6 +76,7 @@ tauri-build = { version = "2", features = [] }
 flymail-core.workspace = true
 flymail-store.workspace = true
 flymail-auth.workspace = true
+flymail-mail.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
@@ -96,6 +97,8 @@ rustls.workspace = true
 url.workspace = true
 zeroize.workspace = true
 percent-encoding = "2"
+tauri-plugin-dialog = "2"
+futures-util.workspace = true
 
 [lints]
 workspace = true

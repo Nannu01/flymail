@@ -509,10 +509,13 @@ pub fn clean_html(html: &str, message_id: i64) -> Clean {
     }
 }
 
+/// How [`text_to_html`] output starts: the reader styles plain-text mail with the app's theme.
+pub const PLAIN_MARKER: &str = "<div class=\"flymail-plain\">";
+
 /// Plain-text body shown as HTML: escaped, links made clickable, line breaks kept.
 #[must_use]
 pub fn text_to_html(text: &str) -> String {
-    let mut out = String::from("<div class=\"flymail-plain\">");
+    let mut out = String::from(PLAIN_MARKER);
     for (i, line) in text.lines().enumerate() {
         if i > 0 {
             out.push_str("<br>");

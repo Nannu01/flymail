@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-google-client-info"
+description = "Enables the google_client_info command without any pre-configured scope."
+commands.allow = ["google_client_info"]
+
+[[permission]]
+identifier = "deny-google-client-info"
+description = "Denies the google_client_info command without any pre-configured scope."
+commands.deny = ["google_client_info"]

@@ -1318,3 +1318,40 @@ pub fn message_remote(conn: &Connection, id: i64) -> Result<Option<(i64, String)
         )
         .optional()?)
 }
+
+// ---------------------------------------------------------------------------------------------
+// Remote content
+
+/// Remote images are allowed for this sender or its domain.
+pub fn remote_content_allowed(conn: &Connection, sender: &str) -> Result<bool> {
+    let sender = sender.to_lowercase();
+    let domain = sender.rsplit_once('@').map_or("", |(_, d)| d).to_owned();
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM remote_content_allow
+           WHERE (scope = 'sender' AND value = ?1) OR (scope = 'domain' AND value = ?2))",
+        params![sender, domain],
+        |r| r.get(0),
+    )?)
+}
+
+/// `scope` is `sender` or `domain`; `value` is the address or the domain.
+pub fn allow_remote_content(tx: &Transaction<'_>, scope: &str, value: &str) -> Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO remote_content_allow (scope, value, created_at) VALUES (?1, ?2, ?3)",
+        params![scope, value.to_lowercase(), now_ms()],
+    )?;
+    Ok(())
+}
+
+/// The inline part of a message with this `Content-ID`.
+pub fn attachment_by_content_id(
+    conn: &Connection,
+    message: i64,
+    content_id: &str,
+) -> Result<Option<AttachmentRow>> {
+    Ok(attachments_of(conn, message)?.into_iter().find(|a| {
+        a.content_id
+            .as_deref()
+            .is_some_and(|c| c.eq_ignore_ascii_case(content_id))
+    }))
+}

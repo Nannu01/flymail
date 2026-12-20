@@ -4,6 +4,8 @@
 // Tauri injects `AppHandle` and `State` by value into command handlers.
 #![allow(clippy::needless_pass_by_value)]
 
+pub mod accounts;
 pub mod app;
+pub mod mail;
 pub mod settings;
 pub mod updates;

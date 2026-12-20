@@ -23,6 +23,13 @@ impl SecretKey {
         Self("updater:github-token".to_owned())
     }
 
+    /// The OAuth client (ID and secret) of the user's Google Cloud project, shared by every
+    /// Google account (`docs/SETUP_GOOGLE.md`).
+    #[must_use]
+    pub fn google_client() -> Self {
+        Self("google:client".to_owned())
+    }
+
     /// The single macOS keychain item that holds every other secret (`docs/SECURITY.md` §2.1).
     #[must_use]
     pub fn vault() -> Self {

@@ -27,11 +27,89 @@ export const commands = {
 	checkForUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateCheck_Serialize>("check_for_update", undefined, options),
 	/**  Downloads, verifies and installs the update found by [`check_for_update`], then restarts. */
 	installUpdate: (onProgress: Channel<InstallProgress_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("install_update", { onProgress }, options),
+	listAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<Account_Serialize[]>("list_accounts", undefined, options),
+	listFolders: (options?: InvokeOptions) => __TAURI_INVOKE<Folder_Serialize[]>("list_folders", undefined, options),
+	listThreads: (query: ThreadListQuery_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Thread_Serialize[]>("list_threads", { query }, options),
+	categoryCounts: (folders: Id[], options?: InvokeOptions) => __TAURI_INVOKE<CategoryCount[]>("category_counts", { folders }, options),
+	getThread: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<ThreadDetail_Serialize>("get_thread", { id }, options),
+	/**  The message body, downloaded and sanitized on first use. */
+	getMessageBody: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<MessageBody>("get_message_body", { id }, options),
+	/**  Allows the remote images of a message: once, or always for its sender or domain. */
+	showRemoteImages: (message: Id, scope: ImageScope, options?: InvokeOptions) => __TAURI_INVOKE<null>("show_remote_images", { message, scope }, options),
+	syncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<SyncProgress[]>("sync_status", undefined, options),
+	/**  Syncs now (one account, or all). */
+	syncNow: (account: Id | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_now", { account }, options),
+	/**  Saves an attachment where the user chooses. */
+	saveAttachment: (id: Id, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SaveOutcome>("save_attachment", { id, force }, options),
+	/**
+	 *  Saves every attachment of a message (not inline images) into a folder the user picks.
+	 *  Programs and disguised programs are left out.
+	 */
+	saveAllAttachments: (message: Id, options?: InvokeOptions) => __TAURI_INVOKE<SaveAllOutcome>("save_all_attachments", { message }, options),
+	googleClientInfo: (options?: InvokeOptions) => __TAURI_INVOKE<GoogleClientInfo_Serialize>("google_client_info", undefined, options),
+	/**  Saves the OAuth client of the user's Google Cloud project (`docs/SETUP_GOOGLE.md`). */
+	saveGoogleClient: (clientId: string, clientSecret: string, options?: InvokeOptions) => __TAURI_INVOKE<GoogleClientInfo_Serialize>("save_google_client", { clientId, clientSecret }, options),
+	/**
+	 *  Opens Google's consent page in the browser and waits for it (up to 10 minutes).
+	 * 
+	 *  Without `account` it adds a new account named `label` with `color`; with `account` it
+	 *  reconnects that one, which must be the same Google account. Connecting an address that is
+	 *  already there reconnects it.
+	 */
+	connectGoogle: (account: Id | null, label: string, color: string, options?: InvokeOptions) => __TAURI_INVOKE<Account_Serialize>("connect_google", { account, label, color }, options),
+	/**  Stops the consent in progress (the browser tab stays open; Google's answer is ignored). */
+	cancelGoogleAuth: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_google_auth", undefined, options),
+	updateAccount: (id: Id, label: string, color: string, options?: InvokeOptions) => __TAURI_INVOKE<Account_Serialize>("update_account", { id, label, color }, options),
+	/**  Removes the account, its cached mail and its keychain entries. Nothing changes on the server. */
+	removeAccount: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_account", { id }, options),
 };
 
 /* Types */
+export type Account = Account_Serialize | Account_Deserialize;
+
 /**  How a message shows which account it belongs to, in multi-account views. */
 export type AccountIndicator = "stripe" | "dot" | "ring" | "none";
+
+export type Account_Deserialize = {
+	id: Id,
+	provider: string,
+	email: string,
+	displayName: string,
+	label: string,
+	/**  `palette:<id>` or `oklch(L C H)` (`docs/UI_SPEC.md` §2.2). */
+	color: string,
+	/**  `syncing`, `ok`, `offline`, `error` or `auth_required`. */
+	status: string,
+	statusDetail?: string | null,
+};
+
+export type Account_Serialize = {
+	id: Id,
+	provider: string,
+	email: string,
+	displayName: string,
+	label: string,
+	/**  `palette:<id>` or `oklch(L C H)` (`docs/UI_SPEC.md` §2.2). */
+	color: string,
+	/**  `syncing`, `ok`, `offline`, `error` or `auth_required`. */
+	status: string,
+	statusDetail: string | null,
+};
+
+/**  A mailbox: `"Mario Rossi" <mario@example.com>`. */
+export type Address = Address_Serialize | Address_Deserialize;
+
+/**  A mailbox: `"Mario Rossi" <mario@example.com>`. */
+export type Address_Deserialize = {
+	name?: string | null,
+	email: string,
+};
+
+/**  A mailbox: `"Mario Rossi" <mario@example.com>`. */
+export type Address_Serialize = {
+	name: string | null,
+	email: string,
+};
 
 export type AppInfo = {
 	version: string,
@@ -73,9 +151,59 @@ export type AppearanceSettings_Serialize = {
 	reduceMotion: boolean,
 };
 
+export type Attachment = Attachment_Serialize | Attachment_Deserialize;
+
+/**  Attachment kinds and their tiles (`docs/UI_SPEC.md` §6). */
+export type AttachmentKind = "pdf" | "document" | "spreadsheet" | "presentation" | "image" | "video" | "audio" | "archive" | "code" | "text" | "calendar" | "contact" | "signed" | "executable" | "other";
+
+export type AttachmentPreview = {
+	name: string,
+	kind: AttachmentKind,
+	size: number,
+};
+
+export type Attachment_Deserialize = {
+	id: Id,
+	messageId: Id,
+	filename: string,
+	mimeType: string,
+	size?: number | null,
+	contentId?: string | null,
+	isInline: boolean,
+	kind: AttachmentKind,
+};
+
+export type Attachment_Serialize = {
+	id: Id,
+	messageId: Id,
+	filename: string,
+	mimeType: string,
+	size: number | null,
+	contentId: string | null,
+	isInline: boolean,
+	kind: AttachmentKind,
+};
+
+/**  Smart Inbox categories (`docs/UI_SPEC.md` §4.2). */
+export type Category = "people" | "communications" | "notifications" | "newsletters";
+
+export type CategoryCount = {
+	category: Category,
+	total: number,
+	unread: number,
+};
+
+/**  Where a message's category comes from, strongest first. */
+export type CategorySource = "user" | "rule" | "provider" | "heuristic";
+
 export type CommandError = {
 	kind: ErrorKind,
 	message: string,
+};
+
+export type Cursor = {
+	at: number,
+	id: Id,
 };
 
 export type DatabaseInfo = { status: "ready"; cipherVersion: string; schemaVersion: number } | {
@@ -98,13 +226,149 @@ export type ErrorKind =
 /**  The system keychain refused or failed. */
 "keychain" | "updateNoToken" | "updateBadToken" | "updateNoAccess" | "updateNoRelease" | "updateForbidden" | "updateNetwork" | 
 /**  The package or its signature did not verify: nothing was installed. */
-"updateSignature" | "updateInvalid";
+"updateSignature" | "updateInvalid" | 
+/**  Something the request names does not exist (any more). */
+"notFound" | 
+/**  The request is malformed (e.g. an empty account name). */
+"invalid" | 
+/**  The network or the provider failed; retrying later may work. */
+"network" | 
+/**  The account cannot be reached until it is reconnected. */
+"accountUnavailable" | 
+/**  No Google OAuth client is saved yet (`docs/SETUP_GOOGLE.md`). */
+"googleNoClient" | 
+/**  Google rejected the client ID or secret. */
+"googleBadClient" | 
+/**  The user refused consent in the browser. */
+"googleDenied" | 
+/**  The consent was not completed in time. */
+"googleTimeout" | "googleCancelled" | 
+/**  Consent given without the Gmail permission. */
+"googleMissingScopes" | 
+/**  Reconnect: the user signed in with a different Google account. */
+"googleWrongAccount" | 
+/**  Google revoked the access (password change, removed from the account…). */
+"googleRevoked" | "googleProtocol";
+
+export type Folder = Folder_Serialize | Folder_Deserialize;
+
+export type Folder_Deserialize = {
+	id: Id,
+	accountId: Id,
+	remoteId: string,
+	name: string,
+	/**  `inbox`, `sent`, `drafts`, `trash`, `spam`, `starred`, `important`, `all` or `custom`. */
+	role: string,
+	color?: string | null,
+	hidden: boolean,
+	total: number,
+	unread: number,
+};
+
+export type Folder_Serialize = {
+	id: Id,
+	accountId: Id,
+	remoteId: string,
+	name: string,
+	/**  `inbox`, `sent`, `drafts`, `trash`, `spam`, `starred`, `important`, `all` or `custom`. */
+	role: string,
+	color: string | null,
+	hidden: boolean,
+	total: number,
+	unread: number,
+};
+
+export type GoogleClientInfo = GoogleClientInfo_Serialize | GoogleClientInfo_Deserialize;
+
+export type GoogleClientInfo_Deserialize = {
+	saved: boolean,
+	/**  Shown so the user can tell which project is in use; the secret never leaves the backend. */
+	clientId?: string | null,
+};
+
+export type GoogleClientInfo_Serialize = {
+	saved: boolean,
+	/**  Shown so the user can tell which project is in use; the secret never leaves the backend. */
+	clientId: string | null,
+};
+
+/**  A database id. JavaScript numbers hold ids exactly up to 2^53. */
+export type Id = number;
+
+export type ImageScope = 
+/**  This message, until the app restarts. */
+"once" | 
+/**  Always for this sender. */
+"sender" | 
+/**  Always for the sender's domain. */
+"domain";
 
 export type InstallProgress = InstallProgress_Serialize | InstallProgress_Deserialize;
 
 export type InstallProgress_Deserialize = { event: "started"; totalBytes?: number | null } | { event: "progress"; downloadedBytes: number } | { event: "installing" };
 
 export type InstallProgress_Serialize = { event: "started"; totalBytes: number | null } | { event: "progress"; downloadedBytes: number } | { event: "installing" };
+
+export type Message = Message_Serialize | Message_Deserialize;
+
+export type MessageBody = {
+	/**
+	 *  Sanitized HTML, image sources already pointing at the app's own protocols (or
+	 *  replaced by a transparent pixel while remote images are blocked).
+	 */
+	html: string,
+	/**  The body was plain text: the reader can use the app's colors and font. */
+	plain: boolean,
+	remoteImages: number,
+	imagesShown: boolean,
+	trackersBlocked: number,
+};
+
+export type Message_Deserialize = {
+	id: Id,
+	accountId: Id,
+	threadId: Id,
+	subject: string,
+	from?: Address_Deserialize | null,
+	to: Address_Deserialize[],
+	cc: Address_Deserialize[],
+	replyTo: Address_Deserialize[],
+	receivedAt: number,
+	snippet: string,
+	isRead: boolean,
+	isStarred: boolean,
+	isDraft: boolean,
+	hasCalendarInvite: boolean,
+	listUnsubscribe?: string | null,
+	category: Category,
+	categorySource: CategorySource,
+	/**  Why the classifier chose the category, e.g. `heuristic:list-unsubscribe`. */
+	categoryReason?: string | null,
+	attachments: Attachment_Deserialize[],
+};
+
+export type Message_Serialize = {
+	id: Id,
+	accountId: Id,
+	threadId: Id,
+	subject: string,
+	from: Address_Serialize | null,
+	to: Address_Serialize[],
+	cc: Address_Serialize[],
+	replyTo: Address_Serialize[],
+	receivedAt: number,
+	snippet: string,
+	isRead: boolean,
+	isStarred: boolean,
+	isDraft: boolean,
+	hasCalendarInvite: boolean,
+	listUnsubscribe: string | null,
+	category: Category,
+	categorySource: CategorySource,
+	/**  Why the classifier chose the category, e.g. `heuristic:list-unsubscribe`. */
+	categoryReason: string | null,
+	attachments: Attachment_Serialize[],
+};
 
 /**  Accent color as OKLCH components. */
 export type OklchColor = {
@@ -116,7 +380,20 @@ export type OklchColor = {
 	h: number | null,
 };
 
+export type QuickFilter = "all" | "unread" | "read" | "attachments";
+
 export type ReadingPane = "right" | "bottom" | "off";
+
+export type SaveAllOutcome = {
+	cancelled: boolean,
+	saved: number,
+	/**  Files left out because they are (or hide) programs. */
+	skipped: string[],
+};
+
+export type SaveOutcome = { outcome: "saved"; path: string } | { outcome: "cancelled" } | 
+/**  Not saved: the file is (or hides) a program. Saving again with `force` writes it. */
+{ outcome: "suspicious"; reason: string };
 
 /**  All user settings. */
 export type Settings = Settings_Serialize | Settings_Deserialize;
@@ -133,9 +410,88 @@ export type Settings_Serialize = {
 	updates: UpdateSettings_Serialize,
 };
 
+/**  Event payloads (frontend: `listen("mail-changed", …)`). */
+export type SyncProgress = {
+	accountId: number,
+	done: number,
+	total: number,
+};
+
 export type ThemePreference = 
 /**  Follows the operating system, also while the app is open. */
 "system" | "light" | "dark";
+
+export type Thread = Thread_Serialize | Thread_Deserialize;
+
+export type ThreadDetail = ThreadDetail_Serialize | ThreadDetail_Deserialize;
+
+export type ThreadDetail_Deserialize = {
+	thread: Thread_Deserialize,
+	/**  Oldest first. */
+	messages: Message_Deserialize[],
+};
+
+export type ThreadDetail_Serialize = {
+	thread: Thread_Serialize,
+	/**  Oldest first. */
+	messages: Message_Serialize[],
+};
+
+export type ThreadListQuery = ThreadListQuery_Serialize | ThreadListQuery_Deserialize;
+
+export type ThreadListQuery_Deserialize = {
+	/**  Threads in any of these folders (the unified inbox passes every inbox). */
+	folders: Id[],
+	category?: Category | null,
+	filter: QuickFilter,
+	/**  Keyset pagination: the last thread of the previous page. */
+	after?: Cursor | null,
+	limit: number,
+};
+
+export type ThreadListQuery_Serialize = {
+	/**  Threads in any of these folders (the unified inbox passes every inbox). */
+	folders: Id[],
+	category: Category | null,
+	filter: QuickFilter,
+	/**  Keyset pagination: the last thread of the previous page. */
+	after: Cursor | null,
+	limit: number,
+};
+
+export type Thread_Deserialize = {
+	id: Id,
+	accountId: Id,
+	subject: string,
+	snippet: string,
+	participants: Address_Deserialize[],
+	/**  Milliseconds since the epoch. */
+	lastMessageAt: number,
+	messageCount: number,
+	unreadCount: number,
+	starred: boolean,
+	hasInvite: boolean,
+	attachmentCount: number,
+	attachments: AttachmentPreview[],
+	category: Category,
+};
+
+export type Thread_Serialize = {
+	id: Id,
+	accountId: Id,
+	subject: string,
+	snippet: string,
+	participants: Address_Serialize[],
+	/**  Milliseconds since the epoch. */
+	lastMessageAt: number,
+	messageCount: number,
+	unreadCount: number,
+	starred: boolean,
+	hasInvite: boolean,
+	attachmentCount: number,
+	attachments: AttachmentPreview[],
+	category: Category,
+};
 
 export type UpdateCheck = UpdateCheck_Serialize | UpdateCheck_Deserialize;
 

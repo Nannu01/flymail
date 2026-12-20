@@ -1,6 +1,9 @@
 //! Gmail sync against a mock Gmail API: initial sync, incremental history, resync, bodies.
 #![allow(clippy::unwrap_used, reason = "test setup")]
-#![allow(clippy::too_many_lines, reason = "each test tells one story end to end")]
+#![allow(
+    clippy::too_many_lines,
+    reason = "each test tells one story end to end"
+)]
 
 use std::sync::{Arc, Mutex};
 

@@ -2,7 +2,9 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permessi minimi della finestra principale (docs/SECURITY.md §6).",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:event:default",
     "core:window:allow-start-dragging",
@@ -10,7 +12,17 @@
     "core:window:allow-set-theme",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "https://*" }, { "url": "http://*" }, { "url": "mailto:*" }]
+      "allow": [
+        {
+          "url": "https://*"
+        },
+        {
+          "url": "http://*"
+        },
+        {
+          "url": "mailto:*"
+        }
+      ]
     },
     "allow-app-info",
     "allow-frontend-ready",
@@ -20,6 +32,23 @@
     "allow-save-update-token",
     "allow-remove-update-token",
     "allow-check-for-update",
-    "allow-install-update"
+    "allow-install-update",
+    "allow-list-accounts",
+    "allow-list-folders",
+    "allow-list-threads",
+    "allow-category-counts",
+    "allow-get-thread",
+    "allow-get-message-body",
+    "allow-show-remote-images",
+    "allow-sync-status",
+    "allow-sync-now",
+    "allow-save-attachment",
+    "allow-save-all-attachments",
+    "allow-google-client-info",
+    "allow-save-google-client",
+    "allow-connect-google",
+    "allow-cancel-google-auth",
+    "allow-update-account",
+    "allow-remove-account"
   ]
 }

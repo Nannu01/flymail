@@ -1,7 +1,9 @@
 //! Application state shared by commands.
 
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use flymail_auth::SystemStore;
 use flymail_store::{KeyStatus, Store, StoreError, provision_key};
@@ -17,6 +19,47 @@ pub struct AppState {
     /// Set by `frontend_ready`; the window-reveal fallback in `lib.rs` reads it.
     pub frontend_ready: AtomicBool,
     pub updates: tokio::sync::Mutex<UpdatesState>,
+    /// Background sync, started once the database is open.
+    pub mail: OnceLock<Arc<crate::sync::Supervisor>>,
+    /// Cancels the Google consent in progress, if any.
+    pub pending_auth: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    /// Messages whose remote images the user chose to load once (not remembered).
+    pub images_once: Mutex<HashSet<i64>>,
+    /// Recently downloaded attachments, so previews and saves do not download twice.
+    pub attachments: Mutex<AttachmentCache>,
+}
+
+/// Bytes of recently used attachments, in memory only (never written to disk in clear).
+#[derive(Debug, Default)]
+pub struct AttachmentCache {
+    entries: HashMap<i64, Arc<Vec<u8>>>,
+    order: VecDeque<i64>,
+    bytes: usize,
+}
+
+impl AttachmentCache {
+    const LIMIT: usize = 96 * 1024 * 1024;
+
+    pub fn get(&self, id: i64) -> Option<Arc<Vec<u8>>> {
+        self.entries.get(&id).cloned()
+    }
+
+    pub fn put(&mut self, id: i64, data: Arc<Vec<u8>>) {
+        if data.len() > Self::LIMIT / 4 || self.entries.contains_key(&id) {
+            return;
+        }
+        self.bytes += data.len();
+        self.entries.insert(id, data);
+        self.order.push_back(id);
+        while self.bytes > Self::LIMIT {
+            let Some(old) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(d) = self.entries.remove(&old) {
+                self.bytes -= d.len();
+            }
+        }
+    }
 }
 
 /// The update found by the last check, kept until it is installed.
@@ -40,6 +83,12 @@ impl AppState {
         self.db
             .as_ref()
             .map_err(|f| CommandError::new(ErrorKind::DatabaseUnavailable, f.message.clone()))
+    }
+
+    pub fn mail(&self) -> Result<&Arc<crate::sync::Supervisor>, CommandError> {
+        self.mail
+            .get()
+            .ok_or_else(|| CommandError::new(ErrorKind::DatabaseUnavailable, "mail not started"))
     }
 }
 

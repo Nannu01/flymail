@@ -2,7 +2,9 @@
 
 mod commands;
 mod error;
+mod protocols;
 mod state;
+mod sync;
 mod updates;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,6 +33,23 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::updates::remove_update_token,
         commands::updates::check_for_update,
         commands::updates::install_update,
+        commands::mail::list_accounts,
+        commands::mail::list_folders,
+        commands::mail::list_threads,
+        commands::mail::category_counts,
+        commands::mail::get_thread,
+        commands::mail::get_message_body,
+        commands::mail::show_remote_images,
+        commands::mail::sync_status,
+        commands::mail::sync_now,
+        commands::mail::save_attachment,
+        commands::mail::save_all_attachments,
+        commands::accounts::google_client_info,
+        commands::accounts::save_google_client,
+        commands::accounts::connect_google,
+        commands::accounts::cancel_google_auth,
+        commands::accounts::update_account,
+        commands::accounts::remove_account,
     ])
 }
 
@@ -57,7 +76,7 @@ pub fn run() {
         tracing::warn!(error = %e, "could not export TypeScript bindings");
     }
 
-    let result = tauri::Builder::default()
+    let result = protocols::register(tauri::Builder::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
@@ -75,6 +94,8 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        // Save dialogs for attachments, opened by the backend only (no frontend permission).
+        .plugin(tauri_plugin_dialog::init())
         // Driven only by the backend (`commands::updates`): no updater permission is granted
         // to the frontend.
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -88,7 +109,17 @@ pub fn run() {
                 smoke_test,
                 frontend_ready: AtomicBool::new(false),
                 updates: tokio::sync::Mutex::default(),
+                mail: std::sync::OnceLock::new(),
+                pending_auth: std::sync::Mutex::default(),
+                images_once: std::sync::Mutex::default(),
+                attachments: std::sync::Mutex::default(),
             });
+            let state = app.state::<AppState>();
+            if let (Ok(store), false) = (&state.db, smoke_test) {
+                let supervisor = sync::Supervisor::new(app.handle().clone(), store.clone());
+                let _ = state.mail.set(supervisor.clone());
+                tauri::async_runtime::spawn(async move { supervisor.start_all().await });
+            }
             let handle = app.handle().clone();
             if smoke_test {
                 std::thread::spawn(move || {
