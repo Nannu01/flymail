@@ -189,3 +189,100 @@ fn key_is_created_once_and_missing_key_is_detected() {
         Err(StoreError::KeyMissing)
     ));
 }
+
+/// An update that adds a migration backs up the old database first, keeping the 3 newest.
+#[tokio::test]
+async fn backs_up_before_migrating_and_keeps_three() {
+    const V1: &[(i64, &str)] = &[(1, "CREATE TABLE a (x INTEGER);")];
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("flymail.db");
+    let k = key(9);
+    let v = |n: i64| -> Vec<(i64, &'static str)> {
+        let mut list = V1.to_vec();
+        for version in 2..=n {
+            list.push((version, "SELECT 1;"));
+        }
+        list
+    };
+
+    // Fresh database: nothing to back up.
+    let store = Store::open_with_migrations(&path, &k, V1).unwrap();
+    store
+        .write(|tx| {
+            tx.execute("INSERT INTO a VALUES (42)", [])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    drop(store);
+    let backups = flymail_store::backup::backup_dir(&path);
+    assert!(!backups.exists());
+
+    // Same schema again: still nothing.
+    drop(Store::open_with_migrations(&path, &k, V1).unwrap());
+    assert!(!backups.exists());
+
+    // Schema 1 → 2: one backup, readable with the same key and holding the data.
+    drop(Store::open_with_migrations(&path, &k, &v(2)).unwrap());
+    let entries: Vec<_> = std::fs::read_dir(&backups).unwrap().collect();
+    assert_eq!(entries.len(), 1);
+    let copy = entries[0].as_ref().unwrap().path();
+    assert!(
+        copy.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("flymail-v1-")
+    );
+    let restored = Store::open_with_migrations(&copy, &k, V1).unwrap();
+    let x: i64 = restored
+        .read(|c| Ok(c.query_row("SELECT x FROM a", [], |r| r.get(0))?))
+        .await
+        .unwrap();
+    assert_eq!(x, 42);
+    drop(restored);
+
+    // Three more schema changes: only the three newest backups stay.
+    for n in 3..=5 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        drop(Store::open_with_migrations(&path, &k, &v(n)).unwrap());
+    }
+    let mut names: Vec<String> = std::fs::read_dir(&backups)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| {
+            std::path::Path::new(n)
+                .extension()
+                .is_some_and(|e| e == "db")
+        })
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 3, "{names:?}");
+    assert!(
+        names.iter().all(|n| !n.starts_with("flymail-v1-")),
+        "{names:?}"
+    );
+}
+
+#[tokio::test]
+async fn failed_migration_keeps_data_and_points_to_the_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("flymail.db");
+    let k = key(10);
+    let v1: &[(i64, &str)] = &[(1, "CREATE TABLE a (x INTEGER); INSERT INTO a VALUES (7);")];
+    drop(Store::open_with_migrations(&path, &k, v1).unwrap());
+
+    let broken: &[(i64, &str)] = &[v1[0], (2, "ALTER TABLE missing ADD COLUMN y;")];
+    let err = Store::open_with_migrations(&path, &k, broken).unwrap_err();
+    let StoreError::Migration { backup, .. } = err else {
+        panic!("expected a migration error, got {err:?}");
+    };
+    assert!(backup.exists());
+
+    // The original database is untouched: still schema 1, data still there.
+    let store = Store::open_with_migrations(&path, &k, v1).unwrap();
+    let x: i64 = store
+        .read(|c| Ok(c.query_row("SELECT x FROM a", [], |r| r.get(0))?))
+        .await
+        .unwrap();
+    assert_eq!(x, 7);
+}

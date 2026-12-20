@@ -13,16 +13,25 @@ pub const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("../migrations/0001_in
 
 pub const LATEST_VERSION: i64 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
-/// Brings the schema to [`LATEST_VERSION`]. Returns the version found before migrating.
-pub(crate) fn migrate(conn: &mut Connection) -> Result<i64, StoreError> {
-    let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if current > LATEST_VERSION {
+/// Schema version of an open database.
+pub(crate) fn current_version(conn: &Connection) -> Result<i64, StoreError> {
+    Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+}
+
+/// Brings the schema to the last of `migrations`. Returns the version found before migrating.
+pub(crate) fn migrate(
+    conn: &mut Connection,
+    migrations: &[(i64, &str)],
+) -> Result<i64, StoreError> {
+    let latest = migrations.last().map_or(0, |m| m.0);
+    let current = current_version(conn)?;
+    if current > latest {
         return Err(StoreError::TooNew {
             found: current,
-            supported: LATEST_VERSION,
+            supported: latest,
         });
     }
-    for &(version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v > current) {
+    for &(version, sql) in migrations.iter().filter(|(v, _)| *v > current) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
         // PRAGMA does not accept bound parameters; `version` is a compile-time constant.

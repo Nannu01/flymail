@@ -4,6 +4,7 @@
 //! runs jobs in transactions, and a small **pool of read-only connections**. Async callers use
 //! [`Store::read`] and [`Store::write`]; the SQL itself always runs on blocking threads.
 
+pub mod backup;
 mod error;
 mod key;
 mod migrations;

@@ -18,6 +18,16 @@ pub enum StoreError {
     Sqlite(#[from] rusqlite::Error),
     #[error("json: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("could not back up the database before migrating: {0}")]
+    Backup(String),
+    /// The migration was rolled back; the copy made just before it is at `backup`.
+    #[error(
+        "updating the database failed ({source}); a copy made before the update is at {backup}"
+    )]
+    Migration {
+        source: Box<StoreError>,
+        backup: std::path::PathBuf,
+    },
     #[error("the database worker stopped")]
     WorkerGone,
 }

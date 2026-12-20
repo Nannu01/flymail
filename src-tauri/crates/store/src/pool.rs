@@ -7,7 +7,8 @@ use std::thread;
 use rusqlite::{Connection, OpenFlags, Transaction};
 use tokio::sync::{Semaphore, oneshot};
 
-use crate::migrations::migrate;
+use crate::backup;
+use crate::migrations::{MIGRATIONS, current_version, migrate};
 use crate::{DbKey, StoreError};
 
 const READERS: usize = 4;
@@ -41,6 +42,17 @@ pub struct OpenInfo {
 impl Store {
     /// Opens (or creates) the encrypted database and applies pending migrations.
     pub fn open(path: &Path, key: &DbKey) -> Result<Self, StoreError> {
+        Self::open_with_migrations(path, key, MIGRATIONS)
+    }
+
+    /// [`Store::open`] with an explicit migration list. Tests use it to simulate an app update
+    /// that brings a newer schema.
+    #[doc(hidden)]
+    pub fn open_with_migrations(
+        path: &Path,
+        key: &DbKey,
+        migrations: &[(i64, &str)],
+    ) -> Result<Self, StoreError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| {
                 StoreError::Sqlite(rusqlite::Error::SqliteFailure(
@@ -57,7 +69,22 @@ impl Store {
         if cipher_version.is_empty() {
             return Err(StoreError::NoCipher);
         }
-        let schema_version_before = migrate(&mut writer)?;
+        let found = current_version(&writer)?;
+        let latest = migrations.last().map_or(0, |m| m.0);
+        // An existing database about to change schema is copied first: an update must never
+        // be able to lose the user's data.
+        let backup = if found > 0 && found < latest {
+            Some(backup::create(&writer, path, found)?)
+        } else {
+            None
+        };
+        let schema_version_before = migrate(&mut writer, migrations).map_err(|e| match backup {
+            Some(backup) => StoreError::Migration {
+                source: Box::new(e),
+                backup,
+            },
+            None => e,
+        })?;
 
         let readers = (0..READERS)
             .map(|_| open_connection(path, key, true))
