@@ -1,0 +1,7 @@
+dist
+node_modules
+pnpm-lock.yaml
+src-tauri
+docs
+src/lib/bindings.ts
+src/components/ui

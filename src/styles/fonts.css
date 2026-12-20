@@ -1,0 +1,4 @@
+/* Bundled fonts (OFL). No CDN: the CSP only allows 'self'. */
+@import "@fontsource-variable/inter/index.css";
+@import "@fontsource-variable/geist/index.css";
+@import "@fontsource-variable/geist-mono/index.css";

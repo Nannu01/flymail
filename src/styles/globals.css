@@ -1,0 +1,200 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./fonts.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design tokens — see docs/UI_SPEC.md §2.
+ * Colors are OKLCH so derived shades only change one channel.
+ * `--accent-l/c/h` are set at runtime from the user's accent color.
+ */
+:root {
+  --accent-l: 0.55;
+  --accent-c: 0.19;
+  --accent-h: 260;
+
+  --canvas: oklch(0.955 0.003 265);
+  --island: oklch(0.995 0.001 265);
+  --island-raised: oklch(1 0 0);
+  --foreground: oklch(0.21 0.006 265);
+  --muted-foreground: oklch(0.52 0.008 265);
+  --border: oklch(0.915 0.004 265);
+  --hover: oklch(0.965 0.003 265);
+  --primary: oklch(var(--accent-l) var(--accent-c) var(--accent-h));
+  --primary-foreground: oklch(0.99 0.002 265);
+  --selection: color-mix(in oklch, var(--primary) 12%, var(--island));
+  --destructive: oklch(0.58 0.21 27);
+  --warning: oklch(0.76 0.15 75);
+  --success: oklch(0.62 0.15 155);
+  --agent: oklch(0.57 0.18 300);
+
+  /* Account palette: same lightness and chroma, only the hue changes. */
+  --account-l: 0.64;
+  --account-c: 0.14;
+
+  --island-shadow: 0 1px 2px oklch(0.2 0.01 265 / 0.06);
+  --float-shadow: 0 12px 32px -12px oklch(0.2 0.02 265 / 0.25);
+
+  /* shadcn/ui names */
+  --background: var(--island);
+  --card: var(--island);
+  --card-foreground: var(--foreground);
+  --popover: var(--island-raised);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--hover);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--hover);
+  --accent: var(--hover);
+  --accent-foreground: var(--foreground);
+  --input: var(--border);
+  --ring: var(--primary);
+  --sidebar: var(--island);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--hover);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--primary);
+  --radius: 0.625rem;
+}
+
+.dark {
+  --canvas: oklch(0.13 0.004 265);
+  --island: oklch(0.185 0.005 265);
+  --island-raised: oklch(0.215 0.006 265);
+  --foreground: oklch(0.95 0.003 265);
+  --muted-foreground: oklch(0.68 0.008 265);
+  --border: oklch(0.27 0.006 265);
+  --hover: oklch(0.235 0.006 265);
+  --primary: oklch(calc(var(--accent-l) + 0.15) calc(var(--accent-c) * 0.8) var(--accent-h));
+  --primary-foreground: oklch(0.17 0.006 265);
+  --selection: color-mix(in oklch, var(--primary) 22%, var(--island));
+  --destructive: oklch(0.68 0.18 27);
+  --warning: oklch(0.8 0.13 75);
+  --success: oklch(0.72 0.13 155);
+  --agent: oklch(0.72 0.14 300);
+  --account-l: 0.72;
+  --account-c: 0.12;
+  --island-shadow: none;
+  --float-shadow: 0 12px 32px -12px oklch(0 0 0 / 0.6);
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Geist Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --color-canvas: var(--canvas);
+  --color-island: var(--island);
+  --color-island-raised: var(--island-raised);
+  --color-hover: var(--hover);
+  --color-selection: var(--selection);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --color-agent: var(--agent);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-island: 16px;
+
+  --shadow-island: var(--island-shadow);
+  --shadow-float: var(--float-shadow);
+
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 22px;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  html {
+    font-size: calc(16px * var(--ui-scale, 1));
+  }
+  body {
+    @apply bg-canvas text-foreground font-sans text-sm antialiased;
+    font-feature-settings: "cv11", "ss01";
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  input,
+  textarea,
+  [contenteditable="true"] {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html[data-reduce-motion="true"] *,
+html[data-reduce-motion="true"] *::before,
+html[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Initials avatars: soft tint of a hue derived from the address, readable in both themes. */
+@layer components {
+  .avatar-initials {
+    color: oklch(0.45 0.09 var(--avatar-h));
+    background: oklch(0.9 0.04 var(--avatar-h));
+  }
+  .dark .avatar-initials {
+    color: oklch(0.86 0.07 var(--avatar-h));
+    background: oklch(0.34 0.05 var(--avatar-h));
+  }
+}
