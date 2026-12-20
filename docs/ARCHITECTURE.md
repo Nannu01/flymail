@@ -1,0 +1,354 @@
+# Flymail — Architettura
+
+> Stato: **approvato (fase 0, 2026-12-20)**. Si aggiorna durante lo sviluppo: le decisioni nuove vanno in ARCHITECTURE.md §8.
+> Ultimo aggiornamento: 2026-12-20.
+
+Flymail è un client desktop personale (macOS + Windows) che unifica posta, calendario e contatti di più account, con un server MCP integrato per gli agenti AI. Questo documento descrive i moduli, i flussi di dati e le decisioni prese, con le alternative scartate.
+
+Documenti collegati: [DATA_MODEL.md](DATA_MODEL.md) · [SECURITY.md](SECURITY.md) · [UI_SPEC.md](UI_SPEC.md) · [ROADMAP.md](ROADMAP.md) · [SETUP_GOOGLE.md](SETUP_GOOGLE.md) · [MCP.md](MCP.md)
+
+---
+
+## 1. Principi guida
+
+1. **Local-first.** La UI legge *solo* dal database locale. La rete aggiorna il database in background; le azioni dell'utente modificano subito il database (UI ottimistica) e finiscono in una coda di operazioni che le applica al server con retry. Questo è ciò che rende possibili i budget di prestazioni e l'uso offline.
+2. **Un attore per account.** Ogni account ha il suo motore di sync (task `tokio`) isolato: un server lento o rotto (es. legacy) non rallenta gli altri.
+3. **Sicuro di default, degradabile per scelta esplicita.** Tutto usa `rustls`; solo gli account con "Modalità compatibilità legacy" attiva usano OpenSSL con impostazioni permissive.
+4. **Il contenuto delle email non è fidato.** Né per il renderer (HTML sanitizzato, iframe senza script) né per gli agenti (delimitato come dato nei risultati MCP).
+5. **Un solo punto d'accesso ai dati.** UI (via comandi Tauri) e MCP (via tool) passano dagli stessi servizi applicativi in `core`: stesse regole, stessa coda di operazioni, stesso audit.
+
+---
+
+## 2. Vista d'insieme
+
+```mermaid
+flowchart LR
+  subgraph FE["Frontend (React + TS, WebView)"]
+    UI[UI shadcn/ui] --> TQ[TanStack Query]
+    UI --> ZS[Zustand: stato UI]
+    TQ --> IPC[bindings IPC generati]
+  end
+
+  subgraph APP["App Tauri (Rust)"]
+    CMD[commands/*] --> SVC
+    EVT[eventi verso UI]
+    TRAY[tray + kill switch]
+    subgraph CORE["crate core: servizi applicativi"]
+      SVC[MailService / CalendarService / ContactService]
+      OPQ[OpQueue: coda operazioni]
+      BUS[EventBus]
+      SYNC[SyncSupervisor]
+    end
+    MCP[crate mcp: server rmcp + permessi + audit]
+    MCP --> SVC
+  end
+
+  IPC <--> CMD
+  BUS --> EVT
+
+  SVC --> STORE[(crate store: SQLite + FTS5, SQLCipher)]
+  OPQ --> STORE
+  SYNC --> MAIL[crate mail]
+  SYNC --> CAL[crate calendar]
+  SYNC --> CON[crate contacts]
+  OPQ --> MAIL & CAL & CON
+  MAIL --> NET[crate net: TCP + TLS]
+  NET --> RUSTLS[rustls]
+  NET --> LEG[crate tls-legacy: OpenSSL vendored]
+  MAIL & CAL & CON --> AUTH[crate auth: OAuth2 + keyring]
+  CAL & CON --> HTTP[reqwest + rustls]
+
+  SIDE[binario flymail-mcp: stdio] -- socket locale --> MCP
+  AGENT1[Claude Desktop / Code] -- stdio --> SIDE
+  AGENT2[agente HTTP] -- HTTP streamable 127.0.0.1 + token --> MCP
+```
+
+---
+
+## 3. Struttura del repository
+
+```
+flymail/
+├── package.json, pnpm-lock.yaml, vite.config.ts, tsconfig.json, components.json
+├── src/                          # frontend React
+│   ├── app/                      # shell, layout a tre pannelli, routing
+│   ├── components/ui/            # componenti shadcn (generati e poi personalizzati)
+│   ├── components/               # componenti di prodotto condivisi
+│   ├── features/                 # mail/, compose/, calendar/, contacts/, settings/, mcp/
+│   ├── lib/                      # ipc (bindings generati), query client, shortcuts, format
+│   └── styles/                   # token di design, font locali
+├── src-tauri/
+│   ├── Cargo.toml                # workspace + crate dell'app
+│   ├── tauri.conf.json, capabilities/, icons/
+│   ├── src/                      # main.rs, commands/, tray.rs, state.rs, events.rs
+│   ├── crates/
+│   │   ├── core/                 # tipi di dominio, servizi, OpQueue, EventBus, SyncSupervisor
+│   │   ├── store/                # SQLite, migrazioni, repository, FTS5, query di ricerca
+│   │   ├── auth/                 # OAuth2 PKCE loopback, refresh, keyring
+│   │   ├── net/                  # connessione TCP + TLS (rustls | legacy) + diagnostica
+│   │   ├── tls-legacy/           # connettore OpenSSL vendored, TOFU pinning
+│   │   ├── mail/                 # provider Gmail API, IMAP, SMTP; MIME; sanitizzazione; threading; classificatore
+│   │   ├── calendar/             # Google Calendar API, CalDAV, iCalendar, ricorrenze
+│   │   ├── contacts/             # People API, CardDAV, vCard; servizio avatar e miniature
+│   │   └── mcp/                  # server rmcp, tool, permessi, approvazioni, rate limit, audit
+│   └── bins/flymail-mcp/         # sidecar stdio ↔ socket locale
+├── tests/
+│   ├── docker/                   # docker-compose: Dovecot moderno, Dovecot legacy TLS 1.0,
+│   │                             # Dovecot "stile PoliTo" (DHE-1024), Postfix, Radicale
+│   └── fixtures/                 # .eml di prova, iCalendar, vCard
+├── docs/
+└── .github/workflows/            # ci.yml (macOS + Windows + Linux per i test Docker), release.yml
+```
+
+Rispetto alla struttura proposta ho aggiunto il crate **`net`**: incapsula "apri una connessione verso host:porta con questa politica TLS" e restituisce uno stream unico (`Box<dyn AsyncStream>`) più un report di diagnostica. Così `mail` (IMAP e SMTP) non sa se sotto c'è rustls o OpenSSL, e la diagnostica è identica per i due backend.
+
+### Dipendenze tra crate (senza cicli)
+
+```
+core ← store
+core ← auth
+core ← net ← tls-legacy
+core ← mail      (usa net, auth, store)
+core ← calendar  (usa auth, store)
+core ← contacts  (usa auth, store)
+core ← mcp       (usa i servizi di core tramite trait)
+app  ← tutti
+```
+
+`core` definisce i trait (`MailProvider`, `CalendarProvider`, `ContactProvider`, `SecretStore`, `Clock`) e i servizi applicativi; le implementazioni stanno nei crate specifici e vengono collegate nell'app. Questo permette test dei servizi con provider finti.
+
+---
+
+## 4. Moduli
+
+### 4.1 `store` — database locale
+
+- **`rusqlite`** con SQLite *bundled* compilato con **SQLCipher** (`bundled-sqlcipher-vendored-openssl`) e FTS5.
+- **Concorrenza**: modalità WAL; **un solo thread scrittore** (attore che riceve comandi su un canale e li esegue in transazioni raggruppate) e un **pool di connessioni in sola lettura** (4 connessioni). Le chiamate da `async` passano da `spawn_blocking` o dal canale dello scrittore. Questo evita `SQLITE_BUSY` e tiene le letture della UI sempre veloci anche durante una sync massiccia.
+- **Migrazioni**: file SQL numerati in `crates/store/migrations/`, inclusi nel binario con `include_str!`, applicati con `rusqlite_migration` (versione in `PRAGMA user_version`). Mai modificare una migrazione già rilasciata.
+- **Ricerca**: parser degli operatori (`from:`, `to:`, `subject:`, `has:attachment`, `is:unread`, `is:starred`, `in:`, `label:`, `account:`, `before:`, `after:`, `larger:`, frasi tra virgolette, `-negazione`) che produce *una* query SQL: filtri strutturati sulle colonne indicizzate + `MATCH` FTS5 sul testo. Dettagli in [DATA_MODEL.md](DATA_MODEL.md#33-ricerca-full-text).
+
+### 4.2 `auth` — credenziali e OAuth2
+
+- **Segreti** solo nel portachiavi del sistema tramite `keyring` (Keychain su macOS, Credential Manager su Windows). Chiave: `service = "dev.flymail.app"`, `user = "<account_id>:<ruolo>"` (es. `12:oauth-refresh`, `12:imap-password`, `db:key`).
+- **OAuth2 Google**: crate `oauth2`, flusso *Authorization Code + PKCE (S256)*, redirect su `http://127.0.0.1:<porta casuale>/callback` con un micro-server HTTP che accetta **una** richiesta, verifica `state` e si chiude. Il browser di sistema si apre con `tauri-plugin-opener`.
+- **Refresh**: `TokenManager` per account tiene l'access token in memoria con la scadenza; lo rinnova 2 minuti prima o su `401`, con un mutex per evitare refresh concorrenti. Su `invalid_grant` l'account passa allo stato `auth_required` e la UI mostra un banner con la spiegazione (vedi [SETUP_GOOGLE.md](SETUP_GOOGLE.md#errore-invalid_grant)).
+- **Client ID/secret Google**: inseriti dall'utente nella procedura guidata (provengono dal *suo* progetto Cloud). Per le app desktop Google considera il secret non confidenziale, ma lo salviamo comunque nel portachiavi.
+
+### 4.3 `net` e `tls-legacy` — trasporto
+
+```rust
+pub enum TlsPolicy {
+    Modern,                 // rustls + rustls-platform-verifier, TLS 1.2+, cifrari rustls
+    Legacy(LegacyTlsConfig) // OpenSSL vendored, opzioni permissive per account
+}
+pub enum Security { Implicit, StartTls, Plain /* solo per test locali */ }
+
+pub async fn connect(host, port, security, policy) -> Result<(BoxedStream, TlsReport)>;
+```
+
+- **Moderno**: `tokio-rustls` + `rustls-platform-verifier` (usa il trust store del sistema, quindi anche CA aggiunte dall'utente). TLS 1.2 e 1.3, solo cifrari AEAD con ECDHE.
+- **Legacy**: `openssl` (feature `vendored`, quindi stessa versione OpenSSL 3.x su Mac e Windows, indipendente dal sistema) + `tokio-openssl`. Opzioni per account: versione minima/massima, `SECLEVEL`, lista cifrari, caricamento del *legacy provider* di OpenSSL 3 se serve, verifica del certificato `strict | tofu | none`. Dettagli e rischi in [SECURITY.md](SECURITY.md#3-modalità-compatibilità-legacy).
+- **STARTTLS** è gestito in `net` per IMAP (`a STARTTLS`) e SMTP (`EHLO` → `STARTTLS` → `EHLO`) prima dell'handshake, così entrambi i backend TLS lo supportano.
+- **`TlsReport`** (diagnostica): protocollo negoziato, cifrario, scambio di chiavi e dimensione (es. "DH 1024 bit"), catena dei certificati con impronte SHA-256, esito della verifica, durata dell'handshake, errore OpenSSL/rustls tradotto in italiano comprensibile. Il pannello "Diagnostica connessione" esegue anche una **sonda** che prova TLS 1.3 → 1.0 e diversi `SECLEVEL` e suggerisce la configurazione minima che funziona.
+
+### 4.4 `mail` — provider di posta
+
+| Account | Lettura | Invio | Push/aggiornamenti |
+|---|---|---|---|
+| Gmail | **Gmail API** (REST) | Gmail API `messages.send` | polling `history.list` (60 s in primo piano, 5 min in background) + IMAP IDLE opzionale come "campanello" |
+| iCloud | IMAP `imap.mail.me.com:993` | SMTP `smtp.mail.me.com:587` STARTTLS | IMAP IDLE su INBOX |
+| IMAP generico | IMAP | SMTP | IDLE se offerto, altrimenti polling |
+| Legacy | IMAP su OpenSSL | SMTP su OpenSSL (o moderno, scelto per ruolo) | come sopra |
+
+**Componenti:**
+
+- **IMAP**: `async-imap` (generico su qualsiasi `AsyncRead + AsyncWrite`, quindi funziona sia sopra rustls che sopra OpenSSL; maturo, usato da Delta Chat su migliaia di server eterogenei). Per estensioni non coperte (es. `SELECT ... (QRESYNC ...)`, `ENABLE QRESYNC`) si usano comandi raw con parsing dedicato.
+- **SMTP**: client `mail-send` (Stalwart), generico sullo stream; se in fase 3 risultasse troppo rigido, fallback su un client SMTP minimale nostro (~400 righe: EHLO, STARTTLS, AUTH PLAIN/LOGIN/CRAM-MD5/XOAUTH2, PIPELINING, dot-stuffing). **`lettre` scartato** per il trasporto perché lega il TLS ai propri backend (rustls/native-tls/boring) e non accetterebbe il nostro stream OpenSSL legacy.
+- **MIME**: `mail-parser` per leggere (gestisce bene charset vecchi e MIME malformato), `mail-builder` per costruire (multipart/alternative HTML + testo, allegati, inline `cid:`, header `In-Reply-To`/`References`).
+- **Sanitizzazione HTML**: `ammonia` con allowlist stretta (vedi [SECURITY.md](SECURITY.md#4-rendering-sicuro-delle-email)), più una passata che riscrive le immagini remote in segnaposto e rimuove i pixel di tracciamento noti.
+- **Threading**: Gmail fornisce `threadId`. Per IMAP: algoritmo JWZ semplificato su `Message-ID` / `In-Reply-To` / `References`, con fallback su oggetto normalizzato solo entro 7 giorni (per evitare thread "Re: info" giganti).
+- **Autodiscovery** (account generici): 1) database ISPDB di Thunderbird, 2) `autoconfig.<dominio>` e `/.well-known/autoconfig`, 3) record SRV RFC 6186 (`_imaps._tcp`, `_submission._tcp`) con `hickory-resolver`, 4) euristiche sull'MX. Poi **test di connessione reale** prima di salvare.
+
+**Profili preconfigurati** (modificabili; verificati con prove reali il 2026-12-20, vedi [SECURITY.md](SECURITY.md#32-prove-reali-sui-server)):
+
+| Profilo | IMAP | SMTP | TLS | Note |
+|---|---|---|---|---|
+| iCloud | `imap.mail.me.com:993` SSL | `smtp.mail.me.com:587` STARTTLS | moderno | password per app |
+| TimMail | `imap.tim.it:143` STARTTLS | `smtp.tim.it:587` STARTTLS | **moderno** (TLS 1.2 ECDHE, cert valido) | 993/465 chiusi; IMAP solo `AUTH=PLAIN`, niente IDLE/CONDSTORE → polling |
+| PoliTo studenti | `imap.studenti.polito.it:993` SSL | `smtp.studenti.polito.it:465` SSL | IMAP **legacy** (solo DHE-RSA con DH 1024 bit), SMTP moderno | rustls non supporta DHE: serve OpenSSL con `SECLEVEL=1` |
+
+### 4.5 Motore di sincronizzazione
+
+Ogni account ha un `AccountActor` (task `tokio`) con questa macchina a stati:
+
+```
+Idle → Connecting → InitialSync → Incremental ⇄ Waiting(IDLE | timer) → …
+                  ↘ AuthRequired (invalid_grant, password errata)
+                  ↘ Backoff(errore di rete: 2s, 4s, … max 5 min, con jitter)
+```
+
+**Gmail (API):**
+1. *Sync iniziale*: `labels.list`; poi `messages.list` per gli ultimi 90 giorni (configurabile), `messages.get?format=metadata` in batch HTTP da 50, salvataggio dello `historyId` più alto. Poi *backfill* dei messaggi più vecchi a bassa priorità.
+2. *Incrementale*: `history.list(startHistoryId)` → applica `messagesAdded/Deleted`, `labelsAdded/Removed`. Se Google risponde `404` (historyId troppo vecchio) → risincronizzazione completa senza perdere le operazioni locali in coda.
+3. *Corpi*: scaricati alla prima apertura (`format=raw`) e in prefetch per i messaggi recenti/non letti, compressi `zstd` nel DB e indicizzati in FTS.
+
+**IMAP:**
+1. `LIST` con `SPECIAL-USE` (o euristiche sui nomi: "Sent", "Posta inviata", "Cestino"…) per assegnare i ruoli.
+2. Per cartella: controllo `UIDVALIDITY` (se cambia → svuota la cache di quella cartella e risincronizza).
+3. Con **QRESYNC**: `SELECT … (QRESYNC (uidvalidity modseq))` restituisce modifiche ed eliminazioni (`VANISHED`) in un colpo. Con solo **CONDSTORE**: `UID FETCH 1:* (FLAGS) (CHANGEDSINCE modseq)` + `UID SEARCH ALL` per le eliminazioni. Senza estensioni (es. TimMail): nuovi messaggi da `UIDNEXT`, flag e eliminazioni ricontrollati a finestre (ultimi 2000 UID a ogni ciclo, tutta la cartella ogni ora).
+4. **IDLE** su una connessione dedicata alla INBOX; le altre cartelle a polling (2–15 min, adattivo). Massimo 3 connessioni contemporanee per account.
+
+**Coda delle operazioni (OpQueue)**: tabella `pending_ops`. Un'azione (archivia, sposta, flag, invia, crea evento…) fa in **una transazione**: aggiornamento ottimistico del DB + inserimento dell'operazione. Un worker per account le esegue in ordine (per oggetto), con retry esponenziale; gli errori permanenti (es. messaggio sparito) annullano la modifica locale e notificano la UI.
+
+**Conflitti**: il server è la fonte di verità, *tranne* per gli oggetti con operazioni locali ancora in coda: la sync li salta finché l'operazione non è confermata, poi rilegge lo stato dal server. Per eventi e contatti si usa `ETag`/`If-Match`: su `412 Precondition Failed` si rilegge la versione remota e si riapplicano solo i campi modificati localmente (merge a livello di campo); se lo stesso campo è cambiato su entrambi i lati vince il server e l'utente vede un avviso.
+
+**Invio**: la bozza diventa un'operazione `send` con `not_before = ora + ritardo annullamento` (default 10 s, configurabile 0–30 s). "Annulla invio" cancella l'operazione prima della scadenza. L'**invio programmato** usa lo stesso meccanismo con una data futura (limite: l'app deve essere aperta o nella tray in quel momento; documentato nei limiti noti).
+
+### 4.6 `calendar` e `contacts`
+
+- **Google**: Calendar API (`events.list` con `syncToken` per l'incrementale, `events.insert/patch/delete`, `sendUpdates=all` per gli inviti) e People API (`people.connections.list` con `syncToken`, più `otherContacts` per l'autocompletamento).
+- **iCloud / CalDAV / CardDAV**: `reqwest` + parsing XML con `quick-xml`; discovery via `/.well-known/caldav` → `current-user-principal` → `calendar-home-set`; sync incrementale con `sync-collection` (RFC 6578) e fallback su `getctag` + `ETag`.
+- **Formati**: `calcard` (Stalwart) per iCalendar e vCard (robusto con i file "creativi" dei vari server); ricorrenze espanse al momento della lettura con `rrule` per la finestra visibile; fusi orari con `chrono-tz`. Gli eventi si salvano in UTC + `TZID` originale.
+- **Inviti**: le email con parte `text/calendar` (iMIP) mostrano una scheda con *Accetta / Forse / Rifiuta*. Per Google la risposta passa dall'API (aggiorna `responseStatus`); per CalDAV si aggiorna `PARTSTAT` e, se il server non gestisce lo scheduling, si invia un `METHOD:REPLY` via SMTP.
+
+### 4.7 Classificatore Smart Inbox
+
+Divide la posta in arrivo in **Persone, Comunicazioni, Notifiche, Newsletter** (vedi [UI_SPEC.md §4.2](UI_SPEC.md#42-smart-inbox-categorie)). Gira **in locale**, nel crate `mail` (modulo `classify`), quando lo scrittore salva un messaggio: nessun servizio esterno, nessun modello da addestrare, e ogni decisione si può spiegare ("Perché è qui?" nel menu del messaggio).
+
+Ordine di valutazione, ci si ferma alla prima risposta:
+
+1. **Scelta manuale** dell'utente sul messaggio (`category_source = 'user'`).
+2. **Regole** dell'utente (`category_rules`): mittente esatto, poi dominio, poi `List-Id`.
+3. **Categorie del provider** (solo Gmail): `CATEGORY_PERSONAL` → Persone, `CATEGORY_FORUMS` → Comunicazioni, `CATEGORY_UPDATES` e `CATEGORY_SOCIAL` → Notifiche, `CATEGORY_PROMOTIONS` → Newsletter.
+4. **Euristiche** con punteggio, in quest'ordine di forza:
+   - *Persone*: il mittente è in rubrica o gli hai scritto (`known_addresses.sent_count > 0`), oppure il messaggio risponde a uno tuo (`In-Reply-To` di un messaggio inviato); e non ci sono segnali di invio automatico.
+   - *Newsletter*: `List-Unsubscribe` presente insieme a segnali di invio massivo (`Precedence: bulk`, `Feedback-ID`/intestazioni delle piattaforme di invio, mittente non personale) senza `List-Post` (non è una lista di discussione).
+   - *Comunicazioni*: lista di discussione o istituzionale (`List-Id` con `List-Post`), oppure messaggio a molti destinatari (≥ 5 o destinatari nascosti) da un'organizzazione, in particolare dal **dominio dell'account** (es. avvisi di `polito.it` sulla casella studenti).
+   - *Notifiche*: `Auto-Submitted: auto-generated`, mittenti `noreply`/`no-reply`/`notifications`/`alerts`, parole tipiche nell'oggetto (ordine, spedizione, codice, verifica, ricevuta, accesso, password) senza `List-Unsubscribe` di tipo marketing.
+   - Nessun segnale → *Persone* (meglio una newsletter tra le persone che una persona persa tra le newsletter).
+
+La classificazione usa solo intestazioni e metadati, quindi funziona anche prima di scaricare il corpo. Test: un corpus di `.eml` di esempio etichettati a mano in `tests/fixtures/classify/`, con un'accuratezza minima verificata in CI. Le correzioni dell'utente sono contate in modo anonimo e locale, per capire quali euristiche migliorare.
+
+### 4.8 Avatar
+
+Servizio `AvatarService` nel crate `contacts` (dove vivono le foto dei contatti). Il frontend chiede gli avatar **solo per le righe visibili**; il backend li cerca in coda, con deduplica, al massimo 4 richieste in parallelo e limiti per dominio.
+
+| Ordine | Fonte | Come |
+|---|---|---|
+| 1 | Rubrica | foto dei contatti Google/iCloud già sincronizzate (`contacts.photo`) |
+| 2 | Gravatar | `https://gravatar.com/avatar/<sha256(email)>?s=96&d=404` |
+| 3 | Libravatar | record SRV `_avatars-sec._tcp.<dominio>` se esiste (server federato), altrimenti `seccdn.libravatar.org`, stesso schema di hash |
+| 4 | Logo BIMI | record TXT `default._bimi.<dominio>` → SVG del logo, rasterizzato con `resvg` (renderer SVG in Rust senza script né risorse esterne) |
+| 5 | Icona del sito | `https://<dominio>/apple-touch-icon.png`, poi `/favicon.ico`; **solo per i mittenti automatici** e mai per i domini di posta personale (gmail.com, icloud.com, tim.it, studenti.polito.it…), dove il logo sarebbe quello del provider e non della persona |
+| 6 | Iniziali | generate nel frontend, nessuna rete |
+
+Le immagini vengono decodificate dal crate `image` (sicuro sulla memoria anche con file malformati), ridimensionate a 96×96, ricodificate in WebP senza metadati e salvate in `avatars`. Al frontend arrivano tramite il protocollo interno `flymail-avatar://`, quindi il WebView non contatta mai siti esterni. Lo stesso modulo genera le **miniature degli allegati immagine** (JPEG, PNG, GIF, WebP; HEIC mostra solo l'icona, limite noto).
+
+### 4.9 `mcp` — server per agenti
+
+Riassunto (dettagli in [MCP.md](MCP.md) e [SECURITY.md](SECURITY.md#5-server-mcp)):
+
+- **`rmcp`** (SDK ufficiale Rust). Il server è un unico `FlymailMcp` che implementa i tool chiamando i servizi di `core`.
+- **Trasporto HTTP streamable** (`rmcp` + `axum`) su `127.0.0.1:<porta>` (default 47833, configurabile), autenticazione `Authorization: Bearer <token>`, controllo di `Host`/`Origin` contro il DNS rebinding.
+- **Trasporto stdio**: il binario `flymail-mcp` è un *tubo*: legge JSON-RPC da stdin e lo inoltra all'app via **Unix domain socket** (macOS, file `0600` nella cartella dati dell'app) o **named pipe** (Windows, ACL solo per l'utente corrente), prima riga = token. Se l'app non è in esecuzione la avvia in background e attende fino a 10 s.
+- **Pipeline di ogni chiamata**: autenticazione token → profilo → controllo permessi (livello × account × categoria) → rate limit → [approvazione se livello "con conferma" e azione sensibile] → esecuzione tramite `core` (stessa OpQueue della UI) → audit → risposta con il contenuto delle email delimitato come dato non fidato.
+- **Tray**: l'app può restare viva chiudendo la finestra (opzione), con voce **"Interrompi tutti gli agenti"** (kill switch) sempre visibile nel menu.
+
+### 4.10 App Tauri e frontend
+
+- **IPC**: comandi Tauri tipizzati; i tipi TypeScript vengono **generati** dai tipi Rust con `tauri-specta` (fallback: `ts-rs`), così frontend e backend non divergono. Eventi backend → UI (`sync:progress`, `mail:changed`, `agent:activity`, `approval:requested`) via `tauri::Emitter`.
+- **Stato frontend**: **TanStack Query** per i dati dal backend (cache, invalidazione su evento `mail:changed`), **Zustand** per lo stato puramente UI (selezione, pannelli, composizioni aperte). Liste con **TanStack Virtual**.
+- **Paginazione a keyset** (non `OFFSET`): la lista chiede "50 thread prima di (data, id)"; lo scroll virtuale carica le pagine in anticipo.
+- **Plugin Tauri**: `opener` (solo `http/https/mailto`), `notification`, `autostart`, `single-instance`, `window-state`, `updater` (fase 7). Nient'altro.
+- **UI**: shadcn/ui su Tailwind v4, icone `lucide-react`, animazioni Motion; font Inter, Geist e Geist Mono inclusi tramite i pacchetti `@fontsource-variable/*` (nessun CDN). Layout a isole descritto in [UI_SPEC.md](UI_SPEC.md).
+- **Tema**: "Sistema" segue `prefers-color-scheme` e il cambio del tema di sistema in tempo reale (evento `matchMedia` + evento Tauri `theme-changed` per la barra del titolo).
+- **Swipe** (`SwipeableRow`): su trackpad si leggono gli eventi `wheel` orizzontali (`deltaX`), con blocco della direzione all'inizio del gesto e fine gesto riconosciuta dopo ~120 ms senza eventi (i browser non espongono le fasi del gesto); su touch screen e mouse si usano i `pointer events`. L'azione si decide al rilascio in base alla distanza percorsa. Da verificare in fase 3: che WebView2 su Windows non interpreti lo scorrimento orizzontale come "indietro/avanti" (si disattiva la navigazione a gesti del WebView).
+- **Composizione**: popup *dentro* la finestra principale (un'isola fluttuante gestita da Zustand, più bozze contemporanee), non una finestra di sistema separata. Editor **Tiptap**.
+
+---
+
+## 5. Flussi principali
+
+### 5.1 Apertura di una cartella
+
+```
+UI: useThreads(folderId) ──IPC──> commands::list_threads
+  └─> store (connessione di lettura): SELECT … WHERE folder … ORDER BY last_date DESC, id DESC LIMIT 50
+<── 50 righe (≈ 2–5 ms)       Nessuna rete coinvolta.
+In parallelo: SyncSupervisor.bump(folder) → priorità alta per quella cartella.
+```
+
+### 5.2 Archiviare 20 thread
+
+```
+UI (tasto E) ──> commands::archive(thread_ids)
+  └─> MailService.archive: transazione { aggiorna message_folders; INSERT pending_ops(kind=archive) }
+  └─> EventBus: mail:changed → TanStack Query invalida → lista aggiornata (< 16 ms percepiti)
+  └─> OpWorker(account): Gmail `messages.batchModify(removeLabelIds=[INBOX])` | IMAP `UID MOVE`
+        ok → segna op completata; errore temporaneo → retry; permanente → rollback + toast
+```
+
+### 5.3 Un agente cerca, risponde e cestina (livello "con conferma")
+
+```
+Claude ──stdio──> flymail-mcp ──socket──> mcp: search_mail  → permesso lettura ok → risultati (audit: ok)
+                                          mcp: reply(send=true) → sensibile → Approval pendente
+                                               UI: notifica + finestra "Claude vuole inviare…" [Approva] [Rifiuta]
+                                               approvato → MailService.reply → OpQueue(send, ritardo 10 s) (audit: approved)
+                                          mcp: trash → sensibile → approvazione → cestino (ripristinabile) (audit)
+```
+
+---
+
+## 6. Prestazioni: budget e misura
+
+| Metrica | Budget | Come si misura |
+|---|---|---|
+| Avvio a finestra visibile | < 400 ms | `tracing` span da `main` al primo `ready` del frontend |
+| Avvio a lista interattiva (da cache) | < 800 ms | performance mark nel frontend |
+| Apertura cartella da cache (prime 50 righe) | < 100 ms p95 (obiettivo 30) | benchmark `criterion` su DB sintetico + mark frontend |
+| Ricerca FTS su 100k messaggi | < 50 ms p95 | benchmark `criterion` con generatore di 100k messaggi realistici |
+| Apertura messaggio in cache (sanitizzazione inclusa) | < 50 ms | benchmark + mark |
+| Feedback azione (archivia/flag) | < 16 ms | mark frontend |
+| Scroll lista 50k thread | 60 fps, nessun frame > 32 ms | Performance panel / script Playwright |
+| Memoria a riposo | < 250 MB (processo + WebView) | misura manuale in fase 7 |
+
+Il generatore di dataset sintetico (`cargo run -p flymail-store --example gen_dataset -- 100000`) nasce in fase 2 e i benchmark girano in CI (solo regressioni gravi bloccano).
+
+---
+
+## 7. Decisioni e alternative scartate
+
+| # | Decisione | Alternative scartate e perché |
+|---|---|---|
+| D1 | **Tauri 2** | Electron: 5–10× memoria e dimensione; il backend Rust è comunque necessario per sync e MCP. |
+| D2 | **Gmail API** invece di IMAP+XOAUTH2 per Gmail | IMAP su Gmail espone le etichette come cartelle (duplicati, `[Gmail]/Tutti i messaggi`), niente thread nativi, sync incrementale meno efficiente. L'API dà `threadId`, etichette native, `historyId` e batch. Costo: un secondo provider di posta da mantenere, quote API (ampiamente sufficienti per uso personale). |
+| D3 | **rusqlite** invece di `sqlx` | `sqlx` è async ma aggiunge overhead per query brevi, rende più complicati SQLCipher, FTS5 e i `PRAGMA` per connessione; con un DB locale le query sono di microsecondi, quindi thread dedicati sono più semplici e più veloci. |
+| D4 | **SQLCipher sempre attivo**, chiave casuale 256 bit nel portachiavi | DB in chiaro: proteggerebbe solo FileVault/BitLocker, ma copie, backup e sync cloud della cartella esporrebbero tutta la posta. Costo stimato 5–15% sulle letture, da verificare con i benchmark. OpenSSL vendored serve già per la modalità legacy, quindi il costo di build è nullo. |
+| D5 | **async-imap** | `imap-next`/`imap-codec`: più rigorosi e completi sulle estensioni, ma API più giovani e meno provate su server strani; li rivaluto se QRESYNC diventa scomodo. `imap` (sync): bloccante. |
+| D6 | **OpenSSL vendored** per il legacy | `native-tls`: usa SecureTransport/SChannel, che su macOS e Windows recenti **disabilitano TLS 1.0/1.1 a livello di sistema** e non accettano DH piccoli: non risolverebbe il problema. BoringSSL: ha rimosso proprio i cifrari vecchi. OpenSSL di sistema: assente su Windows e diverso tra macchine. |
+| D7 | **rustls + platform-verifier** per tutto il resto | `webpki-roots` (CA incorporate): ignora le CA installate dall'utente e va aggiornato a mano. |
+| D8 | **mail-send / SMTP proprio** invece di `lettre` per il trasporto | Vedi 4.4: serve un client generico sullo stream TLS. |
+| D9 | **TanStack Query + Zustand** | Redux: troppo cerimoniale; solo Zustand: dovremmo reimplementare cache e invalidazione. |
+| D10 | **tauri-specta** per i tipi | Tipi scritti a mano: divergono. Ancora in RC: se dà problemi, `ts-rs`. |
+| D11 | Corpi email **nel DB** (compressi zstd) | File `.eml` su disco: fuori dalla cifratura SQLCipher e più difficili da tenere coerenti. Gli allegati grandi (> 1 MB) vanno invece in una cache su disco cifrata con chiave derivata, scaricati su richiesta. |
+| D12 | Microsoft 365 / Exchange **fuori ambito** | La casella da collegare è `@studenti.polito.it` (IMAP Dovecot). L'architettura a provider permette di aggiungere più avanti Microsoft Graph. |
+| D13 | Niente JMAP | Nessuno degli account target lo supporta. |
+| D14 | **Token MCP con hash SHA-256** (non Argon2) | Il token ha 256 bit di entropia casuale: un hash lento non aggiunge sicurezza e rallenterebbe ogni richiesta. Argon2 serve per segreti a bassa entropia come le password. |
+| D15 | **Classificatore Smart Inbox a regole, locale** | Modello di machine learning sul dispositivo: servirebbero dati etichettati e le decisioni non sarebbero spiegabili. LLM o servizi cloud: la posta uscirebbe dal computer. Le regole coprono bene i casi perché le intestazioni (`List-*`, `Auto-Submitted`) sono segnali forti, e l'utente corregge con le regole per mittente. |
+| D16 | **Avatar scaricati dal backend** e serviti da protocollo interno | `<img src="https://gravatar.com/…">` direttamente nel WebView: invierebbe cookie e referrer, richiederebbe di allargare la CSP e non permetterebbe cache cifrata né deduplica. |
+| D17 | **Composizione come popup interno** alla finestra | Finestra di sistema separata: più complessa da sincronizzare (stato, bozze, scorciatoie) e meno coerente con il layout a isole; si può aggiungere più avanti come opzione. |
+| D18 | **Inter + Geist** (richiesta dell'utente) | Sostituiscono la proposta iniziale (Instrument Sans + Newsreader). Inter regge meglio le dimensioni piccole delle liste, Geist dà carattere ai titoli. |
+| D19 | **Tiptap** per il rich-text | `contenteditable` a mano: ingestibile tra incolla da Word/web, liste e annulla. Lexical: valido, ma Tiptap ha estensioni pronte (menu `/`, link, immagini, colori) e produce HTML più pulito. |
+
+---
+
+## 8. Registro delle decisioni prese durante lo sviluppo
+
+*(Si aggiorna a ogni fase. Formato: data — decisione — motivo.)*
+
+- 2026-12-20 — Politecnico: si collega solo `@studenti.polito.it`; Microsoft 365 fuori ambito (D12).
+- 2026-12-20 — Windows verificato solo in CI (build, test, avvio dell'app in modalità headless); nessuna prova manuale disponibile. Annotato nei limiti noti.
+- 2026-12-20 — TimMail non richiede la modalità legacy (TLS 1.2 ECDHE con certificato valido): profilo moderno.
+- 2026-12-20 — Revisione 2 su richiesta dell'utente (con sketch): layout a isole e barra laterale comprimibile in icone; font Inter + Geist; nome e colore per account (tavolozza + colore libero); swipe configurabili corti/lunghi nelle due direzioni; firme predefinite per account (nuovi messaggi / risposte); modelli di email con variabili; avatar da rubrica, Gravatar, Libravatar e loghi di dominio; tessere colorate per tipo di allegato; Smart Inbox con categorie; impostazioni estese; sezioni Posta e Calendario separate (D15–D19).

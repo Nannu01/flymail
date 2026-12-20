@@ -1,0 +1,453 @@
+# Flymail — Specifica dell'interfaccia
+
+> Stato: **approvato (fase 0, 2026-12-20)**. Si aggiorna durante lo sviluppo: le decisioni nuove vanno in ARCHITECTURE.md §8.
+> I valori dei token sono il punto di partenza: si rifiniscono guardando l'app vera in fase 1.
+
+## 1. Direzione estetica: "isole morbide"
+
+Un client moderno costruito con **shadcn/ui** e icone **Lucide**, organizzato come nello sketch: **tre isole** arrotondate (barra laterale, lista, messaggio aperto) appoggiate su uno sfondo leggermente più scuro, separate da piccoli spazi.
+
+```
+╭─ finestra (sfondo "canvas") ───────────────────────────────────────────────────────╮
+│ ╭──────────╮ ╭─────────────────────╮ ╭──────────────────────────────────────────╮ │
+│ │ barra    │ │ lista               │ │ messaggio aperto                         │ │
+│ │ laterale │ │ ◯ ───────           │ │ ◯ ─────────────                          │ │
+│ │ ───      │ │   ────              │ │   ──────                                 │ │
+│ │ ───      │ │─────────────────────│ │──────────────────────────────────────────│ │
+│ │ ───      │ │ ◯ ───────           │ │ ─────────────                            │ │
+│ │ ───      │ │   ────              │ │ ───────  ──────                          │ │
+│ │ ───      │ │─────────────────────│ │ ───────────────────────                  │ │
+│ │          │ │ ◯ ───────           │ │                        ╭────────╮        │ │
+│ │          │ │   ────  [▭ ] [▭ ]   │ │                        │  /\/\  │        │ │
+│ │          │ │─────────────────────│ │ [▭ ] [▭ ]              ╰────────╯        │ │
+│ ╰──────────╯ ╰─────────────────────╯ ╰──────────────────────────────────────────╯ │
+╰────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+Principi:
+- **Superfici pulite e arrotondate**: le isole hanno raggio ampio, bordo sottile e, nel tema chiaro, un'ombra appena percepibile. Niente gradienti, niente colori decorativi.
+- **Il colore porta informazioni**: colore dell'account, tipo di file degli allegati, azioni di scorrimento, attività degli agenti.
+- **Chiaro/scuro automatico**: il default è "Sistema" e segue il tema del sistema operativo anche mentre l'app è aperta. Chiaro e Scuro restano scelte manuali.
+- **Movimento breve e funzionale**: spiega cosa succede (un thread scorre via e la lista si richiude), non decora.
+
+## 2. Design token
+
+Variabili CSS in `src/styles/tokens.css`, mappate sui nomi di shadcn/ui (Tailwind v4, `@theme`). Colori in **OKLCH**, così le varianti (tinte degli account, versione scura, sfondi tenui) si calcolano cambiando un solo parametro.
+
+### 2.1 Colori di base
+
+| Token | Chiaro | Scuro | Uso |
+|---|---|---|---|
+| `--canvas` | `oklch(0.955 0.003 265)` | `oklch(0.13 0.004 265)` | sfondo della finestra, tra le isole |
+| `--island` | `oklch(0.995 0.001 265)` | `oklch(0.185 0.005 265)` | superficie delle isole |
+| `--island-raised` | `oklch(1 0 0)` | `oklch(0.215 0.006 265)` | popup, composizione, menu |
+| `--foreground` | `oklch(0.21 0.006 265)` | `oklch(0.95 0.003 265)` | testo principale |
+| `--muted-foreground` | `oklch(0.52 0.008 265)` | `oklch(0.68 0.008 265)` | anteprime, date, metadati |
+| `--border` | `oklch(0.915 0.004 265)` | `oklch(0.27 0.006 265)` | bordi delle isole e divisori |
+| `--hover` | `oklch(0.965 0.003 265)` | `oklch(0.235 0.006 265)` | |
+| `--selection` | accento al 12% su `--island` | accento al 22% su `--island` | riga selezionata |
+| `--primary` (accento) | `oklch(0.55 0.19 260)` | `oklch(0.70 0.15 260)` | default blu; **personalizzabile** in Aspetto |
+| `--destructive` | `oklch(0.58 0.21 27)` | `oklch(0.68 0.18 27)` | cestino, elimina |
+| `--warning` | `oklch(0.76 0.15 75)` | `oklch(0.80 0.13 75)` | badge Legacy, avvisi |
+| `--success` | `oklch(0.62 0.15 155)` | `oklch(0.72 0.13 155)` | archivia, connessione ok |
+| `--agent` | `oklch(0.57 0.18 300)` | `oklch(0.72 0.14 300)` | attività degli agenti MCP |
+
+Il contrasto AA (≥ 4.5:1 per il testo normale) è verificato da un test automatico che calcola i rapporti dai token, anche dopo il cambio del colore d'accento (se l'accento scelto non è leggibile, l'app ne scurisce/schiarisce la luminosità).
+
+### 2.2 Colori degli account
+
+Ogni account ha un **nome** e un **colore** scelti dall'utente (procedura guidata e *Impostazioni → Account*).
+
+- **Tavolozza di 12 colori** già bilanciati (stessa luminosità e saturazione, cambia la tinta): Blu, Indaco, Viola, Fucsia, Rosa, Rosso, Arancio, Ambra, Lime, Verde, Acqua, Ardesia. Il primo libero viene proposto in automatico.
+- **Colore personalizzato** con selettore libero; l'app ne ricava le varianti per il tema scuro e lo sfondo tenue.
+- Dove si vede: accanto a ogni messaggio nella **posta unificata** (vedi §4.1), nella barra laterale, nel selettore "Da" della composizione, negli eventi del calendario (se il calendario non ha un colore proprio) e nelle notifiche.
+
+### 2.3 Tipografia
+
+Font **inclusi nel bundle** (licenza OFL, nessun CDN):
+
+| Ruolo | Font | Uso |
+|---|---|---|
+| Interfaccia e testo | **Inter** (variabile) | liste, menu, impostazioni, corpo delle email in testo semplice; ottimo a 13 px, cifre tabellari per date e contatori |
+| Titoli | **Geist** (variabile) | oggetto nel pannello di lettura, titoli di sezione, intestazioni del calendario, numeri grandi |
+| Monospazio | **Geist Mono** | diagnostica TLS, impronte, token, snippet di configurazione |
+
+Scala (px / interlinea): 11/16, 12/16, **13/20 (base)**, 14/22 (corpo email), 16/24, 20/28 (Geist), 24/32 (Geist, oggetto), 30/38 (Geist, titoli di vista). Pesi: 400, 500, 600. Il corpo HTML delle email mantiene i suoi stili, con 14 px di default se non ne dichiara.
+
+### 2.4 Forme, spazi, profondità
+
+| Elemento | Raggio |
+|---|---|
+| Isole | 16 px |
+| Popup, composizione, dialog | 16 px |
+| Card (allegati, eventi), input, pulsanti | 10 px |
+| Righe della lista (selezione/hover) | 10 px, con 6 px di margine interno all'isola |
+| Avatar persone | cerchio · avatar aziende/brand: 10 px (quadrato arrotondato) |
+| Chip, badge, pillole | completo |
+
+- Griglia di **4 px**; **8 px di spazio** tra le isole e tra isole e bordo finestra.
+- Ombre: isole `0 1px 2px oklch(0.2 0.01 265 / 0.06)` solo nel chiaro; elementi fluttuanti `0 12px 32px -12px oklch(0.2 0.02 265 / 0.25)`. Nel tema scuro si usano bordi più che ombre.
+
+### 2.5 Movimento
+
+Libreria **Motion**. Durate 120–220 ms, easing `cubic-bezier(0.2, 0.8, 0.2, 1)`, molle smorzate per popup e swipe. Con `prefers-reduced-motion` (o l'opzione "Riduci animazioni") diventano dissolvenze immediate.
+
+| Momento | Animazione |
+|---|---|
+| Archivia/cestina | la riga esce nel verso dell'azione e la lista si richiude (180 ms); la selezione passa al thread successivo |
+| Swipe | sfondo colorato che si rivela sotto la riga; al superamento della soglia "lunga" l'icona cambia con un piccolo scatto di scala |
+| Cambio messaggio aperto | dissolvenza 120 ms |
+| Composizione | il popup cresce dal pulsante "Scrivi"; schermo intero con transizione di layout |
+| Nuovi messaggi | compaiono con una dissolvenza; se stai scorrendo, la lista non salta: compare "3 nuovi ↑" |
+| Agente attivo | il puntino `--agent` pulsa lentamente |
+
+## 3. Struttura e navigazione
+
+### 3.1 Sezioni principali
+
+La barra laterale ha in alto le sezioni dell'app, separate e con il proprio layout:
+
+| Sezione | Icona | Contenuto |
+|---|---|---|
+| **Posta** | `Mail` | tre isole: barra laterale, lista, messaggio |
+| **Calendario** | `CalendarDays` | calendari sincronizzati (Google, iCloud) da vedere e modificare (§9) |
+| **Contatti** | `BookUser` | rubrica unificata (§10) |
+
+In fondo alla barra: stato di sync, indicatore agente, **Impostazioni**.
+
+### 3.2 Barra laterale (isola sinistra)
+
+- **Larga** (232 px): sezioni in alto, pulsante **Scrivi**, poi per la Posta: *Posta unificata* (In arrivo, Speciali, Bozze, Inviati, Archivio, Cestino), quindi ogni account con il suo **colore e nome**, cartelle/etichette e contatori. Badge "Legacy" sugli account in modalità compatibilità.
+- **Comprimibile in sole icone** (64 px) con `Mod \`, con il pulsante in cima o trascinando il bordo. In modalità icone: sezioni, Scrivi, In arrivo unificata, un'icona per account (cerchio con il colore e l'iniziale del nome, contatore come badge), Impostazioni. Tooltip con il nome completo.
+- Account e cartelle riordinabili trascinandoli; cartelle preferite fissabili in alto.
+
+### 3.3 Barra del titolo
+
+- macOS: `titleBarStyle: Overlay`; i semafori stanno nell'isola laterale, la fascia superiore della finestra è trascinabile.
+- Windows: barra nativa in fase 1; barra integrata con effetto Mica valutata in fase 7.
+
+### 3.4 Dimensioni
+
+Lista 300–520 px (default 380), messaggio flessibile. Sotto i 1000 px di larghezza la barra laterale si comprime da sola in icone; sotto i 760 px il messaggio aperto sostituisce la lista (navigazione a due livelli). Opzione per il pannello di lettura **a destra**, **sotto** o **nessuno** (apri a pagina intera).
+
+## 4. Lista dei messaggi (isola centrale)
+
+### 4.1 Riga
+
+```
+┌────────────────────────────────────────────────────┐
+▌ ╭──╮ ● Mario Rossi, Anna  (3)               10:42  │  ← nome in grassetto e puntino blu se non letto
+▌ │MR│   Esame di Reti: date appello        📎 ⭐    │  ← oggetto
+▌ ╰──╯   Gentili studenti, le date dell'appello…    │  ← anteprima (0–2 righe, configurabile)
+▌        [▤ Calendario.pdf] [▦ Voti.xlsx] +1        │  ← chip allegati (come nello sketch)
+└────────────────────────────────────────────────────┘
+▲ striscia di 3 px nel colore dell'account (solo nelle viste con più account)
+```
+
+- **Avatar** del mittente a sinistra (§7): cerchio per le persone, quadrato arrotondato per aziende e servizi.
+- **Colore dell'account**: striscia verticale sul bordo sinistro della riga. In alternativa, puntino accanto all'ora o anello attorno all'avatar (*Aspetto → Indicatore account*).
+- **Non letto**: puntino nel colore d'accento prima del nome + grassetto. Mai solo colore.
+- **Chip allegati**: fino a 2 con icona colorata per tipo (§6) e nome troncato al centro, poi "+N". Le immagini mostrano una micro-miniatura.
+- Icone di stato: allegato, speciale, invito di calendario, bozza in corso, risposta inviata.
+- **Azioni al passaggio del mouse** a destra: archivia, cestina, letto/non letto, speciale.
+- Altezze fisse per densità (comoda 84 px con chip, 72 px senza; compatta 40 px su una riga), così la virtualizzazione resta semplice e lo scorrimento fluido.
+- Selezione multipla: `x`, `Mod`+clic, `Shift`+clic. Con più elementi selezionati, l'intestazione dell'isola diventa la **barra delle azioni di massa**.
+
+### 4.2 Smart Inbox: categorie
+
+La posta in arrivo (unificata o di un account) può essere divisa in **categorie**, come in Spark:
+
+| Categoria | Icona | Cosa contiene |
+|---|---|---|
+| **Persone** | `User` | messaggi scritti da persone: mittenti in rubrica, persone a cui hai scritto, messaggi senza segnali di invio automatico |
+| **Comunicazioni** | `Megaphone` | comunicazioni di gruppo e istituzionali: mailing list, avvisi dell'università o dell'azienda, messaggi a molti destinatari che non sono pubblicità |
+| **Notifiche** | `Bell` | messaggi automatici e transazionali: ordini, spedizioni, codici e avvisi di sicurezza, ricevute, notifiche di servizi e social |
+| **Newsletter** | `Newspaper` | newsletter e promozioni (iscrizioni con link di disiscrizione) |
+| **Lette** | `MailOpen` | gruppo in fondo con i messaggi già letti di tutte le categorie (attivabile) |
+| *Speciali in alto* | `Star` | opzionale: i messaggi contrassegnati restano in cima |
+
+**Come si classifica** (in locale, nessun servizio esterno; dettagli in [ARCHITECTURE.md](ARCHITECTURE.md#47-classificatore-smart-inbox)): regole dell'utente → categorie di Gmail se disponibili → intestazioni (`List-Unsubscribe`, `List-Id`, `Precedence`, `Auto-Submitted`, mittenti `noreply`) → rubrica e storico degli invii.
+
+**Presentazione** (in *Impostazioni → Posta in arrivo*):
+- **A sezioni** (default): l'isola mostra le categorie una sotto l'altra, ognuna con intestazione (icona, nome, numero di non letti), i 5 messaggi più recenti (numero configurabile) e "Mostra tutti". Le sezioni si comprimono e si riordinano.
+- **A schede**: chip in cima alla lista (*Tutte · Persone · Comunicazioni · Notifiche · Newsletter*) che filtrano.
+- **Classica**: lista cronologica unica, con la categoria come piccolo badge.
+
+**Correggere una categoria**: clic destro o trascinamento su una sezione → *Sposta in Newsletter* → "Solo questo messaggio" o "Sempre per questo mittente / dominio". Le regole si vedono e si modificano in *Impostazioni → Posta in arrivo → Regole*.
+
+### 4.3 Azioni di scorrimento (swipe)
+
+Ogni riga supporta **quattro azioni configurabili**: scorrimento **corto** e **lungo**, verso **destra** e verso **sinistra**.
+
+```
+ ← lungo        ← corto          riga           corto →        lungo →
+[🗑 Cestina] [📦 Archivia]  │ ◯ Mario Rossi … │  [✉ Letto]   [⭐ Speciale]
+```
+
+| Slot | Default | Colore |
+|---|---|---|
+| Destra corto | Letto / non letto | accento |
+| Destra lungo | Speciale (contrassegna) | ambra |
+| Sinistra corto | Archivia | verde |
+| Sinistra lungo | Cestina | rosso |
+
+Azioni disponibili per ogni slot: *Nessuna, Letto/non letto, Archivia, Cestina, Speciale, Sposta in…, Etichetta… (Gmail), Spam, Cambia categoria…*.
+
+Comportamento:
+- **Soglie**: corto oltre 72 px (o ~20% della larghezza), lungo oltre il 55% della larghezza; sensibilità regolabile.
+- **Feedback**: sotto la riga si rivela lo sfondo nel colore dell'azione con la sua icona Lucide e l'etichetta; passando alla soglia lunga cambiano colore e icona con uno scatto.
+- **Rilascio**: le azioni che tolgono la riga (archivia, cestina, sposta) la fanno uscire; quelle che la cambiano (letto, speciale) la riportano al suo posto. Per le azioni distruttive compare il toast "Annulla".
+- **Input**: trackpad (scorrimento orizzontale a due dita su macOS e sui touchpad di precisione Windows), touch screen e, opzionalmente, trascinamento con il mouse (spento di default per non confliggere con il trascinamento verso le cartelle). Se il gesto parte più verticale che orizzontale, è uno scroll normale.
+- Gli stessi swipe valgono nelle sezioni della Smart Inbox e nei risultati di ricerca.
+
+## 5. Messaggio aperto (isola destra)
+
+Come nello sketch, dall'alto in basso:
+
+1. **Barra azioni** (icone con tooltip): Archivia, Cestina, Sposta, Etichetta, Letto/non letto, Speciale, Altro (stampa, mostra originale, blocca mittente, cambia categoria).
+2. **Oggetto** in Geist 24 px, sotto: badge account (colore + nome), etichette, categoria.
+3. **Messaggi del thread** impilati: ognuno ha un'intestazione con **avatar** (40 px), nome, indirizzo al passaggio del mouse, destinatari ("a me, Anna e altri 2"), data relativa; i messaggi vecchi sono compressi in una riga, gli ultimi e i non letti espansi.
+4. **Corpo** nell'iframe sicuro, che si adatta all'altezza del contenuto; avviso "Immagini bloccate · Carica · Sempre da questo mittente".
+5. **Allegati** in fondo al messaggio (§6): immagini come miniature, gli altri file come card.
+6. **Pulsanti** in fondo: *Rispondi*, *Rispondi a tutti*, *Inoltra* e un campo di risposta rapida che si espande nel popup di composizione.
+
+Gli inviti di calendario mostrano una card con data, ora, luogo, partecipanti e *Accetta · Forse · Rifiuta*.
+
+## 6. Allegati
+
+Obiettivo: capire **a colpo d'occhio** che tipo di file è. Ogni file ha una **tessera icona**: un quadrato arrotondato con lo sfondo tenue nel colore del tipo, l'icona Lucide nel colore pieno e l'estensione in un piccolo badge.
+
+| Tipo | Estensioni (esempi) | Icona Lucide | Colore |
+|---|---|---|---|
+| PDF | pdf | `FileText` | rosso |
+| Documento di testo | doc, docx, odt, pages, rtf | `FileText` | blu |
+| Foglio di calcolo | xls, xlsx, ods, numbers, csv | `FileSpreadsheet` | verde |
+| Presentazione | ppt, pptx, odp, key | `Presentation` | arancio |
+| Immagine | jpg, png, heic, gif, webp, svg | `FileImage` (+ miniatura reale) | viola |
+| Video | mp4, mov, mkv | `FileVideo` | fucsia |
+| Audio | mp3, m4a, wav | `FileAudio` | rosa |
+| Archivio | zip, rar, 7z, tar, gz | `FileArchive` | ambra |
+| Codice / dati | js, ts, py, java, c, json, xml, html | `FileCode` | acqua |
+| Testo semplice | txt, md, log | `FileType` | ardesia |
+| Calendario | ics | `CalendarDays` | accento |
+| Contatto | vcf | `Contact` | accento |
+| Firmato / cifrato | p7m, p7s, asc, gpg | `FileLock` | grafite |
+| Eseguibile | exe, msi, dmg, pkg, app, sh, bat | `FileWarning` | rosso + avviso |
+| Altro | — | `File` | grigio |
+
+Il tipo si riconosce dal MIME e dall'estensione; se non coincidono vale il contenuto reale e compare un avviso.
+
+**In lettura**
+- Immagini: griglia di miniature (generate in Rust e salvate in cache cifrata); clic → visualizzatore con zoom e scorrimento tra le immagini.
+- Altri file: card con tessera icona, nome troncato **al centro** (`Relazione_fin…_v2.pdf`), "PDF · 2,4 MB". Al passaggio: **Anteprima** (PDF, immagini, testo e codice si aprono nell'app), **Salva**, **Apri con…**. In fondo: "Salva tutti (4 · 12 MB)".
+
+**In composizione**
+- Stesse card, con anello di avanzamento durante la lettura/codifica e una `X` per rimuovere.
+- Trascina e rilascia sul popup, incolla da appunti, pulsante `Paperclip`. Le immagini incollate nel corpo diventano inline.
+- Avviso se si supera il limite del provider (es. 25 MB per Gmail) prima dell'invio.
+
+## 7. Avatar dei mittenti
+
+Gli avatar compaiono nella lista, nel messaggio aperto, nei contatti e nell'autocompletamento.
+
+**Fonti**, in ordine (ognuna attivabile in *Impostazioni → Privacy → Avatar*):
+
+1. **Rubrica sincronizzata**: foto dei contatti Google (People API) e iCloud (CardDAV).
+2. **Gravatar**: richiesta con l'hash SHA-256 dell'indirizzo e `d=404` (nessuna immagine generica).
+3. **Libravatar**: servizio libero e federato (trova anche i server propri dei domini tramite DNS).
+4. **Logo del dominio** per aziende e servizi: logo **BIMI** pubblicato nel DNS del dominio, altrimenti l'icona del sito (`apple-touch-icon`/favicon) scaricata dal dominio stesso.
+5. **Iniziali** su un colore tenue derivato dall'indirizzo (sempre disponibile, nessuna rete).
+
+Le immagini sono scaricate dal backend Rust (niente cookie, niente referrer), ridimensionate, salvate in cache cifrata e servite al frontend da un protocollo interno. Gli indirizzi senza avatar vengono ricordati per non ripetere richieste inutili. Implicazioni per la privacy in [SECURITY.md §4.1](SECURITY.md#41-avatar).
+
+## 8. Composizione
+
+### 8.1 Popup
+
+- **Popup fluttuante** (isola rialzata, 720 × 640 px, ridimensionabile e spostabile) che non blocca il resto dell'app: si può consultare la posta mentre si scrive.
+- **Schermo intero** con il pulsante `Maximize2` o `Mod Shift F`: occupa tutta l'area a destra della barra laterale, con il testo centrato su una larghezza leggibile (max 760 px).
+- **Riduci**: il popup diventa una pillola in basso a destra; più bozze aperte si impilano come pillole.
+- Chiudendo, la bozza resta salvata; *Elimina bozza* è un'azione esplicita.
+
+```
+╭──────────────────────────────────────────────────────── ─  ⤢  ✕ ╮
+│ Da   [● Gmail · Niccolò ▾]                                       │
+│ A    [Mario Rossi ✕] [anna@…✕] ______________        Cc  Ccn     │
+│ Oggetto ________________________________________________         │
+│──────────────────────────────────────────────────────────────────│
+│ B  I  U  S │ H ▾ │ • 1. │ ❝ │ 🔗 │ 🎨 │ ⇤ ⇥ │ ⌫ format           │
+│                                                                  │
+│  Testo ricco…                                                    │
+│                                                                  │
+│  --                                                              │
+│  Firma dell'account                                              │
+│──────────────────────────────────────────────────────────────────│
+│ [▤ Relazione.pdf ✕] [▦ dati.xlsx ✕]                              │
+│ 📎  ▤ Modelli  ✍ Firma ▾                        [ Invia  ▾ ]     │
+╰──────────────────────────────────────────────────────────────────╯
+```
+
+### 8.2 Editor rich-text
+
+**Tiptap** (basato su ProseMirror, senza stile proprio) con barra nostra: grassetto, corsivo, sottolineato, barrato, titoli, elenchi puntati/numerati, citazione, link, colore del testo, allineamento, codice, immagine inline, rimuovi formattazione. Scorciatoie Markdown mentre si scrive (`**`, `-`, `>`, `1.`) e **menu `/`** per inserire modelli, firme, tabelle, separatori. Produce HTML pulito più la versione in testo semplice. Opzione "Scrivi in testo semplice" per account o per messaggio.
+
+### 8.3 Destinatari
+
+Chip con avatar, autocompletamento da rubrica + indirizzi usati (ordinati per frequenza di invio), incolla di liste di indirizzi, avviso per indirizzi esterni al dominio quando si risponde a tutti (opzionale).
+
+### 8.4 Invio
+
+`Invia` con menu: *Invia più tardi…* (orari suggeriti + calendario). Dopo l'invio, toast "Inviato · Annulla" per la durata del ritardo configurato.
+
+## 9. Firme e modelli
+
+### 9.1 Firme
+
+- *Impostazioni → Firme*: libreria di firme con editor rich-text (immagini incluse).
+- **Firme predefinite per account**: per ogni account si sceglie una firma per i **nuovi messaggi** e una per **risposte e inoltri** (anche "nessuna").
+- Posizione nelle risposte: sopra o sotto il testo citato.
+- Nel popup, cambiando l'account "Da", la firma si aggiorna da sola (se non l'hai modificata a mano).
+
+### 9.2 Modelli
+
+- *Impostazioni → Modelli*: nome, oggetto, corpo rich-text, allegati opzionali, account predefinito opzionale.
+- **Variabili** sostituite all'inserimento: `{{nome}}`, `{{cognome}}`, `{{email}}` (del primo destinatario), `{{mio_nome}}`, `{{data}}`, `{{oggi}}`. Le variabili non risolte restano evidenziate da compilare.
+- Inserimento dal pulsante *Modelli* nel popup, dal menu `/` o dalla palette (`Mod K` → "Nuovo da modello…").
+- *Salva come modello* dal menu del popup.
+
+## 10. Calendario
+
+Sezione separata (`CalendarDays` nella barra laterale) per **vedere e modificare** i calendari sincronizzati da Google (e iCloud).
+
+- **Barra laterale**: mini-mese, pulsante *Nuovo evento*, elenco dei calendari raggruppati per account con caselle di visibilità e colori.
+- **Isola principale**: viste **Giorno / Settimana / Mese / Agenda** (`ToggleGroup`), linea dell'ora attuale, eventi colorati con il colore del calendario.
+- **Interazioni**: trascina su uno spazio vuoto per creare, trascina un evento per spostarlo, trascina il bordo per cambiarne la durata; clic → popover con dettagli e risposta all'invito; doppio clic o `Invio` → editor completo in un pannello laterale (titolo, inizio/fine con fuso orario, tutto il giorno, ricorrenza, partecipanti con autocompletamento, luogo, videochiamata, descrizione, calendario, promemoria).
+- Le modifiche a eventi ricorrenti chiedono "Solo questo · Questo e i successivi · Tutti".
+
+## 11. Contatti
+
+Lista virtualizzata con indice alfabetico e avatar, ricerca istantanea, dettaglio nell'isola di destra con modifica in linea, scorciatoie "Scrivi" e "Vedi messaggi".
+
+## 12. Impostazioni
+
+L'app è **altamente personalizzabile**: ogni comportamento descritto in questo documento ha un'impostazione. Finestra con navigazione a sinistra e ricerca tra le impostazioni in cima. Le modifiche si applicano subito; *Avanzate* permette di esportare e importare le impostazioni.
+
+| Sezione | Impostazioni |
+|---|---|
+| **Generale** | avvio con il sistema, resta nella tray alla chiusura, lingua (italiano/inglese), Flymail come app predefinita per `mailto:`, conferme prima delle azioni di massa |
+| **Aspetto** | tema (Sistema/Chiaro/Scuro), colore d'accento, densità (comoda/compatta), dimensione del testo (90–125%), righe di anteprima (0–2), mostra avatar, mostra chip allegati, indicatore account (striscia/puntino/anello/nessuno), posizione del pannello di lettura, barra laterale compressa di default, riduci animazioni |
+| **Account** | per ogni account: **nome**, **colore**, nome mittente, firme predefinite (nuovi / risposte), cartelle da sincronizzare, giorni di sync iniziale, notifiche, cartella archivio, connessione e modalità legacy, diagnostica; ordine degli account |
+| **Posta in arrivo** | Smart Inbox (a sezioni / a schede / classica), categorie attive e loro ordine, messaggi per sezione, gruppo "Lette", speciali in alto, dove applicarla (unificata, per account), **regole mittente/dominio → categoria**, raggruppa in conversazioni, ordine dei messaggi nel thread, quando segnare come letto (subito / dopo N secondi / mai), cosa aprire dopo archivia/cestina (successivo / precedente / torna alla lista) |
+| **Gesti** | le 4 azioni di swipe con anteprima animata, sensibilità, swipe col trascinamento del mouse |
+| **Composizione** | formato predefinito (rich-text / testo), font e dimensione predefiniti, apertura (popup / schermo intero), ritardo "annulla invio" (0–30 s), risposta predefinita (rispondi / rispondi a tutti), posizione della citazione, avvisi destinatari esterni, promemoria "hai citato un allegato ma non c'è" |
+| **Firme** | libreria e assegnazione per account |
+| **Modelli** | libreria dei modelli |
+| **Calendario** | vista predefinita, primo giorno della settimana, ore lavorative, fuso orario predefinito e secondo fuso, durata e promemoria predefiniti, numeri delle settimane, calendario predefinito per i nuovi eventi |
+| **Notifiche** | per account e per categoria (es. solo Persone), suono, anteprima del contenuto nella notifica, promemoria eventi, ore di silenzio |
+| **Privacy** | immagini remote (blocca / chiedi / consenti), anti-tracciamento, pulizia dei parametri di tracciamento nei link, **fonti degli avatar** (rubrica, Gravatar, Libravatar, loghi dei domini) |
+| **Scorciatoie** | elenco riassegnabile, ripristina predefinite |
+| **Agenti (MCP)** | profili, permessi, attività, server (vedi §13) |
+| **Avanzate** | livello di log, apri cartella dati, svuota cache, ricostruisci indice di ricerca, esporta/importa impostazioni |
+
+## 13. Altre schermate
+
+| Schermata | Contenuto | Componenti shadcn |
+|---|---|---|
+| **Benvenuto** | tema, "Aggiungi il primo account" | Button, Card |
+| **Aggiungi account** | 1. provider (Google, iCloud, TimMail, PoliTo studenti, Altro IMAP) · 2. credenziali · 3. **test di connessione** con controlli che si spuntano in diretta (DNS → TCP → TLS → login IMAP → login SMTP → CalDAV/CardDAV), errori spiegati e, se il problema è TLS, "Prova la modalità compatibilità legacy" · 4. **nome e colore** dell'account, firma | Dialog, RadioGroup, Input, Form, Progress, Alert |
+| **Ricerca** | campo con suggerimenti di operatori e contatti; i filtri riconosciuti diventano chip | Command, Badge |
+| **Account → Connessione** | server, sicurezza, autenticazione, interruttore **Modalità compatibilità legacy** con avviso di due righe e opzioni | Switch, Select, Input, Alert |
+| **Account → Diagnostica** | ultimo report TLS (protocollo, cifrario, scambio chiavi, certificati e impronte), **Esegui sonda** con tabella dei tentativi e configurazione suggerita | Table, Badge, Collapsible |
+| **Agenti → Profili** | card per profilo; "Nuovo profilo" mostra il token una volta e gli snippet per Claude Desktop e Claude Code | Card, Dialog |
+| **Profilo → Permessi** | matrice account × (Posta, Calendario, Contatti) con il livello per cella; interruttore "Accesso completo senza conferma" con due righe di spiegazione; "Può eliminare definitivamente"; limiti di frequenza; ruota/revoca token | Table, Select, Switch, AlertDialog |
+| **Agenti → Attività** | registro con filtri (profilo, tool, esito, periodo), dettaglio, "Annulla" dove possibile | Table, Select, Calendar, Sheet |
+| **Richiesta di approvazione** | "Claude Desktop vuole **inviare** un'email": riepilogo, anteprima, scadenza, **Approva / Rifiuta** | Dialog, Progress |
+| **Interruttore d'emergenza** | nel menu della tray e nell'indicatore agente: un clic, nessuna conferma, toast con "Riattiva…" | DropdownMenu, Sonner |
+
+**Indicatore agente**: pillola in fondo alla barra laterale (in modalità icone: solo il puntino) con nome del profilo e azione corrente; clic → ultime azioni, link all'attività, interruttore d'emergenza.
+
+**Stati vuoti**: un'icona Lucide sottile e una frase ("Posta in arrivo vuota. Goditi il silenzio.").
+
+**Errori di account**: banner in cima alla lista con l'azione da fare ("Google ha revocato l'accesso — Ricollega", "Il server ha rifiutato TLS — Apri diagnostica").
+
+## 14. Componenti
+
+**shadcn/ui** (generati con la CLI e personalizzati: sono codice nostro): `accordion`, `alert`, `alert-dialog`, `avatar`, `badge`, `button`, `calendar`, `card`, `checkbox`, `collapsible`, `command`, `context-menu`, `dialog`, `dropdown-menu`, `form`, `hover-card`, `input`, `kbd`, `label`, `popover`, `progress`, `radio-group`, `resizable`, `scroll-area`, `select`, `separator`, `sheet`, `sidebar` (con modalità icone), `skeleton`, `slider`, `sonner`, `switch`, `table`, `tabs`, `textarea`, `toggle`, `toggle-group`, `tooltip`.
+
+**Componenti di prodotto**: `IslandLayout`, `AppSidebar`, `ThreadList` (virtualizzata), `ThreadRow`, `SwipeableRow`, `SmartInboxSection`, `SenderAvatar`, `AccountBadge`, `AttachmentTile`, `AttachmentCard`, `AttachmentChip`, `ImageViewer`, `MessageView` (iframe sicuro con autoaltezza), `ComposePopup`, `RichEditor` (Tiptap), `RecipientInput`, `SignaturePicker`, `TemplatePicker`, `ColorPicker` (tavolozza + libero), `SwipeActionEditor`, `CalendarDayWeekGrid`, `CalendarMonthGrid`, `EventEditor`, `TlsReportView`, `PermissionMatrix`, `AgentIndicator`, `ApprovalDialog`.
+
+## 15. Icone (Lucide)
+
+Stroke 1.75, 16 px nell'interfaccia, 18 px nelle barre azioni.
+
+| Concetto | Icona |
+|---|---|
+| Sezioni Posta, Calendario, Contatti, Impostazioni | `Mail`, `CalendarDays`, `BookUser`, `Settings` |
+| In arrivo, Inviati, Bozze, Cestino, Spam, Archivio | `Inbox`, `Send`, `FilePen`, `Trash2`, `ShieldAlert`, `Archive` |
+| Speciali, Etichetta, Cartella | `Star`, `Tag`, `Folder` |
+| Categorie | `User`, `Megaphone`, `Bell`, `Newspaper`, `MailOpen` |
+| Scrivi, Rispondi, Rispondi a tutti, Inoltra | `SquarePen`, `Reply`, `ReplyAll`, `Forward` |
+| Allegati | vedi §6; aggiungi allegato `Paperclip` |
+| Modelli, Firma | `LayoutTemplate`, `Signature` |
+| Schermo intero, Riduci | `Maximize2` / `Minimize2`, `Minus` |
+| Comprimi barra laterale | `PanelLeftClose` / `PanelLeftOpen` |
+| Legacy, Diagnostica, Certificato | `TriangleAlert`, `Stethoscope`, `Fingerprint` |
+| Agente, Interruttore d'emergenza, Token | `Bot`, `OctagonX`, `KeyRound` |
+| Sync, Offline, Errore | `RefreshCw`, `CloudOff`, `CircleAlert` |
+| Immagini bloccate | `ImageOff` |
+
+## 16. Scorciatoie da tastiera
+
+`Mod` = `⌘` su macOS, `Ctrl` su Windows. Le scorciatoie a lettera singola valgono fuori dai campi di testo. Tutte riassegnabili; `?` mostra l'elenco.
+
+| Ambito | Tasto | Azione |
+|---|---|---|
+| Globale | `Mod K` | palette dei comandi |
+| | `/` o `Mod F` | cerca |
+| | `c` | scrivi |
+| | `Mod Shift 1` / `2` / `3` | sezione Posta / Calendario / Contatti |
+| | `g` poi `i` / `s` / `d` / `t` / `a` | In arrivo / Speciali / Bozze / Inviati / Archivio |
+| | `Mod 1…9` | account N (`Mod 0` = posta unificata) |
+| | `Mod ,` | impostazioni |
+| | `Mod \` | comprimi/espandi barra laterale |
+| | `?` | elenco scorciatoie |
+| Lista | `j` / `k` (o `↓` / `↑`) | successivo / precedente |
+| | `Invio` o `o` | apri |
+| | `x` | seleziona; `Mod A` tutti |
+| | `e` | archivia |
+| | `#` o `Canc` / `Backspace` | cestina |
+| | `v` / `l` | sposta in… / etichetta… |
+| | `s` | speciale |
+| | `Shift U` / `Shift I` | segna non letto / letto |
+| | `Tab` / `Shift Tab` | sezione successiva / precedente della Smart Inbox |
+| | `z` o `Mod Z` | annulla l'ultima azione |
+| | `Esc` | deseleziona / torna alla lista |
+| Lettura | `r` / `a` / `f` | rispondi / rispondi a tutti / inoltra |
+| | `n` / `p` | messaggio successivo / precedente nel thread |
+| Composizione | `Mod Invio` | invia |
+| | `Mod Shift F` | schermo intero |
+| | `Mod Shift M` | riduci a pillola |
+| | `Mod Shift T` | inserisci modello |
+| | `Mod Shift D` | elimina bozza |
+| | `Esc` | chiudi (la bozza resta) |
+| Calendario | `t` | oggi |
+| | `d` / `w` / `m` / `l` | giorno / settimana / mese / agenda |
+| | `←` / `→` | periodo precedente / successivo |
+| | `n` | nuovo evento |
+
+## 17. Accessibilità
+
+- Tutto si usa con la tastiera; anello di focus visibile (accento, 2 px).
+- Lista come `listbox` con `aria-activedescendant` (compatibile con la virtualizzazione); calendario come `grid`.
+- **Ogni azione di swipe ha un equivalente** da tastiera, menu contestuale e pulsante al passaggio del mouse.
+- Pulsanti-icona con `aria-label` e tooltip; tessere degli allegati con il tipo scritto per esteso per gli screen reader ("PDF, 2,4 megabyte").
+- Contrasto AA verificato dai token; nessuna informazione affidata solo al colore (account = colore + nome nel tooltip; tipo di file = colore + icona + estensione).
+- Dimensione del testo regolabile, rispetto di `prefers-reduced-motion` e `prefers-color-scheme`.
+- Verifica con VoiceOver in fase 7 e `axe-core` nei test del frontend.
+
+## 18. Notifiche native
+
+- Nuova posta: raggruppate per account e ciclo di sync ("3 nuovi messaggi da PoliTo"), filtrabili per **categoria** (default: solo *Persone*), con avatar e colore dell'account; silenziate con l'app in primo piano.
+- Promemoria eventi.
+- Richieste di approvazione MCP (sempre, anche con le altre notifiche spente).
+- Errori di autenticazione che richiedono un'azione.

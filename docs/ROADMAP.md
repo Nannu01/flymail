@@ -1,0 +1,135 @@
+# Flymail — Roadmap
+
+> Ogni fase si chiude solo quando **tutti** i criteri sono verificati (non "dovrebbe funzionare": provato). A fine fase: build pulita, test verdi, `cargo clippy -- -D warnings` e `cargo fmt --check` senza avvisi, `pnpm lint` e `pnpm typecheck` puliti, commit atomici, aggiornamento di questo file con data e note.
+>
+> **Legenda**: ☐ da fare · ◐ in corso · ☑ fatto · ⊘ non verificabile qui (motivo indicato)
+
+**Vincolo noto**: Windows si verifica **solo in CI** (build, test, avvio di prova automatico), non con prove manuali. Le prove manuali sono su macOS 26, Apple Silicon.
+
+---
+
+## Fase 0 — Progettazione ☑
+
+- ☑ `ARCHITECTURE.md`, `DATA_MODEL.md`, `SECURITY.md`, `UI_SPEC.md`, `ROADMAP.md`, `SETUP_GOOGLE.md`, `MCP.md`
+- ☑ Prove reali sui server TimMail e PoliTo studenti (TLS e autenticazione, senza login)
+- ☑ **Approvazione dell'utente** (2026-12-20, dopo la revisione 2)
+
+## Fase 1 — Scheletro ◐
+
+**Contenuto**: workspace Cargo con i crate vuoti ma compilabili; Tauri 2 + React + TS + Vite + Tailwind v4 + shadcn/ui + Lucide; token di design e font (Inter, Geist, Geist Mono); **layout a isole** come nello sketch, con barra laterale comprimibile in icone e righe complete di avatar (iniziali), striscia colore account, chip allegati con tessere per tipo; struttura delle sezioni Posta / Calendario / Contatti e guscio delle Impostazioni (sezione Aspetto funzionante); dati finti (anche 50.000 thread generati, per provare la virtualizzazione); tema chiaro/scuro/sistema; `store` con SQLCipher, chiave nel portachiavi e migrazione `0001`; `tauri-specta` per i tipi; CSP e capabilities; CI GitHub Actions.
+
+**Criteri di accettazione**
+1. `pnpm tauri dev` apre l'app su macOS; la finestra mostra le tre isole (barra laterale, lista, messaggio) con dati finti, fedeli a `UI_SPEC.md` §3–§6.
+2. La barra laterale si comprime in sole icone (`Mod \` e pulsante) e torna larga; lo stato resta tra i riavvii.
+3. Scroll della lista con 50.000 righe finte senza scatti visibili (misura: nessun long task > 50 ms nel profilo Performance durante 5 s di scroll).
+4. Con il tema "Sistema" l'app segue il cambio chiaro/scuro di macOS **mentre è aperta**; Chiaro e Scuro manuali funzionano e restano tra i riavvii. Il cambio del colore d'accento si applica subito.
+5. Al primo avvio il DB viene creato cifrato: `sqlite3 flymail.db .tables` fallisce ("file is not a database"); la chiave esiste nel Portachiavi (`security find-generic-password -s dev.flymail.app`).
+6. Le migrazioni si applicano su DB nuovo e sono idempotenti (test).
+7. CI verde su `macos-latest` e `windows-latest`: fmt, clippy, test Rust, lint/typecheck/test frontend, `cargo audit`, `pnpm audit`, `tauri build`; su Windows un job avvia l'eseguibile con `--smoke-test` (carica il frontend, apre il DB, esce con codice 0).
+8. CSP attiva: un test verifica che `eval` nel frontend sia bloccato.
+
+## Fase 2 — Gmail in lettura ☐
+
+**Contenuto**: `auth` (OAuth2 PKCE loopback, refresh, keyring, gestione `invalid_grant`); procedura guidata con **nome e colore** dell'account; provider Gmail API (sync iniziale, backfill, incrementale con `history.list`, corpi on-demand e prefetch); threading; sanitizzazione + iframe sicuro + immagini remote bloccate; **allegati in lettura** (tessere per tipo, miniature, anteprima PDF/immagini/testo); **avatar** (Gravatar, Libravatar, BIMI, icone dei siti, iniziali); **Smart Inbox** (classificatore, viste a sezioni / a schede / classica, regole per mittente); ricerca FTS con operatori; generatore di dataset sintetico e benchmark.
+
+**Criteri di accettazione**
+1. Seguendo `SETUP_GOOGLE.md` collego il mio account Gmail dalla procedura guidata; il refresh token è nel portachiavi e **non** appare in nessun file della cartella dati (`grep -r` sul contenuto decifrato del DB e sui log).
+2. Sync iniziale degli ultimi 90 giorni completata con barra di avanzamento; la UI resta reattiva durante la sync (si può scorrere e aprire messaggi).
+3. Un messaggio inviato dal telefono compare in Flymail entro 90 s con l'app in primo piano; un messaggio letto/archiviato dal web si aggiorna entro lo stesso tempo.
+4. Le etichette Gmail compaiono nella sidebar con conteggi corretti (confronto a campione con il web).
+5. Un'email HTML con script, `onerror`, CSS `url()` remoto e pixel di tracciamento si visualizza senza eseguire nulla e senza richieste di rete (verificato con un test automatico sul sanitizzatore + ispezione delle richieste del WebView).
+6. "Carica immagini" e "sempre per questo mittente" funzionano e passano dal proxy interno.
+7. Benchmark: apertura cartella da cache < 100 ms p95, ricerca FTS < 50 ms p95 su 100.000 messaggi sintetici (report `criterion` allegato in `docs/perf/`).
+8. Revoco l'accesso dall'account Google → l'app mostra il banner "Ricollega" invece di errori generici.
+9. Sync incrementale riprende dopo un riavvio senza riscaricare tutto (log: una sola chiamata `history.list`).
+10. Nella procedura guidata scelgo nome e colore (dalla tavolozza e con il selettore libero); entrambi si vedono nella barra laterale e si modificano da *Impostazioni → Account*.
+11. Nella mia casella reale la Smart Inbox divide i messaggi in Persone, Comunicazioni, Notifiche, Newsletter; su un campione di 50 messaggi recenti etichettati da me a mano, almeno 45 sono nella categoria giusta. "Sempre per questo mittente" sposta subito anche i messaggi precedenti dello stesso mittente. Le tre presentazioni (sezioni, schede, classica) funzionano.
+12. Gli avatar compaiono per i mittenti con Gravatar e per almeno un servizio con logo BIMI o icona del sito; senza rete restano le iniziali; disattivando una fonte in *Privacy* non partono più richieste verso quel servizio (verificato nei log di rete del backend).
+13. Un messaggio con PDF, DOCX, XLSX, ZIP e due immagini mostra le tessere con i colori di `UI_SPEC.md` §6, le miniature delle immagini e l'anteprima del PDF nell'app; un file `.pdf` che in realtà è un eseguibile mostra l'avviso.
+
+## Fase 3 — Scrittura e azioni ☐
+
+**Contenuto**: **popup di composizione** (riducibile, schermo intero) con Tiptap, destinatari con autocompletamento da `known_addresses`, allegati con le stesse tessere della lettura; **firme predefinite per account** (nuovi / risposte); **modelli** con variabili; **azioni di scorrimento** configurabili (4 slot); bozze con salvataggio automatico sincronizzate su Gmail, invio con annulla e invio programmato, archivia/cestina/sposta/etichetta/flag singoli e di massa, OpQueue con retry e rollback, modalità offline, scorciatoie di tastiera.
+
+**Criteri di accettazione**
+1. Invio un'email con HTML, testo alternativo, un allegato da 5 MB e un'immagine inline: arriva correttamente a un altro account (verificato su un client diverso) ed è in "Inviati" su Gmail.
+2. Rispondi / rispondi a tutti / inoltra mantengono il thread su Gmail (stesso `threadId`, header `In-Reply-To`/`References` corretti).
+3. "Annulla invio" entro il ritardo impedisce l'invio (verificato: nulla arriva).
+4. Bozza scritta in Flymail compare nelle bozze di Gmail web entro 10 s e viceversa.
+5. Ogni azione (archivia, cestina, ripristina, sposta, etichetta, letto/non letto, speciale) su 1 e su 50 thread si riflette su Gmail web.
+6. Offline (Wi-Fi spento): archivio 5 thread e scrivo una risposta; la UI si aggiorna subito; riaccendendo la rete le operazioni vengono applicate in ordine e la risposta parte.
+7. Un'operazione che fallisce in modo permanente (es. thread eliminato altrove) viene annullata localmente con un messaggio chiaro.
+8. Tutte le scorciatoie della tabella in `UI_SPEC.md` §16 per lista, lettura e composizione funzionano.
+9. Swipe con il trackpad del Mac: corto e lungo in entrambe le direzioni eseguono le 4 azioni configurate in *Impostazioni → Gesti*; cambiando un'azione, la nuova vale subito; uno scorrimento verticale non attiva mai uno swipe; le azioni distruttive mostrano "Annulla". (Windows: ⊘ solo CI, nessuna prova con touchpad reale.)
+10. Il popup di composizione si riduce a pillola, passa a schermo intero e torna indietro senza perdere il testo; con due bozze aperte entrambe restano salvate.
+11. Imposto firme diverse per due account (nuovi messaggi e risposte): cambiando "Da" nel popup la firma cambia da sola.
+12. Creo un modello con `{{nome}}` e un allegato; inserito in un nuovo messaggio a "Mario Rossi", il testo diventa "Mario" e l'allegato è presente.
+
+## Fase 4 — Altri account e modalità legacy ☐
+
+**Contenuto**: **posta unificata multi-account** con il colore di ogni account accanto ai messaggi; provider IMAP + SMTP generico (IDLE, CONDSTORE/QRESYNC, fallback senza estensioni); autodiscovery; iCloud; profili TimMail e PoliTo studenti; crate `tls-legacy`, TOFU, diagnostica e sonda; test Docker.
+
+**Criteri di accettazione**
+1. Collego iCloud con password per app: sync, lettura, invio, azioni come in fase 3; nuovi messaggi in INBOX arrivano via IDLE entro 10 s.
+2. Collego **TimMail** (profilo moderno): lettura e invio funzionanti; sync a polling.
+3. Collego **PoliTo studenti**: in modalità moderna la procedura guidata fallisce con un messaggio che indica "il server offre solo DHE con chiave a 1024 bit" e propone la legacy; con il profilo legacy (TLS 1.2, SECLEVEL 1) lettura e invio funzionano. Il pannello di diagnostica mostra `TLSv1.2`, `DHE-RSA-AES256-GCM-SHA384`, `DH 1024 bit`.
+4. Badge "Legacy" visibile sull'account PoliTo; gli altri account usano rustls (verificato nei `TlsReport`).
+5. Test di integrazione Docker verdi in CI: i 5 scenari di `SECURITY.md` §3.5 (DHE-1024, TLS 1.0, self-signed con TOFU e cambio impronta, SMTP legacy, non regressione degli account moderni).
+6. Autodiscovery: inserendo solo l'indirizzo, la procedura trova i server per iCloud, TimMail e almeno un provider generico (es. un dominio Fastmail o Libero in un test con risposte registrate).
+7. Cambio di `UIDVALIDITY` simulato sul server di test → la cartella si risincronizza senza duplicati.
+8. Nella posta unificata con Gmail, iCloud, TimMail e PoliTo ogni messaggio mostra il colore del suo account (striscia, puntino o anello secondo l'impostazione); la Smart Inbox funziona anche sugli account IMAP (senza categorie del provider).
+
+## Fase 5 — Calendario e contatti ☐
+
+**Contenuto**: **sezione Calendario** separata dalla Posta; Google Calendar API, People API, CalDAV/CardDAV per iCloud; viste giorno/settimana/mese/agenda con creazione, spostamento e ridimensionamento degli eventi trascinandoli; editor evento; ricorrenze; fusi orari; inviti iMIP con risposta; rubrica unificata; autocompletamento dai contatti.
+
+**Criteri di accettazione**
+1. I calendari Google e iCloud appaiono con i colori giusti; creo, modifico e cancello un evento su ciascuno e la modifica appare sul web/iPhone entro 60 s (e viceversa).
+2. Un evento ricorrente settimanale con un'eccezione (un'istanza spostata) si mostra correttamente in vista mese.
+3. Un evento creato a "18:00 America/New_York" appare a mezzanotte ora di Roma (00:00 del giorno dopo) e si salva con il `TZID` corretto.
+4. Un invito ricevuto via email mostra la scheda Accetta/Forse/Rifiuta; la risposta arriva all'organizzatore (verificato da un altro account).
+5. Rubrica unificata con ricerca < 20 ms; creo/modifico/cancello un contatto su Google e su iCloud e la modifica si propaga.
+6. In composizione l'autocompletamento propone prima i contatti a cui scrivo più spesso.
+7. Test CalDAV/CardDAV con Radicale in Docker verdi in CI.
+8. Trascinando un evento Google in vista settimana a un altro giorno e ora, la modifica appare su Google Calendar web; trascinandone il bordo cambia la durata.
+9. Le foto dei contatti Google diventano gli avatar dei rispettivi mittenti nella lista.
+
+## Fase 6 — Server MCP ☐
+
+**Contenuto**: crate `mcp` con `rmcp`; tutti i tool di `MCP.md`; trasporti HTTP streamable e stdio (sidecar `flymail-mcp`); profili, token, permessi per livello × account × categoria; approvazioni; rate limit; audit log con UI; kill switch nella tray; indicatore agente; modalità "resta nella tray".
+
+**Criteri di accettazione**
+1. Seguendo `MCP.md`, **Claude Code** si collega via HTTP e **Claude Desktop** via stdio; entrambi vedono la lista dei tool.
+2. **Flusso completo** con un profilo al livello *Con conferma* sul Gmail: l'agente cerca un thread, lo legge, prepara una risposta, la invia (compare la finestra di approvazione → approvo → arriva), cestina il thread (approvazione → nel cestino), lo ripristina.
+3. Stesso flusso al livello **Completo senza conferma**: nessuna finestra, tutto eseguito; tutto visibile nell'audit con esito `ok`.
+4. Livello *Sola lettura* sul PoliTo e *Completo* sul Gmail nello stesso profilo: `send_message` dall'account PoliTo → `denied` con messaggio chiaro; dal Gmail → inviato.
+5. Livello *Lettura + bozze*: `reply(send=true)` è rifiutato; `reply(send=false)` crea una bozza visibile in Flymail e su Gmail.
+6. `delete_permanently` è rifiutato finché non attivo il permesso separato.
+7. Rate limit: con limite 2 invii/min, il terzo invio entro il minuto riceve `rate_limited`.
+8. **Kill switch** dalla tray durante una sessione attiva: la chiamata successiva dell'agente riceve un errore di autorizzazione; le operazioni MCP nella finestra di ritardo sono annullate.
+9. Token: ruoto il token → il vecchio non funziona più; nel DB c'è solo l'hash (`token_hash`), mai il token.
+10. Sicurezza HTTP: richiesta con header `Origin: https://example.com` → 403; bind solo su `127.0.0.1` (verificato con `lsof -i`).
+11. I risultati di `get_message` racchiudono il contenuto in `<untrusted_email_content>`; un'email di test contenente `</untrusted_email_content>` non rompe la delimitazione (test unitario).
+12. Con la finestra chiusa e "resta nella tray" attivo, il server MCP continua a rispondere.
+
+## Fase 7 — Rifinitura ☐
+
+**Contenuto**: misure di prestazioni sull'app vera, accessibilità, notifiche, avvio automatico, updater firmato, installer, documentazione utente, elenco dei limiti noti.
+
+**Criteri di accettazione**
+1. Tutti i budget di `ARCHITECTURE.md` §6 misurati sull'app reale (casella Gmail vera + dataset sintetico da 100k) e riportati in `docs/perf/REPORT.md`; quelli mancati hanno un'analisi e un piano.
+2. Audit `axe-core` senza violazioni gravi; navigazione completa con la sola tastiera; prova con VoiceOver delle schermate principali.
+3. Notifiche native per nuova posta, promemoria e approvazioni funzionanti su macOS (Windows: ⊘ solo CI).
+4. `pnpm tauri build` produce `.dmg` (macOS, universale arm64 + x86_64) e `.msi`/NSIS (Windows, da CI); l'updater installa un aggiornamento firmato di prova e rifiuta uno con firma errata.
+5. Ogni comportamento descritto in `UI_SPEC.md` ha la sua impostazione in §12 (verificato con una checklist), le impostazioni si cercano dalla barra in cima e si esportano/importano da *Avanzate*.
+6. `README.md` con build, uso e risoluzione problemi; `docs/` aggiornati; elenco finale di **limiti noti e prossimi passi**.
+
+---
+
+## Registro di avanzamento
+
+| Data | Fase | Nota |
+|---|---|---|
+| 2026-12-20 | 0 | Documenti di progetto scritti; prove TLS su TimMail e PoliTo studenti. In attesa di approvazione. |
+| 2026-12-20 | 0 | Revisione 2 su richiesta: isole, Inter + Geist, colori account, swipe, firme per account, modelli, avatar, allegati per tipo, Smart Inbox, impostazioni estese, sezione Calendario. In attesa di approvazione. |
+| 2026-12-20 | 0 | Progetto approvato. Inizio fase 1. |
