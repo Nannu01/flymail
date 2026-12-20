@@ -1,0 +1,160 @@
+name: Release
+
+# Pushing a tag vX.Y.Z (equal to the version in tauri.conf.json) builds the signed installers
+# and update packages, attaches them with latest.json to a GitHub release, then publishes it.
+# The app finds it through the API (docs/SECURITY.md §7). Run scripts/bump-version.sh first.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.94"
+
+jobs:
+  create:
+    name: Create the draft release
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tag matches the app version
+        run: |
+          version="$(jq -r .version src-tauri/tauri.conf.json)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME but tauri.conf.json says $version (use scripts/bump-version.sh)"
+            exit 1
+          fi
+          test "$(jq -r .version package.json)" = "$version"
+          grep -q "^version = \"$version\"" src-tauri/Cargo.toml
+      - name: Create draft
+        id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \
+            --title "Flymail ${GITHUB_REF_NAME#v}"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq \
+            "map(select(.tag_name == \"$GITHUB_REF_NAME\")) | .[0].id")"
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: create
+    strategy:
+      fail-fast: true
+      # One at a time: both jobs update the same latest.json.
+      max-parallel: 1
+      matrix:
+        include:
+          - name: macOS universal
+            os: macos-latest
+            args: --target universal-apple-darwin
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+          - name: Windows
+            os: windows-latest
+            args: ""
+            rust_targets: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: release
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # Our own certificate (D21): the same one for every version, so the macOS keychain keeps
+      # trusting the app after an update. Tauri would only import certificates issued by
+      # Apple, so it is imported here and Tauri signs by name (APPLE_SIGNING_IDENTITY).
+      # The runner is a throwaway machine: trusting the certificate there changes nothing else.
+      - name: Import the macOS signing certificate
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          kc_password="$(openssl rand -hex 24)"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kc_password" "$kc"
+          security set-keychain-settings -lut 7200 "$kc"
+          security unlock-keychain -p "$kc_password" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -f pkcs12 \
+            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_password" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          # A self-signed certificate is only usable once trusted for code signing.
+          security find-certificate -c "Flymail Code Signing" -p "$kc" > "$RUNNER_TEMP/cert.pem"
+          sudo security authorizationdb write com.apple.trust-settings.admin allow
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign \
+            -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem"
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/cert.pem"
+          security find-identity -v -p codesigning "$kc"
+
+      - name: Build, sign and upload
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && 'Flymail Code Signing' || '' }}
+        with:
+          releaseId: ${{ needs.create.outputs.release_id }}
+          args: ${{ matrix.args }} -- --locked
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+
+      # Guards D21: an ad hoc signature ("cdhash" requirement) would make macOS ask for the
+      # keychain password again after every update.
+      - name: Check the macOS signature
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          app="$(ls -d src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app | head -1)"
+          codesign --verify --strict --verbose=2 "$app"
+          requirement="$(codesign -d -r - "$app" 2>&1 | grep designated)"
+          echo "$requirement"
+          case "$requirement" in
+            *'identifier "dev.flymail.desktop"'*'certificate'*) ;;
+            *) echo "::error::unexpected designated requirement"; exit 1 ;;
+          esac
+
+  publish:
+    name: Publish the release
+    needs: [create, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p latest.json -D manifest
+          jq -e '.platforms["darwin-aarch64"].signature and .platforms["darwin-x86_64"].signature
+                 and .platforms["windows-x86_64"].signature' manifest/latest.json > /dev/null
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft=false --latest
