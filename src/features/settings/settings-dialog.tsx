@@ -11,6 +11,7 @@ import {
   LayoutTemplate,
   Palette,
   PenLine,
+  RefreshCw,
   Settings2,
   Shield,
   Signature,
@@ -21,7 +22,6 @@ import {
 import { useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -33,6 +33,8 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useMail } from "@/features/mail/store";
+import { Row } from "@/features/settings/row";
+import { UpdatesSection } from "@/features/settings/updates-section";
 import { ACCENT_CHOICES } from "@/lib/accent";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import type { Appearance } from "@/lib/settings-model";
@@ -53,6 +55,7 @@ type SectionId =
   | "privacy"
   | "shortcuts"
   | "agents"
+  | "updates"
   | "advanced"
   | "about";
 
@@ -70,6 +73,7 @@ const SECTIONS: { id: SectionId; label: string; icon: LucideIcon; phase?: string
   { id: "privacy", label: "Privacy", icon: Shield, phase: "2" },
   { id: "shortcuts", label: "Scorciatoie", icon: Keyboard, phase: "3" },
   { id: "agents", label: "Agenti (MCP)", icon: Bot, phase: "6" },
+  { id: "updates", label: "Aggiornamenti", icon: RefreshCw },
   { id: "advanced", label: "Avanzate", icon: SlidersHorizontal, phase: "7" },
   { id: "about", label: "Informazioni", icon: Info },
 ];
@@ -77,7 +81,14 @@ const SECTIONS: { id: SectionId; label: string; icon: LucideIcon; phase?: string
 export function SettingsDialog() {
   const open = useMail((s) => s.settingsOpen);
   const setOpen = useMail((s) => s.setSettingsOpen);
-  const [section, setSection] = useState<SectionId>("appearance");
+  const requested = useMail((s) => s.settingsSection);
+  const [picked, setSection] = useState<SectionId>("appearance");
+  // Opening from elsewhere (e.g. the update toast) asks for a section until the user picks one.
+  const section = SECTIONS.find((s) => s.id === requested)?.id ?? picked;
+  const pick = (id: SectionId) => {
+    setSection(id);
+    if (requested) setOpen(true);
+  };
   const current = SECTIONS.find((s) => s.id === section)!;
 
   return (
@@ -96,7 +107,7 @@ export function SettingsDialog() {
           {SECTIONS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
-              onClick={() => setSection(id)}
+              onClick={() => pick(id)}
               aria-current={section === id ? "page" : undefined}
               className={cn(
                 "flex h-8 items-center gap-2.5 rounded-lg px-2 text-left text-sm text-foreground/85 hover:bg-hover",
@@ -113,6 +124,7 @@ export function SettingsDialog() {
             {current.label}
           </h2>
           {section === "appearance" && <AppearanceSection />}
+          {section === "updates" && <UpdatesSection />}
           {section === "about" && <AboutSection />}
           {current.phase && (
             <p className="text-sm text-muted-foreground">
@@ -122,30 +134,6 @@ export function SettingsDialog() {
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function Row({
-  label,
-  hint,
-  htmlFor,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  htmlFor?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-6 border-b py-3.5 last:border-b-0">
-      <div className="min-w-0">
-        <Label htmlFor={htmlFor} className="text-sm font-medium">
-          {label}
-        </Label>
-        {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
   );
 }
 

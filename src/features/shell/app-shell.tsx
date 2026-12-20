@@ -1,4 +1,5 @@
 import { BookUser, CalendarDays } from "lucide-react";
+import { useCallback } from "react";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Reader } from "@/features/mail/reader";
@@ -6,6 +7,7 @@ import { useMail } from "@/features/mail/store";
 import { ThreadList } from "@/features/mail/thread-list";
 import { SettingsDialog } from "@/features/settings/settings-dialog";
 import { useSettings } from "@/lib/settings";
+import { useAutoUpdateCheck } from "@/lib/updates";
 
 import { Sidebar } from "./sidebar";
 import { useGlobalShortcuts } from "./shortcuts";
@@ -14,6 +16,9 @@ import { useGlobalShortcuts } from "./shortcuts";
 export function AppShell() {
   useGlobalShortcuts();
   const section = useMail((s) => s.section);
+  const setSettingsOpen = useMail((s) => s.setSettingsOpen);
+  const openUpdates = useCallback(() => setSettingsOpen(true, "updates"), [setSettingsOpen]);
+  useAutoUpdateCheck(openUpdates);
 
   return (
     <div className="flex h-full gap-2 bg-canvas p-2">

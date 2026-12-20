@@ -34,5 +34,7 @@ export function useUpdateSettings() {
   return {
     setAppearance: (patch: Partial<Appearance>) =>
       mutation.mutate({ ...current(), appearance: { ...current().appearance, ...patch } }),
+    setUpdates: (patch: Partial<AppSettings["updates"]>) =>
+      mutation.mutate({ ...current(), updates: { ...current().updates, ...patch } }),
   };
 }

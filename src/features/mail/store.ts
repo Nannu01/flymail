@@ -16,12 +16,14 @@ type MailState = {
   selectedId: number | null;
   filter: QuickFilter;
   settingsOpen: boolean;
+  /** Section shown when the settings open (e.g. "updates" from the update toast). */
+  settingsSection: string | null;
   threads: ThreadSummary[];
   setSection: (s: Section) => void;
   setFolder: (id: string) => void;
   select: (id: number | null) => void;
   setFilter: (f: QuickFilter) => void;
-  setSettingsOpen: (open: boolean) => void;
+  setSettingsOpen: (open: boolean, section?: string) => void;
   toggleRead: (id: number) => void;
   toggleStar: (id: number) => void;
   remove: (id: number) => void;
@@ -35,6 +37,7 @@ export const useMail = create<MailState>((set) => ({
   selectedId: null,
   filter: "all",
   settingsOpen: false,
+  settingsSection: null,
   threads: generateThreads(THREAD_COUNT),
   setSection: (section) => set({ section }),
   setFolder: (folderId) => set({ folderId, selectedId: null, section: "mail" }),
@@ -48,7 +51,8 @@ export const useMail = create<MailState>((set) => ({
           : s.threads.map((t) => (t.id === selectedId && t.unread ? { ...t, unread: false } : t)),
     })),
   setFilter: (filter) => set({ filter }),
-  setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  setSettingsOpen: (settingsOpen, section) =>
+    set({ settingsOpen, settingsSection: section ?? null }),
   toggleRead: (id) =>
     set((s) => ({
       threads: s.threads.map((t) => (t.id === id ? { ...t, unread: !t.unread } : t)),

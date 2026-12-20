@@ -9,7 +9,7 @@ export type Appearance = Omit<AppearanceSettings_Serialize, "accent" | "uiScale"
   accent: Accent;
   uiScale: number;
 };
-export type AppSettings = { appearance: Appearance };
+export type AppSettings = { appearance: Appearance; updates: { autoCheck: boolean } };
 
 export const DEFAULT_ACCENT: Accent = { l: 0.55, c: 0.19, h: 260 };
 
@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     sidebarCollapsed: false,
     reduceMotion: false,
   },
+  updates: { autoCheck: true },
 };
 
 function num(value: number | null | undefined, fallback: number): number {
@@ -49,5 +50,6 @@ export function normalizeSettings(s: Partial<Settings_Serialize> | undefined): A
       accent: accent(s?.appearance?.accent),
       uiScale: num(s?.appearance?.uiScale, 1),
     },
+    updates: { ...DEFAULT_SETTINGS.updates, ...(s?.updates ?? {}) },
   };
 }
