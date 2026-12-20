@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Same toolchain as local development (specta rc.28 is the last release for Rust < 1.95).
+  RUST_TOOLCHAIN: "1.94"
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      # ---- Frontend ----
+      - name: Lint
+        run: pnpm lint
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Frontend tests
+        run: pnpm test
+      - name: Check formatting (Prettier)
+        run: pnpm format:check
+
+      # ---- Rust ----
+      - name: Check formatting (rustfmt)
+        working-directory: src-tauri
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Rust tests
+        working-directory: src-tauri
+        run: cargo test --workspace --locked
+
+      # The test above regenerates the TypeScript bindings: they must already be committed.
+      - name: Bindings are up to date
+        run: git diff --exit-code -- src/lib/bindings.ts
+
+      # ---- Dependencies ----
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: cargo audit
+        working-directory: src-tauri
+        run: cargo audit
+      - name: pnpm audit
+        run: pnpm audit
+
+      # ---- Build and smoke test ----
+      - name: Build the app
+        run: pnpm tauri build --no-bundle -- --locked
+
+      # Launches the release binary with an empty data directory and a dedicated keychain
+      # service: it creates the encrypted database, renders the UI, checks that the CSP blocks
+      # eval, then exits 0. Windows only: CI macOS runners have no unlocked login keychain.
+      - name: Smoke test
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        env:
+          FLYMAIL_DATA_DIR: ${{ runner.temp }}\flymail-smoke
+          FLYMAIL_KEYCHAIN_SERVICE: dev.flymail.ci-smoke
+          FLYMAIL_LOG: info
+        # A release build is a GUI-subsystem program: wait for it explicitly to get its exit code.
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath .\src-tauri\target\release\flymail.exe `
+            -ArgumentList '--smoke-test' -Wait -PassThru -NoNewWindow
+          Write-Host "exit code: $($p.ExitCode)"
+          exit $p.ExitCode
