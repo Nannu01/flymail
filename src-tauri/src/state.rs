@@ -16,6 +16,23 @@ pub struct AppState {
     pub smoke_test: bool,
     /// Set by `frontend_ready`; the window-reveal fallback in `lib.rs` reads it.
     pub frontend_ready: AtomicBool,
+    pub updates: tokio::sync::Mutex<UpdatesState>,
+}
+
+/// The update found by the last check, kept until it is installed.
+#[derive(Default)]
+pub struct UpdatesState {
+    pub pending: Option<tauri_plugin_updater::Update>,
+    pub token_expires: Option<String>,
+}
+
+impl std::fmt::Debug for UpdatesState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UpdatesState")
+            .field("pending", &self.pending.as_ref().map(|u| &u.version))
+            .field("token_expires", &self.token_expires)
+            .finish()
+    }
 }
 
 impl AppState {

@@ -6,6 +6,11 @@ fn main() {
         "frontend_ready",
         "get_settings",
         "save_settings",
+        "update_info",
+        "save_update_token",
+        "remove_update_token",
+        "check_for_update",
+        "install_update",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("failed to run tauri-build");

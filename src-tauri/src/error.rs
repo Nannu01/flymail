@@ -10,6 +10,17 @@ pub enum ErrorKind {
     /// The local database could not be opened (see `DatabaseInfo` for details).
     DatabaseUnavailable,
     Database,
+    /// The system keychain refused or failed.
+    Keychain,
+    UpdateNoToken,
+    UpdateBadToken,
+    UpdateNoAccess,
+    UpdateNoRelease,
+    UpdateForbidden,
+    UpdateNetwork,
+    /// The package or its signature did not verify: nothing was installed.
+    UpdateSignature,
+    UpdateInvalid,
 }
 
 #[derive(Debug, Clone, Serialize, Type, thiserror::Error)]

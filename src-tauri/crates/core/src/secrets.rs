@@ -17,6 +17,12 @@ impl SecretKey {
         Self("db:key".to_owned())
     }
 
+    /// GitHub token used to read the releases of the private repository (`docs/SECURITY.md` §7).
+    #[must_use]
+    pub fn updater_token() -> Self {
+        Self("updater:github-token".to_owned())
+    }
+
     /// A secret that belongs to an account (e.g. `oauth-refresh`, `imap-password`).
     #[must_use]
     pub fn for_account(account_id: i64, kind: &str) -> Self {

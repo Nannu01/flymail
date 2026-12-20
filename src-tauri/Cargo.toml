@@ -79,6 +79,12 @@ tracing-subscriber.workspace = true
 specta.workspace = true
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 specta-typescript = "0.0.15"
+tauri-plugin-updater = "2"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+url = "2"
+zeroize = "1"
+percent-encoding = "2"
 
 [lints]
 workspace = true
@@ -93,3 +99,9 @@ strip = true
 [profile.dev.package."*"]
 # Dependencies (SQLCipher, OpenSSL, crypto) are much faster optimized even in debug.
 opt-level = 2
+
+[dev-dependencies]
+base64 = "0.22"
+minisign = "0.7"
+tauri = { version = "2", features = ["test"] }
+wiremock = "0.6.5"

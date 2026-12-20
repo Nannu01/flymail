@@ -2,4 +2,4 @@
 
 pub mod keychain;
 
-pub use keychain::KeychainStore;
+pub use keychain::{KeychainStore, SERVICE};

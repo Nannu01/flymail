@@ -3,7 +3,7 @@
 use flymail_core::{SecretError, SecretKey, SecretStore};
 
 /// Keychain service name for every Flymail secret.
-pub const SERVICE: &str = "dev.flymail.app";
+pub const SERVICE: &str = "dev.flymail.desktop";
 
 /// Secrets in the system keychain, under the service [`SERVICE`].
 #[derive(Debug, Clone)]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-update-token"
+description = "Enables the save_update_token command without any pre-configured scope."
+commands.allow = ["save_update_token"]
+
+[[permission]]
+identifier = "deny-save-update-token"
+description = "Denies the save_update_token command without any pre-configured scope."
+commands.deny = ["save_update_token"]

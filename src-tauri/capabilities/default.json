@@ -7,7 +7,7 @@
     "core:event:default",
     "core:window:allow-start-dragging",
     "core:window:allow-toggle-maximize",
-    "core:window:allow-theme",
+    "core:window:allow-set-theme",
     {
       "identifier": "opener:allow-open-url",
       "allow": [{ "url": "https://*" }, { "url": "http://*" }, { "url": "mailto:*" }]
@@ -15,6 +15,11 @@
     "allow-app-info",
     "allow-frontend-ready",
     "allow-get-settings",
-    "allow-save-settings"
+    "allow-save-settings",
+    "allow-update-info",
+    "allow-save-update-token",
+    "allow-remove-update-token",
+    "allow-check-for-update",
+    "allow-install-update"
   ]
 }

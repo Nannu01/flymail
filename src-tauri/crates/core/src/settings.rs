@@ -16,6 +16,22 @@ use specta::Type;
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub appearance: AppearanceSettings,
+    pub updates: UpdateSettings,
+}
+
+/// Settings → Updates (`docs/UI_SPEC.md` §12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct UpdateSettings {
+    /// Look for a new version at startup and every 24 hours. It only notifies: installing
+    /// always needs the user's click.
+    pub auto_check: bool,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self { auto_check: true }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
@@ -251,7 +267,8 @@ mod tests {
                 "readingPane": "bottom",
                 "sidebarCollapsed": true,
                 "reduceMotion": true
-            }
+            },
+            "updates": { "autoCheck": false }
         });
         let parsed: Settings = serde_json::from_value(from_frontend.clone()).unwrap();
         assert_eq!(parsed.appearance.theme, ThemePreference::Dark);

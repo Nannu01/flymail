@@ -3,6 +3,7 @@
 mod commands;
 mod error;
 mod state;
+mod updates;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -25,6 +26,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::app::frontend_ready,
         commands::settings::get_settings,
         commands::settings::save_settings,
+        commands::updates::update_info,
+        commands::updates::save_update_token,
+        commands::updates::remove_update_token,
+        commands::updates::check_for_update,
+        commands::updates::install_update,
     ])
 }
 
@@ -69,6 +75,9 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        // Driven only by the backend (`commands::updates`): no updater permission is granted
+        // to the frontend.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
@@ -78,6 +87,7 @@ pub fn run() {
                 db: state::open_database(&dir),
                 smoke_test,
                 frontend_ready: AtomicBool::new(false),
+                updates: tokio::sync::Mutex::default(),
             });
             let handle = app.handle().clone();
             if smoke_test {
@@ -130,5 +140,15 @@ mod tests {
     #[test]
     fn export_typescript_bindings() {
         super::export_bindings(&super::specta_builder()).expect("export bindings");
+    }
+
+    /// The identifier names the data folder and the keychain service: changing it would make
+    /// every installed copy "lose" its data and accounts after an update (`SECURITY.md` §7).
+    #[test]
+    fn identifier_never_changes() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
+        assert_eq!(conf["identifier"], "dev.flymail.desktop");
+        assert_eq!(flymail_auth::SERVICE, "dev.flymail.desktop");
     }
 }
