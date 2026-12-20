@@ -119,6 +119,7 @@ function Toolbar({ thread, onBack }: { thread: ThreadSummary; onBack?: () => voi
   const toggleRead = useMail((s) => s.toggleRead);
   const toggleStar = useMail((s) => s.toggleStar);
   const later = () => toast("Questa azione arriva nella fase 3");
+  const reply = () => toast("La risposta arriva nella fase 3");
   return (
     <div data-tauri-drag-region className="flex h-12 shrink-0 items-center gap-0.5 border-b px-3">
       {onBack && <ToolButton label="Torna alla lista (Esc)" icon={ArrowLeft} onClick={onBack} />}
@@ -138,6 +139,10 @@ function Toolbar({ thread, onBack }: { thread: ThreadSummary; onBack?: () => voi
         active={thread.starred}
         onClick={() => toggleStar(thread.id)}
       />
+      <Separator orientation="vertical" className="mx-1 !h-5" />
+      <ToolButton label="Rispondi (R)" icon={Reply} onClick={reply} />
+      <ToolButton label="Rispondi a tutti (A)" icon={ReplyAll} onClick={reply} />
+      <ToolButton label="Inoltra (F)" icon={Forward} onClick={reply} />
       <div className="flex-1" data-tauri-drag-region />
       <ToolButton label="Altro" icon={MoreHorizontal} onClick={later} />
     </div>
@@ -149,7 +154,7 @@ function ThreadView({ thread }: { thread: ThreadSummary }) {
   const sender = thread.participants[0]!;
   const images = thread.attachments.filter((a) => a.kind === "image");
   const files = thread.attachments.filter((a) => a.kind !== "image");
-  const reply = () => toast("La risposta arriva nella fase 3");
+  const saveAll = () => toast("Il salvataggio degli allegati arriva nella fase 2");
 
   return (
     <article className="mx-auto flex max-w-3xl flex-col gap-5 px-8 pt-6 pb-10">
@@ -215,7 +220,7 @@ function ThreadView({ thread }: { thread: ThreadSummary }) {
                 variant="ghost"
                 size="xs"
                 className="ml-auto text-muted-foreground"
-                onClick={reply}
+                onClick={saveAll}
               >
                 <Download /> Salva tutti
               </Button>
@@ -243,18 +248,6 @@ function ThreadView({ thread }: { thread: ThreadSummary }) {
             )}
           </div>
         )}
-
-        <div className="flex flex-wrap gap-2 pt-2 pl-[52px]">
-          <Button variant="outline" size="sm" onClick={reply}>
-            <Reply /> Rispondi
-          </Button>
-          <Button variant="outline" size="sm" onClick={reply}>
-            <ReplyAll /> Rispondi a tutti
-          </Button>
-          <Button variant="outline" size="sm" onClick={reply}>
-            <Forward /> Inoltra
-          </Button>
-        </div>
       </div>
     </article>
   );

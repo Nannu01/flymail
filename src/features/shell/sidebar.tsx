@@ -31,8 +31,12 @@ import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
 export const SIDEBAR_WIDE = 232;
-/** Wide enough to contain the macOS traffic lights (they end at x ≈ 74). */
-export const SIDEBAR_NARROW = 72;
+/**
+ * The macOS traffic lights span x = 22…74 in the window (`trafficLightPosition` in
+ * tauri.conf.json) and the island starts at x = 8: at 80 px they are centred in it,
+ * 14 px from either edge, on the same axis as the icons below.
+ */
+export const SIDEBAR_NARROW = 80;
 
 const ROLE_ICON: Record<FolderRole | "custom", LucideIcon> = {
   inbox: Inbox,

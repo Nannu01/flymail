@@ -118,7 +118,7 @@ In fondo alla barra: stato di sync, indicatore agente, **Impostazioni**.
 ### 3.2 Barra laterale (isola sinistra)
 
 - **Larga** (232 px): sezioni in alto, pulsante **Scrivi**, poi per la Posta: *Posta unificata* (In arrivo, Speciali, Bozze, Inviati, Archivio, Cestino), quindi ogni account con il suo **colore e nome**, cartelle/etichette e contatori. Badge "Legacy" sugli account in modalità compatibilità.
-- **Comprimibile in sole icone** (64 px) con `Mod \`, con il pulsante in cima o trascinando il bordo. In modalità icone: sezioni, Scrivi, In arrivo unificata, un'icona per account (cerchio con il colore e l'iniziale del nome, contatore come badge), Impostazioni. Tooltip con il nome completo.
+- **Comprimibile in sole icone** (80 px: su macOS il semaforo resta centrato nella colonna, alla stessa distanza dai due bordi) con `Mod \`, con il pulsante in cima o trascinando il bordo. In modalità icone: sezioni, Scrivi, In arrivo unificata, un'icona per account (cerchio con il colore e l'iniziale del nome, contatore come badge), Impostazioni. Tooltip con il nome completo.
 - Account e cartelle riordinabili trascinandoli; cartelle preferite fissabili in alto.
 
 ### 3.3 Barra del titolo
@@ -204,12 +204,11 @@ Comportamento:
 
 Come nello sketch, dall'alto in basso:
 
-1. **Barra azioni** (icone con tooltip): Archivia, Cestina, Sposta, Etichetta, Letto/non letto, Speciale, Altro (stampa, mostra originale, blocca mittente, cambia categoria).
+1. **Barra azioni** (icone con tooltip), in gruppi separati da divisori verticali: Archivia, Cestina | Sposta, Etichetta, Letto/non letto, Speciale | **Rispondi, Rispondi a tutti, Inoltra**; a destra Altro (stampa, mostra originale, blocca mittente, cambia categoria).
 2. **Oggetto** in Geist 24 px, sotto: badge account (colore + nome), etichette, categoria.
 3. **Messaggi del thread** impilati: ognuno ha un'intestazione con **avatar** (40 px), nome, indirizzo al passaggio del mouse, destinatari ("a me, Anna e altri 2"), data relativa; i messaggi vecchi sono compressi in una riga, gli ultimi e i non letti espansi.
 4. **Corpo** nell'iframe sicuro, che si adatta all'altezza del contenuto; avviso "Immagini bloccate · Carica · Sempre da questo mittente".
-5. **Allegati** in fondo al messaggio (§6): immagini come miniature, gli altri file come card.
-6. **Pulsanti** in fondo: *Rispondi*, *Rispondi a tutti*, *Inoltra* e un campo di risposta rapida che si espande nel popup di composizione.
+5. **Allegati** in fondo al messaggio (§6): immagini come miniature, gli altri file come card, con "Salva tutti". Sotto gli allegati non c'è nient'altro: le azioni di risposta stanno solo nella barra in alto (revisione dell'utente, 2026-12-20).
 
 Gli inviti di calendario mostrano una card con data, ora, luogo, partecipanti e *Accetta · Forse · Rifiuta*.
 
