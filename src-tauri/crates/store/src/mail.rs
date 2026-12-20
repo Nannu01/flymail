@@ -1,0 +1,1284 @@
+//! Mail repository: accounts, folders/labels, threads, messages, bodies, sync state.
+//!
+//! Writers take a `&Transaction` (they run inside [`crate::Store::write`]); readers take a
+//! `&Connection`. Thread aggregates and `thread_folders` are recomputed in code by
+//! [`refresh_threads`] after each batch, instead of with triggers (`docs/ARCHITECTURE.md` §8).
+
+#![allow(
+    clippy::struct_excessive_bools,
+    reason = "rows mirror the boolean columns of the schema"
+)]
+#![allow(
+    clippy::implicit_hasher,
+    reason = "folder maps are always built by `folder_ids`"
+)]
+
+use std::collections::{BTreeSet, HashMap};
+
+use flymail_core::mail::{Address, AttachmentKind, Category, CategorySource};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use serde::{Deserialize, Serialize};
+
+use crate::StoreError;
+
+type Result<T> = std::result::Result<T, StoreError>;
+
+/// Milliseconds since the Unix epoch.
+#[must_use]
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Accounts
+
+#[derive(Debug, Clone)]
+pub struct AccountRow {
+    pub id: i64,
+    pub provider: String,
+    pub email: String,
+    pub display_name: String,
+    pub label: String,
+    pub color: String,
+    pub status: String,
+    pub status_detail: Option<String>,
+    pub sort_order: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewAccount {
+    pub provider: String,
+    pub email: String,
+    pub display_name: String,
+    pub label: String,
+    pub color: String,
+}
+
+pub fn insert_account(tx: &Transaction<'_>, account: &NewAccount) -> Result<i64> {
+    let now = now_ms();
+    let order: i64 = tx.query_row(
+        "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM accounts",
+        [],
+        |r| r.get(0),
+    )?;
+    tx.execute(
+        "INSERT INTO accounts (provider, email, display_name, label, color, sort_order, status,
+                               created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'syncing', ?7, ?7)",
+        params![
+            account.provider,
+            account.email,
+            account.display_name,
+            account.label,
+            account.color,
+            order,
+            now
+        ],
+    )?;
+    Ok(tx.last_insert_rowid())
+}
+
+pub fn find_account(conn: &Connection, provider: &str, email: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM accounts WHERE provider = ?1 AND email = ?2",
+            params![provider, email],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+fn account_from_row(r: &Row<'_>) -> rusqlite::Result<AccountRow> {
+    Ok(AccountRow {
+        id: r.get(0)?,
+        provider: r.get(1)?,
+        email: r.get(2)?,
+        display_name: r.get(3)?,
+        label: r.get(4)?,
+        color: r.get(5)?,
+        status: r.get(6)?,
+        status_detail: r.get(7)?,
+        sort_order: r.get(8)?,
+    })
+}
+
+const ACCOUNT_COLUMNS: &str =
+    "id, provider, email, display_name, label, color, status, status_detail, sort_order";
+
+pub fn list_accounts(conn: &Connection) -> Result<Vec<AccountRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {ACCOUNT_COLUMNS} FROM accounts WHERE enabled = 1 ORDER BY sort_order, id"
+    ))?;
+    let rows = stmt.query_map([], account_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn get_account(conn: &Connection, id: i64) -> Result<Option<AccountRow>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {ACCOUNT_COLUMNS} FROM accounts WHERE id = ?1"),
+            [id],
+            account_from_row,
+        )
+        .optional()?)
+}
+
+pub fn update_account_appearance(
+    tx: &Transaction<'_>,
+    id: i64,
+    label: &str,
+    color: &str,
+) -> Result<bool> {
+    let n = tx.execute(
+        "UPDATE accounts SET label = ?2, color = ?3, updated_at = ?4 WHERE id = ?1",
+        params![id, label, color, now_ms()],
+    )?;
+    Ok(n == 1)
+}
+
+pub fn set_account_status(
+    tx: &Transaction<'_>,
+    id: i64,
+    status: &str,
+    detail: Option<&str>,
+) -> Result<()> {
+    tx.execute(
+        "UPDATE accounts SET status = ?2, status_detail = ?3, updated_at = ?4 WHERE id = ?1",
+        params![id, status, detail, now_ms()],
+    )?;
+    Ok(())
+}
+
+/// Removes the account and, by cascade, everything cached for it.
+pub fn delete_account(tx: &Transaction<'_>, id: i64) -> Result<()> {
+    let messages: Vec<i64> = {
+        let mut stmt = tx.prepare("SELECT id FROM messages WHERE account_id = ?1")?;
+        stmt.query_map([id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    for m in messages {
+        tx.execute("DELETE FROM messages_fts WHERE rowid = ?1", [m])?;
+    }
+    tx.execute("DELETE FROM accounts WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sync state
+
+pub fn sync_state_get(
+    conn: &Connection,
+    account: i64,
+    scope: &str,
+    key: &str,
+) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM sync_state WHERE account_id = ?1 AND scope = ?2 AND key = ?3",
+            params![account, scope, key],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+pub fn sync_state_set(
+    tx: &Transaction<'_>,
+    account: i64,
+    scope: &str,
+    key: &str,
+    value: &str,
+) -> Result<()> {
+    tx.execute(
+        "INSERT INTO sync_state (account_id, scope, key, value, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (account_id, scope, key) DO UPDATE SET value = ?4, updated_at = ?5",
+        params![account, scope, key, value, now_ms()],
+    )?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Folders and labels
+
+#[derive(Debug, Clone)]
+pub struct LabelRecord {
+    pub remote_id: String,
+    pub name: String,
+    /// `inbox`, `sent`, … or `None` for a user label.
+    pub role: Option<String>,
+    pub color: Option<String>,
+    pub hidden: bool,
+    /// Server-side counts of conversations (Gmail `threadsTotal`/`threadsUnread`).
+    pub total: i64,
+    pub unread: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FolderRow {
+    pub id: i64,
+    pub account_id: i64,
+    pub remote_id: String,
+    pub name: String,
+    pub role: Option<String>,
+    pub color: Option<String>,
+    pub hidden: bool,
+    pub total: i64,
+    pub unread: i64,
+}
+
+/// Makes the account's folders match `labels`: inserts, renames, updates counts and removes the
+/// ones that disappeared. Returns `remote_id → folder id`.
+pub fn sync_labels(
+    tx: &Transaction<'_>,
+    account: i64,
+    labels: &[LabelRecord],
+) -> Result<HashMap<String, i64>> {
+    for l in labels {
+        tx.execute(
+            "INSERT INTO folders (account_id, kind, remote_id, name, role, color, hidden,
+                                  total_count, unread_count)
+             VALUES (?1, 'label', ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (account_id, remote_id) DO UPDATE SET
+               name = ?3, role = ?4, color = ?5, hidden = ?6, total_count = ?7, unread_count = ?8",
+            params![
+                account,
+                l.remote_id,
+                l.name,
+                l.role,
+                l.color,
+                l.hidden,
+                l.total,
+                l.unread
+            ],
+        )?;
+    }
+    let keep: BTreeSet<&str> = labels.iter().map(|l| l.remote_id.as_str()).collect();
+    let existing = folder_ids(tx, account)?;
+    for (remote, id) in &existing {
+        if !keep.contains(remote.as_str()) {
+            tx.execute("DELETE FROM folders WHERE id = ?1", [id])?;
+        }
+    }
+    folder_ids(tx, account)
+}
+
+/// Updates only the counts of one label (after `labels.get`).
+pub fn set_label_counts(
+    tx: &Transaction<'_>,
+    account: i64,
+    remote_id: &str,
+    total: i64,
+    unread: i64,
+) -> Result<()> {
+    tx.execute(
+        "UPDATE folders SET total_count = ?3, unread_count = ?4
+         WHERE account_id = ?1 AND remote_id = ?2",
+        params![account, remote_id, total, unread],
+    )?;
+    Ok(())
+}
+
+pub fn folder_ids(conn: &Connection, account: i64) -> Result<HashMap<String, i64>> {
+    let mut stmt = conn.prepare("SELECT remote_id, id FROM folders WHERE account_id = ?1")?;
+    let rows = stmt.query_map([account], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn list_folders(conn: &Connection) -> Result<Vec<FolderRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT f.id, f.account_id, f.remote_id, f.name, f.role, f.color, f.hidden,
+                f.total_count, f.unread_count
+         FROM folders f JOIN accounts a ON a.id = f.account_id
+         WHERE a.enabled = 1
+         ORDER BY a.sort_order, a.id, f.name COLLATE NOCASE",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(FolderRow {
+            id: r.get(0)?,
+            account_id: r.get(1)?,
+            remote_id: r.get(2)?,
+            name: r.get(3)?,
+            role: r.get(4)?,
+            color: r.get(5)?,
+            hidden: r.get(6)?,
+            total: r.get(7)?,
+            unread: r.get(8)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Messages
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AttachmentRecord {
+    /// MIME part path (Gmail `partId`).
+    pub part_id: String,
+    /// Provider handle to download it (Gmail `attachmentId`).
+    pub remote_id: Option<String>,
+    pub filename: Option<String>,
+    pub mime_type: String,
+    pub size_bytes: Option<i64>,
+    pub content_id: Option<String>,
+    pub is_inline: bool,
+    pub kind: AttachmentKind,
+}
+
+/// Everything known about a message before its body is downloaded.
+#[derive(Debug, Clone)]
+pub struct MessageRecord {
+    pub remote_id: String,
+    pub remote_thread_id: String,
+    pub message_id_hdr: Option<String>,
+    pub in_reply_to: Option<String>,
+    pub references: Vec<String>,
+    pub subject: String,
+    pub from: Option<Address>,
+    pub to: Vec<Address>,
+    pub cc: Vec<Address>,
+    pub bcc: Vec<Address>,
+    pub reply_to: Vec<Address>,
+    pub sent_at: Option<i64>,
+    pub received_at: i64,
+    pub snippet: String,
+    pub size_bytes: Option<i64>,
+    pub is_read: bool,
+    pub is_starred: bool,
+    pub is_draft: bool,
+    pub has_calendar_invite: bool,
+    pub list_unsubscribe: Option<String>,
+    pub list_id: Option<String>,
+    pub is_automated: bool,
+    pub category: Category,
+    pub category_source: CategorySource,
+    pub category_reason: Option<String>,
+    /// Remote ids of the labels/folders that contain it.
+    pub labels: Vec<String>,
+    pub attachments: Vec<AttachmentRecord>,
+}
+
+fn addresses_json(list: &[Address]) -> String {
+    serde_json::to_string(list).unwrap_or_else(|_| "[]".into())
+}
+
+fn parse_addresses(json: &str) -> Vec<Address> {
+    serde_json::from_str(json).unwrap_or_default()
+}
+
+/// Result of [`upsert_message`].
+#[derive(Debug, Clone, Copy)]
+pub struct Upserted {
+    pub message: i64,
+    pub thread: i64,
+    /// False when the message was already cached (a resync): counters must not grow again.
+    pub inserted: bool,
+}
+
+/// Inserts or replaces a message with its labels and attachments. A message the user moved to
+/// a category keeps it. Call [`refresh_threads`] for the returned thread once the batch is
+/// written.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one statement per table, kept together"
+)]
+pub fn upsert_message(
+    tx: &Transaction<'_>,
+    account: i64,
+    m: &MessageRecord,
+    folders: &HashMap<String, i64>,
+) -> Result<Upserted> {
+    let inserted = message_ids(tx, account, &m.remote_id)?.is_none();
+    tx.execute(
+        "INSERT INTO threads (account_id, remote_thread_id, subject, last_message_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (account_id, remote_thread_id) DO NOTHING",
+        params![account, m.remote_thread_id, m.subject, m.received_at],
+    )?;
+    let thread: i64 = tx.query_row(
+        "SELECT id FROM threads WHERE account_id = ?1 AND remote_thread_id = ?2",
+        params![account, m.remote_thread_id],
+        |r| r.get(0),
+    )?;
+    let has_attachments = m.attachments.iter().any(|a| !a.is_inline);
+    let (category, source, reason): (String, String, Option<String>) = tx
+        .query_row(
+            "SELECT category, category_source, category_reason FROM messages
+             WHERE account_id = ?1 AND remote_id = ?2 AND category_source = 'user'",
+            params![account, m.remote_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?
+        .unwrap_or_else(|| {
+            (
+                m.category.as_str().to_owned(),
+                m.category_source.as_str().to_owned(),
+                m.category_reason.clone(),
+            )
+        });
+    tx.execute(
+        "INSERT INTO messages (account_id, thread_id, remote_id, message_id_hdr, in_reply_to,
+            references_hdr, subject, from_name, from_addr, to_list, cc_list, bcc_list, reply_to,
+            sent_at, received_at, snippet, size_bytes, is_read, is_starred, is_draft,
+            has_attachments, has_calendar_invite, list_unsubscribe, list_id, is_automated,
+            category, category_source, category_reason)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+                 ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)
+         ON CONFLICT (account_id, remote_id) DO UPDATE SET
+            thread_id = ?2, message_id_hdr = ?4, in_reply_to = ?5, references_hdr = ?6,
+            subject = ?7, from_name = ?8, from_addr = ?9, to_list = ?10, cc_list = ?11,
+            bcc_list = ?12, reply_to = ?13, sent_at = ?14, received_at = ?15, snippet = ?16,
+            size_bytes = ?17, is_read = ?18, is_starred = ?19, is_draft = ?20,
+            has_attachments = ?21, has_calendar_invite = ?22, list_unsubscribe = ?23,
+            list_id = ?24, is_automated = ?25, category = ?26, category_source = ?27,
+            category_reason = ?28",
+        params![
+            account,
+            thread,
+            m.remote_id,
+            m.message_id_hdr,
+            m.in_reply_to,
+            serde_json::to_string(&m.references)?,
+            m.subject,
+            m.from.as_ref().and_then(|a| a.name.clone()),
+            m.from.as_ref().map(|a| a.email.to_lowercase()),
+            addresses_json(&m.to),
+            addresses_json(&m.cc),
+            addresses_json(&m.bcc),
+            addresses_json(&m.reply_to),
+            m.sent_at,
+            m.received_at,
+            m.snippet,
+            m.size_bytes,
+            m.is_read,
+            m.is_starred,
+            m.is_draft,
+            has_attachments,
+            m.has_calendar_invite,
+            m.list_unsubscribe,
+            m.list_id,
+            m.is_automated,
+            category,
+            source,
+            reason,
+        ],
+    )?;
+    let id: i64 = tx.query_row(
+        "SELECT id FROM messages WHERE account_id = ?1 AND remote_id = ?2",
+        params![account, m.remote_id],
+        |r| r.get(0),
+    )?;
+    set_folders(tx, id, &m.labels, folders)?;
+    // Attachments: keep the rows that already have a thumbnail or a cached file.
+    tx.execute(
+        "DELETE FROM attachments WHERE message_id = ?1 AND thumbnail IS NULL AND cache_path IS NULL",
+        [id],
+    )?;
+    for a in &m.attachments {
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM attachments WHERE message_id = ?1 AND part_id = ?2)",
+            params![id, a.part_id],
+            |r| r.get(0),
+        )?;
+        if exists {
+            tx.execute(
+                "UPDATE attachments SET remote_id = ?3 WHERE message_id = ?1 AND part_id = ?2",
+                params![id, a.part_id, a.remote_id],
+            )?;
+            continue;
+        }
+        tx.execute(
+            "INSERT INTO attachments (message_id, part_id, remote_id, filename, mime_type,
+                                      size_bytes, content_id, is_inline, kind)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                id,
+                a.part_id,
+                a.remote_id,
+                a.filename,
+                a.mime_type,
+                a.size_bytes,
+                a.content_id,
+                a.is_inline,
+                a.kind.as_str()
+            ],
+        )?;
+    }
+    index_message(tx, id)?;
+    Ok(Upserted {
+        message: id,
+        thread,
+        inserted,
+    })
+}
+
+fn set_folders(
+    tx: &Transaction<'_>,
+    message: i64,
+    labels: &[String],
+    folders: &HashMap<String, i64>,
+) -> Result<()> {
+    tx.execute(
+        "DELETE FROM message_folders WHERE message_id = ?1",
+        [message],
+    )?;
+    for label in labels {
+        if let Some(folder) = folders.get(label) {
+            tx.execute(
+                "INSERT OR IGNORE INTO message_folders (message_id, folder_id) VALUES (?1, ?2)",
+                params![message, folder],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Applies a label change from the incremental sync. Returns the thread to refresh, or `None`
+/// if the message is not cached.
+pub fn set_message_labels(
+    tx: &Transaction<'_>,
+    account: i64,
+    remote_id: &str,
+    labels: &[String],
+    is_read: bool,
+    is_starred: bool,
+    folders: &HashMap<String, i64>,
+) -> Result<Option<i64>> {
+    let Some((id, thread)) = message_ids(tx, account, remote_id)? else {
+        return Ok(None);
+    };
+    tx.execute(
+        "UPDATE messages SET is_read = ?2, is_starred = ?3 WHERE id = ?1",
+        params![id, is_read, is_starred],
+    )?;
+    set_folders(tx, id, labels, folders)?;
+    Ok(Some(thread))
+}
+
+fn message_ids(conn: &Connection, account: i64, remote_id: &str) -> Result<Option<(i64, i64)>> {
+    Ok(conn
+        .query_row(
+            "SELECT id, thread_id FROM messages WHERE account_id = ?1 AND remote_id = ?2",
+            params![account, remote_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
+/// Remote ids of the labels a cached message is in.
+pub fn message_labels(
+    conn: &Connection,
+    account: i64,
+    remote_id: &str,
+) -> Result<Option<Vec<String>>> {
+    let Some((id, _)) = message_ids(conn, account, remote_id)? else {
+        return Ok(None);
+    };
+    let mut stmt = conn.prepare(
+        "SELECT f.remote_id FROM message_folders mf JOIN folders f ON f.id = mf.folder_id
+         WHERE mf.message_id = ?1",
+    )?;
+    let rows = stmt.query_map([id], |r| r.get(0))?;
+    Ok(Some(rows.collect::<rusqlite::Result<_>>()?))
+}
+
+/// Deletes a message removed on the server. Returns its thread, to refresh.
+pub fn delete_message(tx: &Transaction<'_>, account: i64, remote_id: &str) -> Result<Option<i64>> {
+    let Some((id, thread)) = message_ids(tx, account, remote_id)? else {
+        return Ok(None);
+    };
+    tx.execute("DELETE FROM messages_fts WHERE rowid = ?1", [id])?;
+    tx.execute("DELETE FROM messages WHERE id = ?1", [id])?;
+    Ok(Some(thread))
+}
+
+/// Remote ids of every cached message of an account (full resync).
+pub fn message_remote_ids(conn: &Connection, account: i64) -> Result<BTreeSet<String>> {
+    let mut stmt = conn.prepare("SELECT remote_id FROM messages WHERE account_id = ?1")?;
+    let rows = stmt.query_map([account], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AttachmentPreview {
+    pub name: String,
+    pub kind: AttachmentKind,
+    pub size: i64,
+}
+
+/// Recomputes the aggregates of each thread and its rows in `thread_folders`; deletes threads
+/// left without messages.
+pub fn refresh_threads(tx: &Transaction<'_>, threads: &BTreeSet<i64>) -> Result<()> {
+    for &thread in threads {
+        refresh_thread(tx, thread)?;
+    }
+    Ok(())
+}
+
+struct Agg {
+    from_name: Option<String>,
+    from_addr: Option<String>,
+    subject: String,
+    snippet: String,
+    received_at: i64,
+    is_read: bool,
+    is_starred: bool,
+    category: String,
+    sent_by_me: bool,
+    is_draft: bool,
+}
+
+#[allow(clippy::too_many_lines, reason = "one pass over the thread's messages")]
+fn refresh_thread(tx: &Transaction<'_>, thread: i64) -> Result<()> {
+    let messages: Vec<(i64, Agg)> = {
+        let mut stmt = tx.prepare(
+            "SELECT m.id, m.from_name, m.from_addr, m.subject, m.snippet, m.received_at,
+                    m.is_read, m.is_starred, m.category, m.is_draft,
+                    EXISTS(SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder_id
+                           WHERE mf.message_id = m.id AND f.role = 'sent')
+             FROM messages m WHERE m.thread_id = ?1 ORDER BY m.received_at, m.id",
+        )?;
+        stmt.query_map([thread], |r| {
+            Ok((
+                r.get(0)?,
+                Agg {
+                    from_name: r.get(1)?,
+                    from_addr: r.get(2)?,
+                    subject: r.get(3)?,
+                    snippet: r.get(4)?,
+                    received_at: r.get(5)?,
+                    is_read: r.get(6)?,
+                    is_starred: r.get(7)?,
+                    category: r.get(8)?,
+                    is_draft: r.get(9)?,
+                    sent_by_me: r.get(10)?,
+                },
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?
+    };
+    if messages.is_empty() {
+        tx.execute("DELETE FROM threads WHERE id = ?1", [thread])?;
+        return Ok(());
+    }
+    let first = &messages[0].1;
+    let last = &messages[messages.len() - 1].1;
+    let mut participants: Vec<Address> = Vec::new();
+    for (_, m) in &messages {
+        if let Some(addr) = &m.from_addr
+            && participants.len() < 8
+            && !participants.iter().any(|p| p.email == *addr)
+        {
+            participants.push(Address {
+                name: m.from_name.clone(),
+                email: addr.clone(),
+            });
+        }
+    }
+    // The category of the latest message someone else sent: a reply of mine must not move a
+    // newsletter thread into People.
+    let category = messages
+        .iter()
+        .rev()
+        .find(|(_, m)| !m.sent_by_me && !m.is_draft)
+        .map_or_else(|| last.category.clone(), |(_, m)| m.category.clone());
+    let last_sender = messages
+        .iter()
+        .rev()
+        .find(|(_, m)| !m.is_draft)
+        .and_then(|(_, m)| m.from_addr.clone());
+    let unread = i64::try_from(messages.iter().filter(|(_, m)| !m.is_read).count()).unwrap_or(0);
+    let message_count = i64::try_from(messages.len()).unwrap_or(0);
+    let starred = messages.iter().any(|(_, m)| m.is_starred);
+    let has_draft = messages.iter().any(|(_, m)| m.is_draft);
+    let ids: Vec<i64> = messages.iter().map(|(id, _)| *id).collect();
+    let placeholders = vec!["?"; ids.len()].join(",");
+    let mut previews: Vec<AttachmentPreview> = Vec::new();
+    let mut attachment_count = 0i64;
+    {
+        let mut stmt = tx.prepare(&format!(
+            "SELECT COALESCE(filename, ''), kind, COALESCE(size_bytes, 0) FROM attachments
+             WHERE is_inline = 0 AND message_id IN ({placeholders}) ORDER BY message_id, id"
+        ))?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(&ids), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (name, kind, size) = row?;
+            attachment_count += 1;
+            if previews.len() < 2 {
+                previews.push(AttachmentPreview {
+                    name,
+                    kind: AttachmentKind::parse(&kind).unwrap_or(AttachmentKind::Other),
+                    size,
+                });
+            }
+        }
+    }
+    let subject = if first.subject.is_empty() {
+        last.subject.clone()
+    } else {
+        first.subject.clone()
+    };
+    tx.execute(
+        "UPDATE threads SET subject = ?2, snippet = ?3, participants = ?4, last_message_at = ?5,
+            message_count = ?6, unread_count = ?7, starred = ?8, has_attachments = ?9,
+            has_draft = ?10, category = ?11, attachment_count = ?12, attachment_preview = ?13,
+            last_sender_addr = ?14
+         WHERE id = ?1",
+        params![
+            thread,
+            subject,
+            last.snippet,
+            serde_json::to_string(&participants)?,
+            last.received_at,
+            message_count,
+            unread,
+            starred,
+            attachment_count > 0,
+            has_draft,
+            category,
+            attachment_count,
+            serde_json::to_string(&previews)?,
+            last_sender,
+        ],
+    )?;
+    tx.execute("DELETE FROM thread_folders WHERE thread_id = ?1", [thread])?;
+    tx.execute(
+        &format!(
+            "INSERT OR IGNORE INTO thread_folders (thread_id, folder_id, last_message_at, unread, category)
+             SELECT DISTINCT ?, mf.folder_id, ?, ?, ? FROM message_folders mf
+             WHERE mf.message_id IN ({placeholders})"
+        ),
+        rusqlite::params_from_iter(
+            [
+                rusqlite::types::Value::from(thread),
+                rusqlite::types::Value::from(last.received_at),
+                rusqlite::types::Value::from(i64::from(unread > 0)),
+                rusqlite::types::Value::from(category),
+            ]
+            .into_iter()
+            .chain(ids.iter().map(|&i| rusqlite::types::Value::from(i))),
+        ),
+    )?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Full-text index
+
+/// (Re)writes the FTS row of a message from its columns, attachments and body text.
+pub fn index_message(tx: &Transaction<'_>, id: i64) -> Result<()> {
+    type IndexRow = (
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+        String,
+        Option<String>,
+    );
+    let row: Option<IndexRow> = tx
+        .query_row(
+            "SELECT m.subject, m.from_name, m.from_addr, m.to_list, m.cc_list, b.text_plain
+             FROM messages m LEFT JOIN message_bodies b ON b.message_id = m.id WHERE m.id = ?1",
+            [id],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((subject, from_name, from_addr, to, cc, body)) = row else {
+        return Ok(());
+    };
+    let people = |list: &str| {
+        parse_addresses(list)
+            .into_iter()
+            .map(|a| format!("{} {}", a.name.unwrap_or_default(), a.email))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let from_text = format!(
+        "{} {}",
+        from_name.unwrap_or_default(),
+        from_addr.unwrap_or_default()
+    );
+    let to_text = format!("{} {}", people(&to), people(&cc));
+    let names: Vec<String> = {
+        let mut stmt = tx.prepare(
+            "SELECT filename FROM attachments WHERE message_id = ?1 AND filename IS NOT NULL",
+        )?;
+        stmt.query_map([id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    tx.execute("DELETE FROM messages_fts WHERE rowid = ?1", [id])?;
+    tx.execute(
+        "INSERT INTO messages_fts (rowid, subject, from_text, to_text, body, attachments)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            id,
+            subject,
+            from_text,
+            to_text,
+            body.unwrap_or_default(),
+            names.join(" ")
+        ],
+    )?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bodies
+
+#[derive(Debug, Clone)]
+pub struct BodyRecord {
+    pub text_plain: Option<String>,
+    pub html_safe: Option<String>,
+    pub remote_images: Vec<String>,
+    pub trackers_blocked: i64,
+    pub sanitizer_version: i64,
+}
+
+pub fn save_body(tx: &Transaction<'_>, message: i64, body: &BodyRecord) -> Result<()> {
+    tx.execute(
+        "INSERT INTO message_bodies (message_id, text_plain, html_safe, remote_images,
+                                     trackers_blocked, sanitizer_version)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (message_id) DO UPDATE SET text_plain = ?2, html_safe = ?3,
+           remote_images = ?4, trackers_blocked = ?5, sanitizer_version = ?6",
+        params![
+            message,
+            body.text_plain,
+            body.html_safe,
+            serde_json::to_string(&body.remote_images)?,
+            body.trackers_blocked,
+            body.sanitizer_version
+        ],
+    )?;
+    tx.execute(
+        "UPDATE messages SET body_state = 'full' WHERE id = ?1",
+        [message],
+    )?;
+    index_message(tx, message)
+}
+
+pub fn set_body_state(tx: &Transaction<'_>, message: i64, state: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE messages SET body_state = ?2 WHERE id = ?1",
+        params![message, state],
+    )?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading: thread lists
+
+#[derive(Debug, Clone, Default)]
+pub struct ThreadQuery {
+    /// Folders to list; several folders (one per account) make the unified view.
+    pub folders: Vec<i64>,
+    pub category: Option<Category>,
+    pub unread_only: bool,
+    pub read_only: bool,
+    pub attachments_only: bool,
+    /// Keyset cursor: `(last_message_at, thread id)` of the last row already shown.
+    pub before: Option<(i64, i64)>,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ThreadRow {
+    pub id: i64,
+    pub account_id: i64,
+    pub subject: String,
+    pub snippet: String,
+    pub participants: Vec<Address>,
+    pub last_message_at: i64,
+    pub message_count: i64,
+    pub unread_count: i64,
+    pub starred: bool,
+    pub has_attachments: bool,
+    pub has_invite: bool,
+    pub attachment_count: i64,
+    pub attachment_preview: Vec<AttachmentPreview>,
+    pub category: Category,
+    pub last_sender: Option<String>,
+}
+
+const THREAD_COLUMNS: &str = "t.id, t.account_id, t.subject, t.snippet, t.participants,
+    t.last_message_at, t.message_count, t.unread_count, t.starred, t.has_attachments,
+    EXISTS(SELECT 1 FROM messages mi WHERE mi.thread_id = t.id AND mi.has_calendar_invite = 1),
+    t.attachment_count, t.attachment_preview, t.category, t.last_sender_addr";
+
+fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadRow> {
+    let participants: String = r.get(4)?;
+    let preview: String = r.get(12)?;
+    let category: String = r.get(13)?;
+    Ok(ThreadRow {
+        id: r.get(0)?,
+        account_id: r.get(1)?,
+        subject: r.get(2)?,
+        snippet: r.get(3)?,
+        participants: parse_addresses(&participants),
+        last_message_at: r.get(5)?,
+        message_count: r.get(6)?,
+        unread_count: r.get(7)?,
+        starred: r.get(8)?,
+        has_attachments: r.get(9)?,
+        has_invite: r.get(10)?,
+        attachment_count: r.get(11)?,
+        attachment_preview: serde_json::from_str(&preview).unwrap_or_default(),
+        category: Category::parse(&category).unwrap_or(Category::People),
+        last_sender: r.get(14)?,
+    })
+}
+
+/// One page of a folder (or of several, for the unified view), newest first, by keyset.
+pub fn list_threads(conn: &Connection, q: &ThreadQuery) -> Result<Vec<ThreadRow>> {
+    if q.folders.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut sql = format!(
+        "SELECT {THREAD_COLUMNS} FROM thread_folders tf JOIN threads t ON t.id = tf.thread_id
+         WHERE tf.folder_id IN ({})",
+        vec!["?"; q.folders.len()].join(",")
+    );
+    let mut args: Vec<rusqlite::types::Value> = q.folders.iter().map(|&f| f.into()).collect();
+    if let Some(c) = q.category {
+        sql.push_str(" AND tf.category = ?");
+        args.push(c.as_str().to_owned().into());
+    }
+    if q.unread_only {
+        sql.push_str(" AND tf.unread = 1");
+    }
+    if q.read_only {
+        sql.push_str(" AND tf.unread = 0");
+    }
+    if q.attachments_only {
+        sql.push_str(" AND t.has_attachments = 1");
+    }
+    if let Some((at, id)) = q.before {
+        sql.push_str(" AND (tf.last_message_at, tf.thread_id) < (?, ?)");
+        args.push(at.into());
+        args.push(id.into());
+    }
+    // A thread in two of the listed folders (unified view of several labels) appears once.
+    sql.push_str(" GROUP BY t.id ORDER BY t.last_message_at DESC, t.id DESC LIMIT ?");
+    args.push(i64::from(q.limit.clamp(1, 500)).into());
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(args), thread_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Number of threads per category in the given folders (Smart Inbox headers and tabs).
+pub fn category_counts(conn: &Connection, folders: &[i64]) -> Result<Vec<(Category, i64, i64)>> {
+    if folders.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = format!(
+        "SELECT category, COUNT(DISTINCT thread_id), COUNT(DISTINCT CASE WHEN unread THEN thread_id END)
+         FROM thread_folders WHERE folder_id IN ({}) GROUP BY category",
+        vec!["?"; folders.len()].join(",")
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(folders), |r| {
+        Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (c, total, unread) = row?;
+        if let Some(c) = Category::parse(&c) {
+            out.push((c, total, unread));
+        }
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading: one thread
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AttachmentRow {
+    pub id: i64,
+    pub message_id: i64,
+    pub part_id: String,
+    pub remote_id: Option<String>,
+    pub filename: Option<String>,
+    pub mime_type: String,
+    pub size_bytes: Option<i64>,
+    pub content_id: Option<String>,
+    pub is_inline: bool,
+    pub kind: AttachmentKind,
+    pub has_thumbnail: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MessageRow {
+    pub id: i64,
+    pub account_id: i64,
+    pub thread_id: i64,
+    pub remote_id: Option<String>,
+    pub subject: String,
+    pub from: Option<Address>,
+    pub to: Vec<Address>,
+    pub cc: Vec<Address>,
+    pub reply_to: Vec<Address>,
+    pub sent_at: Option<i64>,
+    pub received_at: i64,
+    pub snippet: String,
+    pub is_read: bool,
+    pub is_starred: bool,
+    pub is_draft: bool,
+    pub has_calendar_invite: bool,
+    pub list_unsubscribe: Option<String>,
+    pub category: Category,
+    pub category_source: CategorySource,
+    pub category_reason: Option<String>,
+    pub body_state: String,
+    pub attachments: Vec<AttachmentRow>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoredBody {
+    pub text_plain: Option<String>,
+    pub html_safe: Option<String>,
+    pub remote_images: Vec<String>,
+    pub trackers_blocked: i64,
+    pub sanitizer_version: i64,
+}
+
+const MESSAGE_COLUMNS: &str = "id, account_id, thread_id, remote_id, subject, from_name,
+    from_addr, to_list, cc_list, reply_to, sent_at, received_at, snippet, is_read, is_starred,
+    is_draft, has_calendar_invite, list_unsubscribe, category, category_source,
+    category_reason, body_state";
+
+fn message_from_row(r: &Row<'_>) -> rusqlite::Result<MessageRow> {
+    let from_addr: Option<String> = r.get(6)?;
+    let to: String = r.get(7)?;
+    let cc: String = r.get(8)?;
+    let reply_to: String = r.get(9)?;
+    let category: String = r.get(18)?;
+    let source: String = r.get(19)?;
+    Ok(MessageRow {
+        id: r.get(0)?,
+        account_id: r.get(1)?,
+        thread_id: r.get(2)?,
+        remote_id: r.get(3)?,
+        subject: r.get(4)?,
+        from: from_addr.map(|email| Address {
+            name: r.get(5).ok().flatten(),
+            email,
+        }),
+        to: parse_addresses(&to),
+        cc: parse_addresses(&cc),
+        reply_to: parse_addresses(&reply_to),
+        sent_at: r.get(10)?,
+        received_at: r.get(11)?,
+        snippet: r.get(12)?,
+        is_read: r.get(13)?,
+        is_starred: r.get(14)?,
+        is_draft: r.get(15)?,
+        has_calendar_invite: r.get(16)?,
+        list_unsubscribe: r.get(17)?,
+        category: Category::parse(&category).unwrap_or(Category::People),
+        category_source: CategorySource::parse(&source).unwrap_or(CategorySource::Heuristic),
+        category_reason: r.get(20)?,
+        body_state: r.get(21)?,
+        attachments: Vec::new(),
+    })
+}
+
+pub fn get_thread(conn: &Connection, thread: i64) -> Result<Option<(ThreadRow, Vec<MessageRow>)>> {
+    let Some(row) = conn
+        .query_row(
+            &format!("SELECT {THREAD_COLUMNS} FROM threads t WHERE t.id = ?1"),
+            [thread],
+            thread_from_row,
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let mut messages: Vec<MessageRow> = {
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM messages WHERE thread_id = ?1 ORDER BY received_at, id"
+        ))?;
+        stmt.query_map([thread], message_from_row)?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    for m in &mut messages {
+        m.attachments = attachments_of(conn, m.id)?;
+    }
+    Ok(Some((row, messages)))
+}
+
+pub fn get_message(conn: &Connection, id: i64) -> Result<Option<MessageRow>> {
+    let Some(mut m) = conn
+        .query_row(
+            &format!("SELECT {MESSAGE_COLUMNS} FROM messages WHERE id = ?1"),
+            [id],
+            message_from_row,
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    m.attachments = attachments_of(conn, id)?;
+    Ok(Some(m))
+}
+
+pub fn attachments_of(conn: &Connection, message: i64) -> Result<Vec<AttachmentRow>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, message_id, part_id, remote_id, filename, mime_type, size_bytes, content_id,
+                is_inline, kind, thumbnail IS NOT NULL
+         FROM attachments WHERE message_id = ?1 ORDER BY id",
+    )?;
+    let rows = stmt.query_map([message], |r| {
+        let kind: String = r.get(9)?;
+        Ok(AttachmentRow {
+            id: r.get(0)?,
+            message_id: r.get(1)?,
+            part_id: r.get(2)?,
+            remote_id: r.get(3)?,
+            filename: r.get(4)?,
+            mime_type: r.get(5)?,
+            size_bytes: r.get(6)?,
+            content_id: r.get(7)?,
+            is_inline: r.get(8)?,
+            kind: AttachmentKind::parse(&kind).unwrap_or(AttachmentKind::Other),
+            has_thumbnail: r.get(10)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn get_attachment(conn: &Connection, id: i64) -> Result<Option<AttachmentRow>> {
+    let Some(message) = conn
+        .query_row(
+            "SELECT message_id FROM attachments WHERE id = ?1",
+            [id],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    Ok(attachments_of(conn, message)?
+        .into_iter()
+        .find(|a| a.id == id))
+}
+
+pub fn get_body(conn: &Connection, message: i64) -> Result<Option<StoredBody>> {
+    Ok(conn
+        .query_row(
+            "SELECT text_plain, html_safe, remote_images, trackers_blocked, sanitizer_version
+             FROM message_bodies WHERE message_id = ?1",
+            [message],
+            |r| {
+                let images: String = r.get(2)?;
+                Ok(StoredBody {
+                    text_plain: r.get(0)?,
+                    html_safe: r.get(1)?,
+                    remote_images: serde_json::from_str(&images).unwrap_or_default(),
+                    trackers_blocked: r.get(3)?,
+                    sanitizer_version: r.get(4)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// Messages of the account whose body is not downloaded yet, newest first (prefetch).
+pub fn messages_without_body(
+    conn: &Connection,
+    account: i64,
+    limit: u32,
+) -> Result<Vec<(i64, String)>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, remote_id FROM messages
+         WHERE account_id = ?1 AND body_state IN ('none', 'error') AND remote_id IS NOT NULL
+         ORDER BY received_at DESC LIMIT ?2",
+    )?;
+    let rows = stmt.query_map(params![account, limit], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Classifier facts
+
+/// What the classifier needs to know from the database about a sender.
+#[derive(Debug, Clone, Default)]
+pub struct SenderFacts {
+    /// A rule set by the user for this sender, its domain or the list id.
+    pub rule: Option<(Category, String)>,
+    /// How many times the user wrote to this address.
+    pub sent_count: i64,
+}
+
+pub fn sender_facts(conn: &Connection, email: &str, list_id: Option<&str>) -> Result<SenderFacts> {
+    let email = email.to_lowercase();
+    let domain = email.rsplit_once('@').map_or("", |(_, d)| d).to_owned();
+    let mut rule = None;
+    for (scope, value) in [
+        ("sender", Some(email.clone())),
+        ("domain", Some(domain)),
+        ("list_id", list_id.map(str::to_lowercase)),
+    ] {
+        let Some(value) = value else { continue };
+        let found: Option<String> = conn
+            .query_row(
+                "SELECT category FROM category_rules WHERE scope = ?1 AND value = ?2",
+                params![scope, value],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(c) = found.as_deref().and_then(Category::parse) {
+            rule = Some((c, format!("{scope}:{value}")));
+            break;
+        }
+    }
+    let sent_count = conn
+        .query_row(
+            "SELECT sent_count FROM known_addresses WHERE email = ?1",
+            [&email],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    Ok(SenderFacts { rule, sent_count })
+}
+
+/// Records the recipients of a message the user sent (People heuristic, autocomplete).
+pub fn note_sent_to(tx: &Transaction<'_>, recipients: &[Address], at: i64) -> Result<()> {
+    for a in recipients {
+        tx.execute(
+            "INSERT INTO known_addresses (email, name, sent_count, last_used_at) VALUES (?1, ?2, 1, ?3)
+             ON CONFLICT (email) DO UPDATE SET sent_count = sent_count + 1,
+               name = COALESCE(?2, name), last_used_at = MAX(last_used_at, ?3)",
+            params![a.email.to_lowercase(), a.name, at],
+        )?;
+    }
+    Ok(())
+}
+
+pub fn note_received_from(tx: &Transaction<'_>, from: &Address, at: i64) -> Result<()> {
+    tx.execute(
+        "INSERT INTO known_addresses (email, name, received_count, last_used_at) VALUES (?1, ?2, 1, ?3)
+         ON CONFLICT (email) DO UPDATE SET received_count = received_count + 1,
+           name = COALESCE(name, ?2), last_used_at = MAX(last_used_at, ?3)",
+        params![from.email.to_lowercase(), from.name, at],
+    )?;
+    Ok(())
+}

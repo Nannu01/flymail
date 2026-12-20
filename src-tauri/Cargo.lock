@@ -1233,6 +1233,7 @@ dependencies = [
  "flymail-core",
  "getrandom 0.4.4",
  "rusqlite",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",

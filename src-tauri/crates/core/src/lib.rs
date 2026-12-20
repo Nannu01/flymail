@@ -3,6 +3,7 @@
 //! `core` depends on no other Flymail crate. Concrete implementations (storage, providers,
 //! keychain) live in their own crates and are wired together by the app.
 
+pub mod mail;
 pub mod secrets;
 pub mod settings;
 

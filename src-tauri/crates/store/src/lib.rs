@@ -7,6 +7,7 @@
 pub mod backup;
 mod error;
 mod key;
+pub mod mail;
 mod migrations;
 mod pool;
 pub mod settings;
