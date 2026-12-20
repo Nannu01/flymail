@@ -1,5 +1,6 @@
-//! Authentication: OS keychain access now; OAuth2 with PKCE on loopback in phase 2.
+//! Authentication: the OS keychain and Google OAuth2 (PKCE on a loopback redirect).
 
+pub mod google;
 pub mod keychain;
 pub mod vault;
 

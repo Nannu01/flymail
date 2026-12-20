@@ -1,6 +1,6 @@
 [package]
 name = "flymail-net"
-description = "Connessioni TCP + TLS (rustls o legacy) con diagnostica"
+description = "Connessioni TCP + TLS (rustls o legacy) con diagnostica; client HTTP condiviso"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,8 @@ publish = false
 
 [dependencies]
 flymail-core.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
 
 [lints]
 workspace = true

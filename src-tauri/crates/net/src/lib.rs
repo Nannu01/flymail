@@ -1,4 +1,32 @@
-//! Trasporto: connessioni TCP con TLS moderno (rustls) o legacy (OpenSSL) e report di diagnostica.
-//!
-//! Implementato nella fase 4 (vedi `docs/ROADMAP.md`). In fase 1 il crate esiste solo
-//! per fissare la struttura del workspace e le dipendenze tra moduli.
+//! Transport: the shared HTTPS client now; TCP connections with modern (rustls) or legacy
+//! (OpenSSL) TLS and their diagnostics in phase 4 (`docs/ROADMAP.md`).
+
+use std::time::Duration;
+
+/// Installs the `ring` rustls provider once per process. reqwest is built without a default
+/// provider so that the whole app uses the same one.
+/// The updater plugin installs `ring` the same way; whichever runs first wins.
+#[allow(
+    deprecated,
+    reason = "ring lacks post-quantum key exchange; aws-lc-rs would need CMake and NASM on \
+              Windows. Classic ECDHE is what Google and GitHub negotiate"
+)]
+pub fn ensure_crypto_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+}
+
+/// The HTTPS client for Google and the other web APIs: rustls with the system trust store,
+/// TLS 1.2+, sane timeouts. Redirects to another host drop the `Authorization` header
+/// (reqwest's default policy), so a token never leaves the host it was meant for.
+#[must_use]
+pub fn http_client() -> reqwest::Client {
+    ensure_crypto_provider();
+    reqwest::Client::builder()
+        .user_agent(concat!("Flymail/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(120))
+        .build()
+        .expect("the HTTP client configuration is static and valid")
+}

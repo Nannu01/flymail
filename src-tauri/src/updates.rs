@@ -142,7 +142,7 @@ pub struct GitHub {
 
 impl GitHub {
     pub fn new(api: &str, repository: &str) -> Result<Self, UpdateError> {
-        ensure_crypto_provider();
+        flymail_net::ensure_crypto_provider();
         let api = Url::parse(api).map_err(|e| UpdateError::Invalid(e.to_string()))?;
         let client = reqwest::Client::builder()
             .timeout(TIMEOUT)
@@ -251,19 +251,6 @@ fn without_url(e: &reqwest::Error) -> String {
         text = text.replace(url.as_str(), "<url>");
     }
     text
-}
-
-/// The updater plugin installs `ring` the same way; whichever runs first wins.
-/// `ring` lacks post-quantum key exchange (hence the deprecation): the TLS provider for the
-/// whole app is decided with the `net` crate in phase 2 (D7).
-#[allow(
-    deprecated,
-    reason = "same provider as tauri-plugin-updater; revisited in phase 2"
-)]
-fn ensure_crypto_provider() {
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    }
 }
 
 impl From<tauri_plugin_updater::Error> for UpdateError {
@@ -469,7 +456,7 @@ mod tests {
             .mount(&api)
             .await;
 
-        ensure_crypto_provider();
+        flymail_net::ensure_crypto_provider();
         let body = reqwest::Client::new()
             .get(format!("{}/repos/o/r/releases/assets/2", api.uri()))
             .headers(GitHub::file_headers(&token()).unwrap())
