@@ -35,15 +35,31 @@ jobs:
           fi
           test "$(jq -r .version package.json)" = "$version"
           grep -q "^version = \"$version\"" src-tauri/Cargo.toml
-      - name: Create draft
+      - name: Create draft (or reuse the one left by a failed run)
         id: create
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \
-            --title "Flymail ${GITHUB_REF_NAME#v}"
-          id="$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq \
-            "map(select(.tag_name == \"$GITHUB_REF_NAME\")) | .[0].id")"
+          set -euo pipefail
+          find_id() {
+            gh api "repos/$GITHUB_REPOSITORY/releases" --jq \
+              "map(select(.tag_name == \"$GITHUB_REF_NAME\")) | .[0] | select(. != null) | \"\\(.id) \\(.draft)\""
+          }
+          read -r id draft <<< "$(find_id)" || true
+          if [ -n "${id:-}" ] && [ "$draft" != "true" ]; then
+            echo "::error::release $GITHUB_REF_NAME is already published"
+            exit 1
+          fi
+          if [ -z "${id:-}" ]; then
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \
+              --title "Flymail ${GITHUB_REF_NAME#v}"
+            read -r id draft <<< "$(find_id)"
+          else
+            # Assets from the failed run would clash with the new upload.
+            for asset in $(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" --jq '.[].id'); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset"
+            done
+          fi
           echo "release_id=$id" >> "$GITHUB_OUTPUT"
 
   build:
@@ -107,7 +123,6 @@ jobs:
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
           # A self-signed certificate is only usable once trusted for code signing.
           security find-certificate -c "Flymail Code Signing" -p "$kc" > "$RUNNER_TEMP/cert.pem"
-          sudo security authorizationdb write com.apple.trust-settings.admin allow
           sudo security add-trusted-cert -d -r trustRoot -p codeSign \
             -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem"
           rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/cert.pem"
