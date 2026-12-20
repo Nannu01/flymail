@@ -14,7 +14,7 @@
 - ☑ Prove reali sui server TimMail e PoliTo studenti (TLS e autenticazione, senza login)
 - ☑ **Approvazione dell'utente** (2026-12-20, dopo la revisione 2)
 
-## Fase 1 — Scheletro ◐
+## Fase 1 — Scheletro ☑
 
 **Contenuto**: workspace Cargo con i crate vuoti ma compilabili; Tauri 2 + React + TS + Vite + Tailwind v4 + shadcn/ui + Lucide; token di design e font (Inter, Geist, Geist Mono); **layout a isole** come nello sketch, con barra laterale comprimibile in icone e righe complete di avatar (iniziali), striscia colore account, chip allegati con tessere per tipo; struttura delle sezioni Posta / Calendario / Contatti e guscio delle Impostazioni (sezione Aspetto funzionante); dati finti (anche 50.000 thread generati, per provare la virtualizzazione); tema chiaro/scuro/sistema; `store` con SQLCipher, chiave nel portachiavi e migrazione `0001`; `tauri-specta` per i tipi; CSP e capabilities; CI GitHub Actions.
 
@@ -35,10 +35,10 @@
 4. ☑ "Sistema" segue il cambio di tema ad app aperta (provato emulando il cambio di `prefers-color-scheme`); Chiaro e Scuro si salvano come le altre impostazioni. Il cambio dell'accento è immediato.
 5. ☑ `sqlite3 flymail.db .tables` restituisce "file is not a database"; la voce `dev.flymail.desktop` / `db:key` è presente nel Portachiavi.
 6. ☑ 7 test di integrazione dello `store`.
-7. ◐ Workflow scritto e tutti i passi eseguiti in locale su macOS: fmt, clippy `-D warnings`, test Rust (13), lint, typecheck, test frontend (78), Prettier, `cargo audit`, `pnpm audit`, build di release, smoke test. Windows ⊘ finché la CI non gira (serve il push su GitHub).
+7. ☑ CI #4 (commit `29933bb`) verde su `macos-latest` e `windows-latest`, compresi i test Rust e lo smoke test su Windows (OpenSSL compilato con lo Strawberry Perl del runner).
 8. ☑ Lo smoke test riceve dal WebView l'esito di `new Function`, e nella build di release risulta `eval_blocked=true`.
 
-## Fase 1b — Aggiornamenti dall'app ☐
+## Fase 1b — Aggiornamenti dall'app ◐
 
 *Aggiunta il 2026-12-20 su richiesta dell'utente; anticipa la parte "updater" della fase 7.*
 
@@ -52,6 +52,15 @@
 5. Migrazione con schema più vecchio: viene creato il backup in `backups/`, se ne tengono 3 (test).
 6. `release.yml` produce su tag `.dmg`, `.app.tar.gz` + `.sig`, installer NSIS + `.sig` e `latest.json`; su Windows l'aggiornamento è verificato dalla sola CI (⊘ prova manuale).
 7. L'identificatore `dev.flymail.desktop` è fissato da un test.
+
+**Stato al 2026-12-20**
+1. ☑ Sulla 0.1.0 installata "Cerca aggiornamenti" ha trovato la 0.1.1 e l'ha installata (prova dell'utente). Il messaggio "Flymail è aggiornato" è provato nel browser con il backend finto.
+2. ◐ L'aggiornamento 0.1.0 → 0.1.1 ha conservato impostazioni, DB e token, ma macOS ha chiesto la password del Mac: con un certificato non Apple la *partition list* delle voci del Portachiavi contiene l'impronta del binario (`cdhash:`), che cambia a ogni versione. Senza Developer ID (a pagamento) la richiesta non si può eliminare. Ora tutti i segreti stanno in una sola voce (`SECURITY.md` §2.1), quindi resta **una** richiesta per aggiornamento. Da verificare al prossimo aggiornamento: una sola richiesta e, scegliendo "Consenti sempre", nessuna ai riavvii successivi.
+3. ☑ Test con il plugin vero: pacchetto alterato e chiave diversa rifiutati.
+4. ☑ Test sugli errori del token e sul redirect, che non porta mai il token fuori da `api.github.com`.
+5. ☑ Test sul backup prima della migrazione (ne restano 3).
+6. ☑ La release `v0.1.1` (run #4, 8 minuti con i build in parallelo) contiene `.dmg`, `.app.tar.gz` + `.sig`, installer NSIS + `.sig` e `latest.json` con le firme di darwin-aarch64, darwin-x86_64 e windows-x86_64. Windows ⊘ prova manuale.
+7. ☑ Test `identifier_never_changes`.
 
 ## Fase 2 — Gmail in lettura ☐
 
@@ -158,4 +167,6 @@
 | 2026-12-20 | 0 | Documenti di progetto scritti; prove TLS su TimMail e PoliTo studenti. In attesa di approvazione. |
 | 2026-12-20 | 0 | Revisione 2 su richiesta: isole, Inter + Geist, colori account, swipe, firme per account, modelli, avatar, allegati per tipo, Smart Inbox, impostazioni estese, sezione Calendario. In attesa di approvazione. |
 | 2026-12-20 | 0 | Progetto approvato. Inizio fase 1. |
+| 2026-12-20 | 1 | CI verde su macOS e Windows. Fase chiusa. |
+| 2026-12-20 | 1b | Release 0.1.0 e 0.1.1 pubblicate dalla CI, aggiornamento provato dall'utente. Il Portachiavi chiede la password a ogni aggiornamento (limite del certificato gratuito): segreti riuniti in una sola voce. Barra a icone portata a 88 px per il semaforo di macOS 26. |
 | 2026-12-20 | 1 | Scheletro completo: workspace Rust con store SQLCipher e chiave nel portachiavi, app Tauri con CSP e comandi tipizzati, layout a isole con 50.000 thread finti, Impostazioni → Aspetto, CI. Corretto un difetto che avrebbe lasciato la finestra invisibile (`requestAnimationFrame` non scatta in una finestra nascosta). Resta da vedere la CI su Windows. |
