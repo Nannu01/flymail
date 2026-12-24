@@ -62,7 +62,7 @@
 6. ☑ La release `v0.1.1` (run #4, 8 minuti con i build in parallelo) contiene `.dmg`, `.app.tar.gz` + `.sig`, installer NSIS + `.sig` e `latest.json` con le firme di darwin-aarch64, darwin-x86_64 e windows-x86_64. Windows ⊘ prova manuale.
 7. ☑ Test `identifier_never_changes`.
 
-## Fase 2 — Gmail in lettura ☐
+## Fase 2 — Gmail in lettura ◐
 
 **Contenuto**: `auth` (OAuth2 PKCE loopback, refresh, keyring, gestione `invalid_grant`); procedura guidata con **nome e colore** dell'account; provider Gmail API (sync iniziale, backfill, incrementale con `history.list`, corpi on-demand e prefetch); threading; sanitizzazione + iframe sicuro + immagini remote bloccate; **allegati in lettura** (tessere per tipo, miniature, anteprima PDF/immagini/testo); **avatar** (Gravatar, Libravatar, BIMI, icone dei siti, iniziali); **Smart Inbox** (classificatore, viste a sezioni / a schede / classica, regole per mittente); ricerca FTS con operatori; generatore di dataset sintetico e benchmark.
 
@@ -80,6 +80,24 @@
 11. Nella mia casella reale la Smart Inbox divide i messaggi in Persone, Comunicazioni, Notifiche, Newsletter; su un campione di 50 messaggi recenti etichettati da me a mano, almeno 45 sono nella categoria giusta. "Sempre per questo mittente" sposta subito anche i messaggi precedenti dello stesso mittente. Le tre presentazioni (sezioni, schede, classica) funzionano.
 12. Gli avatar compaiono per i mittenti con Gravatar e per almeno un servizio con logo BIMI o icona del sito; senza rete restano le iniziali; disattivando una fonte in *Privacy* non partono più richieste verso quel servizio (verificato nei log di rete del backend).
 13. Un messaggio con PDF, DOCX, XLSX, ZIP e due immagini mostra le tessere con i colori di `UI_SPEC.md` §6, le miniature delle immagini e l'anteprima del PDF nell'app; un file `.pdf` che in realtà è un eseguibile mostra l'avviso.
+
+**Stato al 2026-12-24**: il codice è completo e i controlli automatici sono verdi. La fase si chiude (☑) dopo le prove con un account Gmail vero, che richiedono il client OAuth creato dall'utente con `SETUP_GOOGLE.md`.
+
+1. ◐ OAuth con PKCE, `state` e redirect locale provato contro un finto Google (12 test nel crate `auth`); segreti solo nel portachiavi. Manca il collegamento vero e il controllo della cartella dati.
+2. ◐ Sync iniziale, incrementale e risincronizzazione provate contro una finta API di Gmail; avanzamento e backfill implementati. Manca la prova su una casella vera.
+3. ◐ Controllo ogni 60 s. Da misurare con un messaggio vero.
+4. ◐ Conteggi per etichetta provati nei test. Manca il confronto con il web.
+5. ◐ Test del sanitizzatore su un'email ostile (script, `onerror`, `url()` remoti, pixel, SVG animati) verde; iframe senza `allow-scripts`. Manca l'ispezione delle richieste nel WebView dell'app.
+6. ◐ "Carica immagini", "sempre da questo mittente" e la scelta blocca/chiedi/consenti sono implementate e passano dal protocollo interno (test su `flymail-img`). Da provare nell'app con un'email vera.
+7. ☑ Su 100.000 messaggi: cartella 0,6 ms, ricerca al massimo 43,2 ms al p95. Report in [perf/fase-2-store.md](perf/fase-2-store.md).
+8. ◐ `invalid_grant` viene riconosciuto (test), porta l'account allo stato "da ricollegare" e la UI mostra il banner. Manca la revoca vera.
+9. ◐ La ripresa da `historyId` senza riscaricare tutto è coperta dal test `initial_then_incremental_then_resync`. Manca la prova al riavvio dell'app.
+10. ◐ Tavolozza e colore libero provati nel browser con il finto backend: il colore cambia subito nella barra laterale e nelle righe. Manca il giro nell'app con un account vero.
+11. ◐ Le tre viste, lo spostamento e le regole per mittente funzionano nel browser; le regole che spostano anche i messaggi vecchi hanno un test nello `store`. Mancano i 50 messaggi etichettati a mano.
+12. ◐ Loghi veri scaricati dal modulo degli avatar: BIMI per paypal.com, amazon.it, cnn.com, ebay.com, linkedin.com; icona del sito per github.com, wikipedia.org, polito.it, poste.it. I test verificano che una fonte spenta non riceva richieste. Da vedere nell'app.
+13. ◐ Tessere, miniature e avviso per i programmi camuffati implementati, con test sul riconoscimento dal contenuto. Anteprima dei PDF provata nella build di produzione sotto la CSP dell'app (font incorporati, giapponese, immagini). Da provare con un messaggio vero.
+
+Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni, "speciali in alto", "Cerca anche sul server".
 
 ## Fase 3 — Scrittura e azioni ☐
 

@@ -113,20 +113,30 @@ Test di integrazione (`tests/docker/`, eseguiti in CI su Linux):
    - `<img src>` remoti sostituiti da segnaposto con l'URL originale spostato in `data-flymail-src`; `cid:` risolti con un protocollo interno `flymail-cid://<message>/<content-id>`.
 3. **Anti-tracking**: rimozione di immagini 1×1 o nascoste, di domini di tracciamento noti (lista inclusa e aggiornabile con l'app) e dei parametri `utm_*`, `mc_eid`, `fbclid`… dai link (opzione).
 4. **Iframe**: `<iframe sandbox="allow-same-origin allow-popups" srcdoc=…>` **senza** `allow-scripts` (nessuno script può girare; `allow-same-origin` serve solo al genitore per misurare l'altezza). Nel documento dell'iframe c'è una CSP: `default-src 'none'; style-src 'unsafe-inline'; img-src flymail-cid: data: [flymail-img: se consentito]; font-src data:`.
-5. **Immagini remote**: bloccate di default. "Carica una volta" o "Carica sempre per questo mittente/dominio" (`remote_content_allow`). Quando consentite, passano da un **proxy interno** (`flymail-img://`) gestito da Rust: niente cookie, niente `Referer`, user-agent generico, cache cifrata. L'IP dell'utente resta visibile al server delle immagini (limite noto; un proxy remoto è fuori ambito).
+5. **Immagini remote**: bloccate di default. "Carica una volta" o "Carica sempre per questo mittente/dominio" (`remote_content_allow`). Quando consentite, passano da un **proxy interno** (`flymail-img://`) gestito da Rust: niente cookie, niente `Referer`, user-agent generico, solo indirizzi pubblici (§4.2). L'IP dell'utente resta visibile al server delle immagini (limite noto; un proxy remoto è fuori ambito).
 6. **Link**: aperti nel browser di sistema; al passaggio del mouse si vede l'URL reale; se il testo del link è un URL con dominio diverso dall'`href`, compare un avviso prima di aprirlo.
 7. **Allegati**: mai aperti automaticamente; "Apri" li salva in una cartella temporanea e li apre con l'app di sistema; avviso per estensioni eseguibili (`.exe`, `.app`, `.command`, `.js`, `.scr`, `.bat`, `.ps1`, `.msi`, `.dmg`, `.pkg`). Il tipo mostrato nella tessera dell'allegato viene dal contenuto reale del file (firma dei primi byte), non solo dall'estensione: un `fattura.pdf` che in realtà è un eseguibile viene segnalato.
-8. **Anteprime**: PDF, immagini, testo e codice si visualizzano nell'app senza eseguire nulla: immagini ricodificate dal backend, PDF con **pdf.js** incluso nell'app (con `isEvalSupported: false` e senza eseguire il JavaScript contenuto nei PDF), testo come testo semplice.
+8. **Anteprime**: PDF, immagini, testo e codice si visualizzano nell'app senza eseguire nulla: immagini ricodificate dal backend, PDF con **pdf.js** incluso nell'app (senza WebAssembly, senza moduli XFA, senza link e senza eseguire il JavaScript contenuto nei PDF; provato sotto la CSP dell'app), testo come testo semplice.
 
 ### 4.1 Avatar
 
 Gli avatar (vedi [ARCHITECTURE.md §4.8](ARCHITECTURE.md#48-avatar)) richiedono richieste di rete legate ai mittenti, quindi hanno un costo di privacy che è giusto rendere esplicito:
 
 - **Gravatar e Libravatar** ricevono l'**hash SHA-256** dell'indirizzo di chi ti scrive, insieme al tuo indirizzo IP: possono dedurre che quella persona ti ha scritto (l'hash di un indirizzo noto è facile da ricalcolare). Non ricevono il tuo indirizzo né il contenuto dei messaggi.
-- **Loghi BIMI e icone del sito**: il dominio del mittente vede una richiesta dal tuo IP. Si fanno solo per i mittenti automatici (aziende, servizi), che di norma sanno già di averti scritto; mai per i domini di posta personale.
+- **Loghi BIMI e icone del sito**: il dominio del mittente vede una richiesta dal tuo IP. Si fanno solo per i mittenti automatici (aziende, servizi), che di norma sanno già di averti scritto; mai per i domini di posta personale. Si contatta il **dominio registrabile**, mai il sottodominio, che un mittente potrebbe creare apposta per ogni destinatario.
+- **Spam e cestino**: per chi compare solo lì non parte nessuna richiesta, così uno spammer non scopre che l'indirizzo è attivo.
 - **Mitigazioni**: richieste dal backend senza cookie né `Referer` e con user-agent generico; cache (7 giorni per gli avatar trovati, 30 per i non trovati) per non ripetere le richieste a ogni apertura; ogni fonte è disattivabile da *Impostazioni → Privacy → Avatar*. La rubrica e le iniziali non usano la rete.
 - **Default**: tutte le fonti attive, come richiesto; la schermata Privacy riassume in una riga cosa vede ciascun servizio.
 - **Sicurezza delle immagini**: le immagini scaricate vengono decodificate e ricodificate in Rust (il WebView riceve solo un WebP pulito 96×96); gli SVG BIMI vengono rasterizzati da `resvg`, che non esegue script e non carica risorse esterne.
+- **Limite noto**: il logo dipende dall'indirizzo dichiarato dal mittente, che si può falsificare. **Un logo non prova l'identità di chi scrive.** Gmail sposta di norma nello spam i messaggi che non superano DMARC; per gli account IMAP il controllo di `Authentication-Results` va valutato in fase 4.
+
+### 4.2 Richieste verso indirizzi scelti dal mittente
+
+Immagini remote, loghi e icone passano dal client `Untrusted` (`crates/net/src/untrusted.rs`): un'email non deve poter far contattare a Flymail il router di casa o un servizio in ascolto su questo computer.
+
+- Raggiunge solo **indirizzi IP pubblici**: esclusi loopback, reti private, link-local, CGNAT e gli equivalenti IPv6. Il controllo avviene sugli indirizzi restituiti dal DNS, quindi vale anche per un nome pubblico che punta a `127.0.0.1`.
+- Lo stesso controllo vale per gli IP scritti nell'URL; i nomi locali (`.local`, `localhost`, nomi senza punto) sono rifiutati. Segue al massimo 5 redirect, ognuno ricontrollato.
+- Nessun cookie, nessun `Referer`, user-agent generico, dimensione massima della risposta.
 
 ---
 
@@ -197,7 +207,7 @@ Testo breve mostrato nella schermata del livello completo: vedi §5.3.
 
 ## 6. Frontend e Tauri
 
-- **CSP** dell'app: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: flymail-cid: flymail-img: flymail-avatar:; font-src 'self'; connect-src ipc: http://ipc.localhost; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`. Nessun `eval`, nessun `unsafe-eval`; font inclusi nel bundle (nessun CDN).
+- **CSP** dell'app: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: flymail-cid: flymail-img: flymail-att: flymail-avatar:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`. Nessun `eval`, nessun `unsafe-eval`; font inclusi nel bundle (nessun CDN). `connect-src 'self'` permette solo di leggere i file del bundle: serve a pdf.js per font e mappe dei caratteri.
 - **Capabilities Tauri 2**: una sola finestra principale con permessi espliciti per i soli comandi dell'app e i plugin usati (`opener` limitato a `http(s)`/`mailto`, `notification`, `window-state`). Nessun accesso diretto al filesystem o alla shell dal frontend.
 - **Comandi IPC**: input validati nel backend (tipi forti + limiti di lunghezza); nessun comando generico tipo "esegui SQL".
 - **Navigazione**: la finestra principale non può navigare verso URL esterni (`on_navigation` blocca tutto ciò che non è l'app); `window.open` disattivato.

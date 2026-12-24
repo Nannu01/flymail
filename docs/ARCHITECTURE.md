@@ -125,13 +125,13 @@ app  ← tutti
 
 - **`rusqlite`** con SQLite *bundled* compilato con **SQLCipher** (`bundled-sqlcipher-vendored-openssl`) e FTS5.
 - **Concorrenza**: modalità WAL; **un solo thread scrittore** (attore che riceve comandi su un canale e li esegue in transazioni raggruppate) e un **pool di connessioni in sola lettura** (4 connessioni). Le chiamate da `async` passano da `spawn_blocking` o dal canale dello scrittore. Questo evita `SQLITE_BUSY` e tiene le letture della UI sempre veloci anche durante una sync massiccia.
-- **Migrazioni**: file SQL numerati in `crates/store/migrations/`, inclusi nel binario con `include_str!`, applicati con `rusqlite_migration` (versione in `PRAGMA user_version`). Mai modificare una migrazione già rilasciata.
+- **Migrazioni**: file SQL numerati in `crates/store/migrations/`, inclusi nel binario con `include_str!`, applicati da un piccolo runner proprio (versione in `PRAGMA user_version`). Mai modificare una migrazione già rilasciata.
 - **Ricerca**: parser degli operatori (`from:`, `to:`, `subject:`, `has:attachment`, `is:unread`, `is:starred`, `in:`, `label:`, `account:`, `before:`, `after:`, `larger:`, frasi tra virgolette, `-negazione`) che produce *una* query SQL: filtri strutturati sulle colonne indicizzate + `MATCH` FTS5 sul testo. Dettagli in [DATA_MODEL.md](DATA_MODEL.md#33-ricerca-full-text).
 
 ### 4.2 `auth` — credenziali e OAuth2
 
 - **Segreti** solo nel portachiavi del sistema tramite `keyring` (Keychain su macOS, Credential Manager su Windows). Chiave: `service = "dev.flymail.desktop"`, `user = "<account_id>:<ruolo>"` (es. `12:oauth-refresh`, `12:imap-password`, `db:key`).
-- **OAuth2 Google**: crate `oauth2`, flusso *Authorization Code + PKCE (S256)*, redirect su `http://127.0.0.1:<porta casuale>/callback` con un micro-server HTTP che accetta **una** richiesta, verifica `state` e si chiude. Il browser di sistema si apre con `tauri-plugin-opener`.
+- **OAuth2 Google**: scritto sopra `reqwest` (nessun crate `oauth2`), flusso *Authorization Code + PKCE (S256)*, redirect su `http://127.0.0.1:<porta casuale>/callback` con un micro-server HTTP che accetta **una** richiesta, verifica `state` e si chiude. Il browser di sistema si apre con `tauri-plugin-opener`.
 - **Refresh**: `TokenManager` per account tiene l'access token in memoria con la scadenza; lo rinnova 2 minuti prima o su `401`, con un mutex per evitare refresh concorrenti. Su `invalid_grant` l'account passa allo stato `auth_required` e la UI mostra un banner con la spiegazione (vedi [SETUP_GOOGLE.md](SETUP_GOOGLE.md#errore-invalid_grant)).
 - **Client ID/secret Google**: inseriti dall'utente nella procedura guidata (provengono dal *suo* progetto Cloud). Per le app desktop Google considera il secret non confidenziale, ma lo salviamo comunque nel portachiavi.
 
@@ -189,9 +189,9 @@ Idle → Connecting → InitialSync → Incremental ⇄ Waiting(IDLE | timer) �
 ```
 
 **Gmail (API):**
-1. *Sync iniziale*: `labels.list`; poi `messages.list` per gli ultimi 90 giorni (configurabile), `messages.get?format=metadata` in batch HTTP da 50, salvataggio dello `historyId` più alto. Poi *backfill* dei messaggi più vecchi a bassa priorità.
+1. *Sync iniziale*: `labels.list`; poi `messages.list` per gli ultimi 90 giorni (configurabile), `messages.get?format=metadata` con al massimo 8 richieste in parallelo, salvataggio dello `historyId` più alto. Poi *backfill* dei messaggi più vecchi a bassa priorità.
 2. *Incrementale*: `history.list(startHistoryId)` → applica `messagesAdded/Deleted`, `labelsAdded/Removed`. Se Google risponde `404` (historyId troppo vecchio) → risincronizzazione completa senza perdere le operazioni locali in coda.
-3. *Corpi*: scaricati alla prima apertura (`format=raw`) e in prefetch per i messaggi recenti/non letti, compressi `zstd` nel DB e indicizzati in FTS.
+3. *Corpi*: scaricati alla prima apertura (`format=full`) e in prefetch per i messaggi recenti/non letti, compressi `zstd` nel DB e indicizzati in FTS.
 
 **IMAP:**
 1. `LIST` con `SPECIAL-USE` (o euristiche sui nomi: "Sent", "Posta inviata", "Cestino"…) per assegnare i ruoli.
@@ -232,7 +232,7 @@ La classificazione usa solo intestazioni e metadati, quindi funziona anche prima
 
 ### 4.8 Avatar
 
-Servizio `AvatarService` nel crate `contacts` (dove vivono le foto dei contatti). Il frontend chiede gli avatar **solo per le righe visibili**; il backend li cerca in coda, con deduplica, al massimo 4 richieste in parallelo e limiti per dominio.
+Servizio `AvatarService` nel crate `contacts` (dove vivono le foto dei contatti). Il download sta in `contacts::avatar` (`AvatarFetcher`), la cache e la coda in `src/avatars.rs`. Il frontend chiede gli avatar **solo per le righe visibili**; il backend li cerca con deduplica e al massimo 4 richieste in parallelo. Se un servizio non risponde si riprova dopo 10 minuti, senza segnare l'immagine come mancante. Per i mittenti che compaiono **solo in spam o cestino** non parte nessuna richiesta.
 
 | Ordine | Fonte | Come |
 |---|---|---|
@@ -240,8 +240,10 @@ Servizio `AvatarService` nel crate `contacts` (dove vivono le foto dei contatti)
 | 2 | Gravatar | `https://gravatar.com/avatar/<sha256(email)>?s=96&d=404` |
 | 3 | Libravatar | record SRV `_avatars-sec._tcp.<dominio>` se esiste (server federato), altrimenti `seccdn.libravatar.org`, stesso schema di hash |
 | 4 | Logo BIMI | record TXT `default._bimi.<dominio>` → SVG del logo, rasterizzato con `resvg` (renderer SVG in Rust senza script né risorse esterne) |
-| 5 | Icona del sito | `https://<dominio>/apple-touch-icon.png`, poi `/favicon.ico`; **solo per i mittenti automatici** e mai per i domini di posta personale (gmail.com, icloud.com, tim.it, studenti.polito.it…), dove il logo sarebbe quello del provider e non della persona |
+| 5 | Icona del sito | `https://<dominio>/apple-touch-icon.png`, poi `/favicon.ico`, anche su `www.`, poi i `<link rel="icon">` della pagina iniziale; **solo per i mittenti automatici** e mai per i domini di posta personale (gmail.com, icloud.com, tim.it, studenti.polito.it…), dove il logo sarebbe quello del provider e non della persona |
 | 6 | Iniziali | generate nel frontend, nessuna rete |
+
+Per le fonti 4 e 5 il dominio è quello **registrabile** (Public Suffix List): `mail.amazon.it` diventa `amazon.it`. Un sottodominio potrebbe essere unico per ogni destinatario e fare da tracciatore. La fonte 1 arriva con i contatti (fase 5).
 
 Le immagini vengono decodificate dal crate `image` (sicuro sulla memoria anche con file malformati), ridimensionate a 96×96, ricodificate in WebP senza metadati e salvate in `avatars`. Al frontend arrivano tramite il protocollo interno `flymail-avatar://`, quindi il WebView non contatta mai siti esterni. Lo stesso modulo genera le **miniature degli allegati immagine** (JPEG, PNG, GIF, WebP; HEIC mostra solo l'icona, limite noto).
 
@@ -314,7 +316,7 @@ Claude ──stdio──> flymail-mcp ──socket──> mcp: search_mail  → 
 | Scroll lista 50k thread | 60 fps, nessun frame > 32 ms | Performance panel / script Playwright |
 | Memoria a riposo | < 250 MB (processo + WebView) | misura manuale in fase 7 |
 
-Il generatore di dataset sintetico (`cargo run -p flymail-store --example gen_dataset -- 100000`) nasce in fase 2 e i benchmark girano in CI (solo regressioni gravi bloccano).
+Il dataset sintetico è in `crates/store/src/synthetic.rs` (feature `synthetic`, mai nell'app). Risultati e comandi in [perf/fase-2-store.md](perf/fase-2-store.md). I benchmark si eseguono a mano a fine fase: sui runner condivisi della CI i tempi oscillano troppo per bloccare una modifica.
 
 ---
 
@@ -367,3 +369,15 @@ Il generatore di dataset sintetico (`cargo run -p flymail-store --example gen_da
 - 2026-12-20 — **Firma macOS nella CI**: Tauri accetta in `APPLE_CERTIFICATE` solo certificati con nomi Apple e un OU, e `codesign` rifiuta un certificato self-signed non fidato (provato). `release.yml` importa quindi il certificato da sé, lo rende fidato sul runner e lascia firmare Tauri per nome; i segreti si chiamano `MACOS_CERTIFICATE*`. Se un giorno arriva un Apple Developer ID basta passare a `APPLE_CERTIFICATE*` (cambia il requisito di firma: una richiesta del Portachiavi, una volta).
 - 2026-12-20 — **Test dell'updater con il plugin vero**: `tauri::test` (app finta) + wiremock come finto GitHub + coppia minisign generata nel test. Copre intestazioni, riscrittura del link di download verso l'API, firma valida accettata, pacchetto alterato e chiave sbagliata rifiutati.
 - 2026-12-20 — **Aggiornamenti anticipati a prima della fase 2** su richiesta dell'utente (D20, D21): controllo e installazione dalle Impostazioni, release nel repo privato, token GitHub di sola lettura nel portachiavi, firma minisign obbligatoria, certificato di firma macOS stabile, backup del DB prima delle migrazioni. Dettagli in SECURITY.md §7.
+- 2026-12-24 — **OAuth senza il crate `oauth2`**: servono solo due richieste HTTP, PKCE e `state`; scriverle su `reqwest` toglie una dipendenza e permette di distinguere gli errori di Google (`invalid_grant`, `invalid_client`, permessi mancanti).
+- 2026-12-24 — **Corpi con `format=full`** invece di `raw`: Gmail restituisce le parti già separate, così gli allegati non si scaricano insieme al testo.
+- 2026-12-24 — **"Tutti i messaggi" è una cartella locale** (`__ALL__`): Gmail non ha un'etichetta per l'archivio, quindi la creiamo noi per ogni account.
+- 2026-12-24 — **Sanitizzazione in due passaggi**: `ammonia` per l'allowlist di tag e attributi, poi `lol_html` per riscrivere immagini, link e CSS. L'iframe del messaggio non ha `allow-scripts`.
+- 2026-12-24 — **Liste per cartella unite in Rust**: la posta unificata esegue una query per cartella sull'indice e unisce le pagine nel codice. Una sola query con `IN (…)` costringeva SQLite a ordinare tutta la casella.
+- 2026-12-24 — **Ricerca**: gli operatori valgono in inglese e in italiano. Un valore non capito viene mostrato come avviso e la ricerca non restituisce tutta la posta. Spam e cestino sono esclusi, a meno che la ricerca non nomini una cartella. Il testo dell'utente arriva a SQLite sempre come parametro.
+- 2026-12-24 — **Avatar per dominio registrabile** (crate `psl`) e nessuna richiesta per i mittenti presenti solo in spam o cestino: vedi §4.8.
+- 2026-12-24 — **Client `Untrusted`** (`net::untrusted`) per ogni indirizzo scelto da un mittente (immagini remote, loghi, icone): raggiunge solo indirizzi IP pubblici, controllati dopo la risoluzione DNS e a ogni redirect.
+- 2026-12-24 — **pdf.js senza WebAssembly**: la CSP non permette `wasm-unsafe-eval` e non volevamo allargarla per un'anteprima. Si usano i decoder JavaScript inclusi nel pacchetto, copiati in `/pdfjs/` durante la build insieme a font e mappe dei caratteri (2,9 MB).
+- 2026-12-24 — **Colore libero dell'account** limitato a una luminosità tra 0,45 e 0,75 e a una saturazione fino a 0,22, perché striscia e puntino si leggano nei due temi. Nel tema scuro si schiarisce di 0,08, come la tavolozza.
+- 2026-12-24 — **Rinviati dalla specifica della Smart Inbox**: riordino delle sezioni, spostamento con trascinamento e "speciali in alto". Non sono nei criteri della fase 2; il trascinamento va progettato insieme agli swipe (fase 3).
+- 2026-12-24 — **ammonia aggiornato a 4.2.7** per RUSTSEC-2026-0716 (XSS con il tag SVG `set`), uscito due giorni prima. La nostra allowlist non ammette `svg`, `set` né `math`; ora un test lo verifica. Quando cambia il sanitizzatore in modo visibile va alzata `SANITIZER_VERSION`, così i corpi già salvati vengono ripuliti di nuovo.

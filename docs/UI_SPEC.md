@@ -59,7 +59,7 @@ Il contrasto AA (≥ 4.5:1 per il testo normale) è verificato da un test automa
 Ogni account ha un **nome** e un **colore** scelti dall'utente (procedura guidata e *Impostazioni → Account*).
 
 - **Tavolozza di 12 colori** già bilanciati (stessa luminosità e saturazione, cambia la tinta): Blu, Indaco, Viola, Fucsia, Rosa, Rosso, Arancio, Ambra, Lime, Verde, Acqua, Ardesia. Il primo libero viene proposto in automatico.
-- **Colore personalizzato** con selettore libero; l'app ne ricava le varianti per il tema scuro e lo sfondo tenue.
+- **Colore personalizzato** con tinta, saturazione, luminosità e codice esadecimale; resta in un intervallo leggibile (il nero diventa un grigio scuro) e l'app ne ricava le varianti per il tema scuro e lo sfondo tenue.
 - Dove si vede: accanto a ogni messaggio nella **posta unificata** (vedi §4.1), nella barra laterale, nel selettore "Da" della composizione, negli eventi del calendario (se il calendario non ha un colore proprio) e nelle notifiche.
 
 ### 2.3 Tipografia

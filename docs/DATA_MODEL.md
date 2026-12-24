@@ -310,7 +310,10 @@ ORDER BY m.received_at DESC LIMIT 100;
 | `has:pdf` `has:image` `has:spreadsheet` … | `EXISTS` su `attachments.kind` |
 | `before:` `after:` `older_than:7d` `newer_than:1m` | `received_at` |
 | `larger:5M` `smaller:100K` | `size_bytes` |
+| `filename:relazione` | colonna FTS `attachments` |
 | `"frase esatta"`, `-parola`, `OR` | sintassi FTS5 |
+
+Gli operatori hanno anche un nome italiano: `da:` `a:` `oggetto:` `file:` `ha:` `è:` `etichetta:` `categoria:` `prima:` `dopo:`. Un operatore con un valore non valido (`is:boh`) viene segnalato all'utente. Spam e cestino sono esclusi se la ricerca non nomina una cartella.
 
 Il testo nudo cerca in tutte le colonne FTS. Prima dei corpi scaricati, la ricerca copre oggetto, mittente e destinatari; per Gmail, se la ricerca locale trova poco, un pulsante "Cerca anche sul server" usa `messages.list?q=`.
 
