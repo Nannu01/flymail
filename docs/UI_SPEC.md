@@ -58,7 +58,7 @@ Il contrasto AA (≥ 4.5:1 per il testo normale) è verificato da un test automa
 
 Ogni account ha un **nome** e un **colore** scelti dall'utente (procedura guidata e *Impostazioni → Account*).
 
-- **Tavolozza di 12 colori** già bilanciati (stessa luminosità e saturazione, cambia la tinta): Blu, Indaco, Viola, Fucsia, Rosa, Rosso, Arancio, Ambra, Lime, Verde, Acqua, Ardesia. Il primo libero viene proposto in automatico.
+- **Tavolozza di 12 colori** decisi, che cambiano sia per tinta sia per luminosità così non si confondono nemmeno in una striscia sottile (revisione dell'utente, 2026-12-24): Blu, Indaco, Viola, Fucsia, Rosa, Rosso, Arancio, Giallo, Lime, Verde, Acqua, Ardesia. Hanno valori diversi nei due temi; un test controlla la distanza minima fra ogni coppia. Per i nuovi account si propongono prima i più lontani fra loro: Blu, Rosso, Verde, Giallo…
 - **Colore personalizzato** con tinta, saturazione, luminosità e codice esadecimale; resta in un intervallo leggibile (il nero diventa un grigio scuro) e l'app ne ricava le varianti per il tema scuro e lo sfondo tenue.
 - Dove si vede: accanto a ogni messaggio nella **posta unificata** (vedi §4.1), nella barra laterale, nel selettore "Da" della composizione, negli eventi del calendario (se il calendario non ha un colore proprio) e nelle notifiche.
 
@@ -119,6 +119,7 @@ In fondo alla barra: stato di sync, indicatore agente, **Impostazioni**.
 
 - **Larga** (232 px): sezioni in alto, pulsante **Scrivi**, poi per la Posta: *Posta unificata* (In arrivo, Speciali, Bozze, Inviati, Archivio, Cestino), quindi ogni account con il suo **colore e nome**, cartelle/etichette e contatori. Badge "Legacy" sugli account in modalità compatibilità.
 - **Comprimibile in sole icone** (88 px: su macOS 26 il semaforo occupa 59 px e resta centrato nella colonna, a circa 14 px dai due bordi) con `Mod \`, con il pulsante in cima o trascinando il bordo. In modalità icone: sezioni, Scrivi, In arrivo unificata, un'icona per account (cerchio con il colore e l'iniziale del nome, contatore come badge), Impostazioni. Tooltip con il nome completo.
+- L'icona della cartella aperta prende il **colore d'accento** nella posta unificata e il **colore dell'account** nelle sue cartelle. Gli account si aggiungono da *Impostazioni → Account*, non dalla barra.
 - Account e cartelle riordinabili trascinandoli; cartelle preferite fissabili in alto.
 
 ### 3.3 Barra del titolo
@@ -141,7 +142,7 @@ Lista 300–520 px (default 380), messaggio flessibile. Sotto i 1000 px di largh
 ▌ ╰──╯   Gentili studenti, le date dell'appello…    │  ← anteprima (0–2 righe, configurabile)
 ▌        [▤ Calendario.pdf] [▦ Voti.xlsx] +1        │  ← chip allegati (come nello sketch)
 └────────────────────────────────────────────────────┘
-▲ striscia di 3 px nel colore dell'account (solo nelle viste con più account)
+▲ striscia di 4 px nel colore dell'account (solo nelle viste con più account)
 ```
 
 - **Avatar** del mittente a sinistra (§7): cerchio per le persone, quadrato arrotondato per aziende e servizi.
@@ -149,7 +150,8 @@ Lista 300–520 px (default 380), messaggio flessibile. Sotto i 1000 px di largh
 - **Non letto**: puntino nel colore d'accento prima del nome + grassetto. Mai solo colore.
 - **Chip allegati**: fino a 2 con icona colorata per tipo (§6) e nome troncato al centro, poi "+N". Le immagini mostrano una micro-miniatura.
 - Icone di stato: allegato, speciale, invito di calendario, bozza in corso, risposta inviata.
-- **Azioni al passaggio del mouse** a destra: archivia, cestina, letto/non letto, speciale.
+- **Azioni al passaggio del mouse** a destra: archivia, cestina, ricorda dopo, letto/non letto, speciale. Qui, nella barra del messaggio aperto e in quella di selezione, l'icona si colora sotto il puntatore: **verde** archivia, **rosso** cestina, **giallo** speciale, **accento** tutte le altre.
+- In Bozze e Inviati non compaiono Archivia e Spam, che lì non avrebbero effetto.
 - Altezze fisse per densità (comoda 84 px con chip, 72 px senza; compatta 40 px su una riga), così la virtualizzazione resta semplice e lo scorrimento fluido.
 - Selezione multipla: `x`, `Mod`+clic, `Shift`+clic. Con più elementi selezionati, l'intestazione dell'isola diventa la **barra delle azioni di massa**.
 
@@ -163,7 +165,7 @@ La posta in arrivo (unificata o di un account) può essere divisa in **categorie
 | **Comunicazioni** | `Megaphone` | comunicazioni di gruppo e istituzionali: mailing list, avvisi dell'università o dell'azienda, messaggi a molti destinatari che non sono pubblicità |
 | **Notifiche** | `Bell` | messaggi automatici e transazionali: ordini, spedizioni, codici e avvisi di sicurezza, ricevute, notifiche di servizi e social |
 | **Newsletter** | `Newspaper` | newsletter e promozioni (iscrizioni con link di disiscrizione) |
-| **Lette** | `MailOpen` | gruppo in fondo con i messaggi già letti di tutte le categorie (attivabile) |
+| **Lette** | `MailOpen` | gruppo in fondo con **tutti** i messaggi già letti, senza limite: si caricano scorrendo (attivabile) |
 | *Speciali in alto* | `Star` | opzionale: i messaggi contrassegnati restano in cima |
 
 **Come si classifica** (in locale, nessun servizio esterno; dettagli in [ARCHITECTURE.md](ARCHITECTURE.md#47-classificatore-smart-inbox)): regole dell'utente → categorie di Gmail se disponibili → intestazioni (`List-Unsubscribe`, `List-Id`, `Precedence`, `Auto-Submitted`, mittenti `noreply`) → rubrica e storico degli invii.
@@ -191,20 +193,31 @@ Ogni riga supporta **quattro azioni configurabili**: scorrimento **corto** e **l
 | Sinistra corto | Archivia | verde |
 | Sinistra lungo | Cestina | rosso |
 
-Azioni disponibili per ogni slot: *Nessuna, Letto/non letto, Archivia, Cestina, Speciale, Sposta in…, Etichetta… (Gmail), Spam, Cambia categoria…*.
+Azioni disponibili per ogni slot: *Nessuna, Letto/non letto, Archivia, Cestina, Speciale, Sposta in…, Etichetta… (Gmail), Spam, Cambia categoria…, Ricorda dopo…*.
 
 Comportamento:
 - **Soglie**: corto oltre 72 px (o ~20% della larghezza), lungo oltre il 55% della larghezza; sensibilità regolabile.
 - **Feedback**: sotto la riga si rivela lo sfondo nel colore dell'azione con la sua icona Lucide e l'etichetta; passando alla soglia lunga cambiano colore e icona con uno scatto.
+- **Finché le dita sono sul trackpad non parte nulla**, anche restando fermi oltre la soglia. Su macOS l'inizio e la fine del gesto arrivano da AppKit (`crates/trackpad`) e l'inerzia viene ignorata; dove il sistema non lo dice (Windows) vale una pausa di 450 ms.
+- **Ripensamento**: tornando indietro di 16 px l'azione si annulla. Per riarmarla serve un nuovo movimento deciso in avanti (almeno 40 px) oltre la soglia.
 - **Rilascio**: le azioni che tolgono la riga (archivia, cestina, sposta) la fanno uscire; quelle che la cambiano (letto, speciale) la riportano al suo posto. Per le azioni distruttive compare il toast "Annulla".
 - **Input**: trackpad (scorrimento orizzontale a due dita su macOS e sui touchpad di precisione Windows), touch screen e, opzionalmente, trascinamento con il mouse (spento di default per non confliggere con il trascinamento verso le cartelle). Se il gesto parte più verticale che orizzontale, è uno scroll normale.
 - Gli stessi swipe valgono nelle sezioni della Smart Inbox e nei risultati di ricerca.
+
+### 4.4 Ricorda dopo
+
+Toglie una conversazione dalla posta in arrivo fino al momento scelto: *Tra due ore, Stasera, Domani mattina, Nel fine settimana, Lunedì mattina, Tra una settimana* oppure una data e un'ora. Si trova fra le azioni della riga, nel menu contestuale, nel messaggio aperto, nella selezione multipla, fra gli swipe e con il tasto `b`.
+
+- Le conversazioni in attesa stanno in **Da ricordare**, sotto *Posta in arrivo*, che compare solo quando ce ne sono; ogni riga dice quando torna.
+- All'ora scelta la conversazione torna **in cima** alla posta in arrivo, **non letta**, con un orologio accanto alla data e un avviso con "Apri". Se l'app era chiusa succede all'avvio successivo.
+- Una nuova risposta di qualcun altro la riporta subito. Archiviarla, cestinarla o spostarla toglie il promemoria.
+- Il promemoria vive **solo in questa app**: Gmail e IMAP non offrono un modo per impostarlo, quindi sul telefono e nel sito la conversazione resta nella posta in arrivo.
 
 ## 5. Messaggio aperto (isola destra)
 
 Come nello sketch, dall'alto in basso:
 
-1. **Barra azioni** (icone con tooltip), in gruppi separati da divisori verticali: Archivia, Cestina | Sposta, Etichetta, Letto/non letto, Speciale | **Rispondi, Rispondi a tutti, Inoltra**; a destra Altro (stampa, mostra originale, blocca mittente, cambia categoria).
+1. **Barra azioni** (icone con tooltip), in gruppi separati da divisori verticali: Archivia, Cestina, Ricorda dopo | Sposta, Etichetta, Letto/non letto, Speciale | **Rispondi, Rispondi a tutti, Inoltra**; a destra Altro (stampa, mostra originale, blocca mittente, cambia categoria).
 2. **Oggetto** in Geist 24 px, sotto: badge account (colore + nome), etichette, categoria.
 3. **Messaggi del thread** impilati: ognuno ha un'intestazione con **avatar** (40 px), nome, indirizzo al passaggio del mouse, destinatari ("a me, Anna e altri 2"), data relativa; i messaggi vecchi sono compressi in una riga, gli ultimi e i non letti espansi.
 4. **Corpo** nell'iframe sicuro, che si adatta all'altezza del contenuto; avviso "Immagini bloccate · Carica · Sempre da questo mittente".
@@ -416,6 +429,7 @@ Stroke 1.75, 16 px nell'interfaccia, 18 px nelle barre azioni.
 | | `x` | seleziona; `Mod A` tutti |
 | | `e` | archivia |
 | | `#` o `Canc` / `Backspace` | cestina |
+| | `b` | ricorda dopo… |
 | | `v` / `l` | sposta in… / etichetta… |
 | | `s` | speciale |
 | | `Shift U` / `Shift I` | segna non letto / letto |

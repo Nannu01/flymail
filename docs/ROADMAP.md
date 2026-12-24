@@ -124,6 +124,8 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 - **Da provare con l'account dell'utente**: invio e ricezione su un altro client con allegato da 5 MB e immagine inline (1), stesso thread su Gmail web (2), nulla arriva dopo "Annulla" (3), bozze nei due sensi entro 10 s (4), azioni su 1 e 50 conversazioni (5), Wi-Fi spento e riacceso (6), azione rifiutata dal server (7), swipe con il trackpad vero (9).
 - Nel messaggio aperto, link e tasti sono stati provati in un WKWebView a parte, con le stesse regole dell'app: su macOS i clic dentro il messaggio non raggiungono il codice della pagina, quindi i link passano dal backend.
 
+**Correzioni della 0.3.1** (dopo la prova dell'utente): swipe eseguiti solo quando le dita lasciano il trackpad e annullati tornando indietro, bozze e inviati che si cancellano davvero, "Lette" senza limite, colori degli account più distinti, icone colorate, "Ricorda dopo". Il segnale del trackpad è provato con eventi di sistema simulati; restano da provare il gesto con le dita e il cestino delle bozze con un Gmail vero.
+
 ## Fase 4 — Altri account e modalità legacy ☐
 
 **Contenuto**: **posta unificata multi-account** con il colore di ogni account accanto ai messaggi; provider IMAP + SMTP generico (IDLE, CONDSTORE/QRESYNC, fallback senza estensioni); autodiscovery; iCloud; profili TimMail e PoliTo studenti; crate `tls-legacy`, TOFU, diagnostica e sonda; test Docker.
@@ -196,3 +198,4 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 | 2026-12-20 | 1b | Release 0.1.0 e 0.1.1 pubblicate dalla CI, aggiornamento provato dall'utente. Il Portachiavi chiede la password a ogni aggiornamento (limite del certificato gratuito): segreti riuniti in una sola voce. Barra a icone portata a 88 px per il semaforo di macOS 26. |
 | 2026-12-20 | 1 | Scheletro completo: workspace Rust con store SQLCipher e chiave nel portachiavi, app Tauri con CSP e comandi tipizzati, layout a isole con 50.000 thread finti, Impostazioni → Aspetto, CI. Corretto un difetto che avrebbe lasciato la finestra invisibile (`requestAnimationFrame` non scatta in una finestra nascosta). Resta da vedere la CI su Windows. |
 | 2026-12-24 | 3 | Tutta la casella via IMAP di Gmail con priorità ai recenti, quota rispettata, avvisi di errore solo dopo tre tentativi. Aggiunta account generica (Google, iCloud, IMAP). Scrittura, bozze, firme, modelli, azioni con annulla, swipe e scorciatoie. Release costruite in parallelo e solo build, su richiesta dell'utente: i test completi si eseguono sul Mac prima del push. Restano le prove con Gmail vero. |
+| 2026-12-24 | 3 | 0.3.1: correzioni chieste dall'utente dopo la prova della 0.3.0 e "Ricorda dopo". |
