@@ -1450,7 +1450,7 @@ checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
 
 [[package]]
 name = "flymail"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "flymail-auth",
@@ -1487,7 +1487,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-auth"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "flymail-core",
@@ -1508,14 +1508,14 @@ dependencies = [
 
 [[package]]
 name = "flymail-calendar"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flymail-core",
 ]
 
 [[package]]
 name = "flymail-contacts"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flymail-core",
  "flymail-net",
@@ -1533,7 +1533,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1543,7 +1543,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-mail"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ammonia",
  "base64 0.22.1",
@@ -1570,18 +1570,18 @@ dependencies = [
 
 [[package]]
 name = "flymail-mcp-bridge"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "flymail-mcp-server"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flymail-core",
 ]
 
 [[package]]
 name = "flymail-net"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flymail-core",
  "futures-util",
@@ -1596,7 +1596,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-store"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "criterion",
  "flymail-core",
@@ -1613,7 +1613,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-tls-legacy"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "fnv"
