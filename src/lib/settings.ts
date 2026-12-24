@@ -38,6 +38,12 @@ export function useUpdateSettings() {
       mutation.mutate({ ...current(), inbox: { ...current().inbox, ...patch } }),
     setPrivacy: (patch: Partial<AppSettings["privacy"]>) =>
       mutation.mutate({ ...current(), privacy: { ...current().privacy, ...patch } }),
+    setGestures: (patch: Partial<AppSettings["gestures"]>) =>
+      mutation.mutate({ ...current(), gestures: { ...current().gestures, ...patch } }),
+    setCompose: (patch: Partial<AppSettings["compose"]>) =>
+      mutation.mutate({ ...current(), compose: { ...current().compose, ...patch } }),
+    setShortcuts: (custom: AppSettings["shortcuts"]["custom"]) =>
+      mutation.mutate({ ...current(), shortcuts: { custom } }),
     setUpdates: (patch: Partial<AppSettings["updates"]>) =>
       mutation.mutate({ ...current(), updates: { ...current().updates, ...patch } }),
   };

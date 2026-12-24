@@ -7,10 +7,14 @@ import {
   Folder,
   Forward,
   ImageOff,
+  Inbox,
+  Layers,
   Loader2,
   Mail,
   MailOpen,
   MoreHorizontal,
+  OctagonAlert,
+  PenLine,
   Reply,
   ReplyAll,
   ShieldCheck,
@@ -18,7 +22,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { AccountBadge } from "@/components/mail/account-mark";
@@ -37,18 +41,28 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { CommandError, MessageBody } from "@/lib/bindings";
+import { openDraftMessage, startCompose } from "@/features/compose/store";
+import type { CommandError, MessageBody, ThreadAction } from "@/lib/bindings";
 import { formatSize } from "@/lib/attachments";
 import { listDate, longDate } from "@/lib/format";
 import { useSettings } from "@/lib/settings";
+import { displayKeys, keysFor, type ShortcutId } from "@/lib/shortcuts";
 import { api, isTauri, protocolUrl } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
-import { mailKeys, useAccounts, useMessageBody, useThreadDetail } from "./data";
+import { mailKeys, useAccounts, useFolders, useMessageBody, useThreadDetail } from "./data";
+import { useMailActions } from "./actions";
 import { CATEGORY_INFO } from "./categories";
 import { canPreview, FilePreviewDialog } from "./file-preview";
+import { readerController } from "./list-controller";
 import { MessageFrame } from "./message-frame";
 import { recipientsLine } from "./people";
 import { useMail } from "./store";
@@ -61,8 +75,8 @@ import {
   type ThreadSummary,
 } from "./types";
 
-const later = () => toast("Le azioni sui messaggi arrivano nella fase 3");
-const reply = () => toast("La risposta arriva nella fase 3");
+/** Passing over a conversation with the arrows does not mark it as read. */
+const READ_AFTER = 500;
 
 const attachmentUrl = (id: number) => protocolUrl("flymail-att", String(id));
 
@@ -78,6 +92,7 @@ export function Reader({ onBack }: { onBack?: () => void }) {
   const selectedId = useMail((s) => s.selectedId);
   const detail = useThreadDetail(selectedId);
   const thread = detail.data ? toSummary(detail.data.thread) : null;
+  useMarkRead(selectedId, thread);
 
   return (
     <section
@@ -94,8 +109,8 @@ export function Reader({ onBack }: { onBack?: () => void }) {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.12 }}
           >
-            <Toolbar thread={thread} onBack={onBack} />
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <Toolbar thread={thread} messages={detail.data.messages} onBack={onBack} />
+            <div data-reader tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">
               <ThreadView thread={thread} messages={detail.data.messages} />
             </div>
           </motion.div>
@@ -121,6 +136,23 @@ export function Reader({ onBack }: { onBack?: () => void }) {
       </AnimatePresence>
     </section>
   );
+}
+
+/** Opening a conversation marks it as read, once: "Segna come non letto" stays. */
+function useMarkRead(selectedId: number | null, thread: ThreadSummary | null) {
+  const actions = useMailActions();
+  const handled = useRef<number | null>(null);
+  const loaded = thread !== null && thread.id === selectedId;
+  const unread = loaded && thread.unread;
+  useEffect(() => {
+    if (selectedId === null) handled.current = null;
+    if (!loaded || handled.current === selectedId) return;
+    const id = setTimeout(() => {
+      handled.current = selectedId;
+      if (unread) void actions.run([selectedId!], { kind: "read" }, { quiet: true });
+    }, READ_AFTER);
+    return () => clearTimeout(id);
+  }, [selectedId, loaded, unread, actions]);
 }
 
 function ToolButton({
@@ -152,32 +184,123 @@ function ToolButton({
   );
 }
 
-function Toolbar({ thread, onBack }: { thread: ThreadSummary; onBack?: () => void }) {
+type ReplyMode = "reply" | "replyAll" | "forward";
+
+function answer(mode: ReplyMode, messages: Message[]): boolean {
+  // A draft of the reply already in the conversation is not what one replies to.
+  const last = messages.findLast((m) => !m.isDraft);
+  if (!last) return false;
+  void startCompose({ mode, source: last });
+  return true;
+}
+
+function Toolbar({
+  thread,
+  messages,
+  onBack,
+}: {
+  thread: ThreadSummary;
+  messages: Message[];
+  onBack?: () => void;
+}) {
+  const actions = useMailActions();
+  const setPicker = useMail((s) => s.setPicker);
+  const { custom } = useSettings().shortcuts;
+  const folders = useFolders();
+  const folderId = useMail((s) => s.folderId);
+  const role = folders.find((f) => f.key === folderId)?.role ?? "custom";
+  const away = role === "trash" || role === "spam";
+  const ids = [thread.id];
+  const run = (action: ThreadAction) => () => void actions.run(ids, action);
+  const name = (label: string, id: ShortcutId) => {
+    const keys = keysFor(id, custom)[0];
+    return keys ? `${label} (${displayKeys(keys)})` : label;
+  };
   return (
     <div data-tauri-drag-region className="flex h-12 shrink-0 items-center gap-0.5 border-b px-3">
-      {onBack && <ToolButton label="Torna alla lista (Esc)" icon={ArrowLeft} onClick={onBack} />}
-      <ToolButton label="Archivia (E)" icon={Archive} onClick={later} />
-      <ToolButton label="Cestina (#)" icon={Trash2} onClick={later} />
+      {onBack && (
+        <ToolButton label={name("Torna alla lista", "back")} icon={ArrowLeft} onClick={onBack} />
+      )}
+      {away ? (
+        <ToolButton label="Riporta in arrivo" icon={Inbox} onClick={run({ kind: "toInbox" })} />
+      ) : (
+        <ToolButton
+          label={name("Archivia", "archive")}
+          icon={Archive}
+          onClick={run({ kind: "archive" })}
+        />
+      )}
+      {role !== "trash" && (
+        <ToolButton
+          label={name("Cestina", "trash")}
+          icon={Trash2}
+          onClick={run({ kind: "trash" })}
+        />
+      )}
       <Separator orientation="vertical" className="mx-1 !h-5" />
-      <ToolButton label="Sposta in… (V)" icon={Folder} onClick={later} />
-      <ToolButton label="Etichetta… (L)" icon={Tag} onClick={later} />
       <ToolButton
-        label={thread.unread ? "Segna come letto" : "Segna come non letto"}
-        icon={thread.unread ? MailOpen : Mail}
-        onClick={later}
+        label={name("Sposta in…", "move")}
+        icon={Folder}
+        onClick={() => setPicker({ kind: "move", threads: ids })}
       />
       <ToolButton
-        label={thread.starred ? "Togli speciale" : "Speciale (S)"}
+        label={name("Etichetta…", "label")}
+        icon={Tag}
+        onClick={() => setPicker({ kind: "label", threads: ids })}
+      />
+      <ToolButton
+        label={
+          thread.unread ? name("Segna come letto", "read") : name("Segna come non letto", "unread")
+        }
+        icon={thread.unread ? MailOpen : Mail}
+        onClick={() => void actions.toggleRead(thread)}
+      />
+      <ToolButton
+        label={name(thread.starred ? "Togli speciale" : "Speciale", "star")}
         icon={Star}
         active={thread.starred}
-        onClick={later}
+        onClick={() => void actions.toggleStar(thread)}
       />
       <Separator orientation="vertical" className="mx-1 !h-5" />
-      <ToolButton label="Rispondi (R)" icon={Reply} onClick={reply} />
-      <ToolButton label="Rispondi a tutti (A)" icon={ReplyAll} onClick={reply} />
-      <ToolButton label="Inoltra (F)" icon={Forward} onClick={reply} />
+      <ToolButton
+        label={name("Rispondi", "reply")}
+        icon={Reply}
+        onClick={() => answer("reply", messages)}
+      />
+      <ToolButton
+        label={name("Rispondi a tutti", "replyAll")}
+        icon={ReplyAll}
+        onClick={() => answer("replyAll", messages)}
+      />
+      <ToolButton
+        label={name("Inoltra", "forward")}
+        icon={Forward}
+        onClick={() => answer("forward", messages)}
+      />
       <div className="flex-1" data-tauri-drag-region />
-      <ToolButton label="Altro" icon={MoreHorizontal} onClick={later} />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Altro"
+            title="Altro"
+            className="text-muted-foreground"
+          >
+            <MoreHorizontal className="size-[18px]" strokeWidth={1.75} />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {role !== "spam" && (
+            <DropdownMenuItem onSelect={run({ kind: "spam" })}>
+              <OctagonAlert /> Segnala come spam
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={() => setPicker({ kind: "category", threads: ids })}>
+            <Layers /> Cambia categoria…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }
@@ -194,9 +317,35 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
   const [showAll, setShowAll] = useState(messages.length <= 4);
   const hidden = showAll ? [] : messages.slice(1, -2).filter((m) => !open.has(m.id));
   const hiddenIds = new Set(hidden.map((m) => m.id));
+  const article = useRef<HTMLElement>(null);
+  const current = useRef(messages.length - 1);
+
+  useEffect(() => {
+    readerController.current = {
+      reply: (mode) => answer(mode, messages),
+      step: (delta) => {
+        const next = current.current + delta;
+        const m = messages[next];
+        if (!m) return false;
+        current.current = next;
+        setShowAll(true);
+        setOpen((s) => new Set(s).add(m.id));
+        // After the message has opened.
+        setTimeout(() => {
+          article.current
+            ?.querySelector(`[data-message-id="${m.id}"]`)
+            ?.scrollIntoView({ block: "start", behavior: "smooth" });
+        }, 30);
+        return true;
+      },
+    };
+    return () => {
+      readerController.current = null;
+    };
+  }, [messages]);
 
   return (
-    <article className="mx-auto flex max-w-3xl flex-col gap-4 px-8 pt-6 pb-10">
+    <article ref={article} className="mx-auto flex max-w-3xl flex-col gap-4 px-8 pt-6 pb-10">
       <header className="flex flex-col gap-2.5">
         <h2 className="font-display text-2xl leading-8 font-semibold tracking-tight text-balance select-text">
           {thread.subject}
@@ -253,6 +402,7 @@ function CollapsedMessage({ message: m, onOpen }: { message: Message; onOpen: ()
   const sender = personOf(m.from, m.category !== "people");
   return (
     <button
+      data-message-id={m.id}
       onClick={onOpen}
       className="flex items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-hover"
     >
@@ -280,7 +430,16 @@ function MessageView({
   const files = m.attachments.filter((a) => !a.isInline);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div data-message-id={m.id} className="flex scroll-mt-4 flex-col gap-4">
+      {m.isDraft && (
+        <div className="flex items-center gap-2 rounded-[10px] bg-hover px-3 py-1.5 text-sm">
+          <PenLine className="size-4 text-muted-foreground" strokeWidth={1.75} />
+          <span className="flex-1">Bozza</span>
+          <Button size="xs" onClick={() => void openDraftMessage(m.id)}>
+            Continua a scrivere
+          </Button>
+        </div>
+      )}
       <div className="flex items-start gap-3" onClick={onCollapse}>
         <SenderAvatar person={sender} size={40} />
         <div className="min-w-0 flex-1">

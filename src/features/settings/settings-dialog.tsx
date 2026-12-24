@@ -34,9 +34,14 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useMail } from "@/features/mail/store";
 import { AccountsSection } from "@/features/settings/accounts-section";
+import { ComposeSection } from "@/features/settings/compose-section";
+import { GesturesSection } from "@/features/settings/gestures-section";
 import { InboxSection } from "@/features/settings/inbox-section";
 import { PrivacySection } from "@/features/settings/privacy-section";
 import { Row } from "@/features/settings/row";
+import { ShortcutsSection } from "@/features/settings/shortcuts-section";
+import { SignaturesSection } from "@/features/settings/signatures-section";
+import { TemplatesSection } from "@/features/settings/templates-section";
 import { UpdatesSection } from "@/features/settings/updates-section";
 import { ACCENT_CHOICES } from "@/lib/accent";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
@@ -67,14 +72,14 @@ const SECTIONS: { id: SectionId; label: string; icon: LucideIcon; phase?: string
   { id: "appearance", label: "Aspetto", icon: Palette },
   { id: "accounts", label: "Account", icon: UserRound },
   { id: "inbox", label: "Posta in arrivo", icon: Inbox },
-  { id: "gestures", label: "Gesti", icon: Hand, phase: "3" },
-  { id: "compose", label: "Composizione", icon: PenLine, phase: "3" },
-  { id: "signatures", label: "Firme", icon: Signature, phase: "3" },
-  { id: "templates", label: "Modelli", icon: LayoutTemplate, phase: "3" },
+  { id: "gestures", label: "Gesti", icon: Hand },
+  { id: "compose", label: "Composizione", icon: PenLine },
+  { id: "signatures", label: "Firme", icon: Signature },
+  { id: "templates", label: "Modelli", icon: LayoutTemplate },
   { id: "calendar", label: "Calendario", icon: CalendarDays, phase: "5" },
   { id: "notifications", label: "Notifiche", icon: Bell, phase: "7" },
   { id: "privacy", label: "Privacy", icon: Shield },
-  { id: "shortcuts", label: "Scorciatoie", icon: Keyboard, phase: "3" },
+  { id: "shortcuts", label: "Scorciatoie", icon: Keyboard },
   { id: "agents", label: "Agenti (MCP)", icon: Bot, phase: "6" },
   { id: "updates", label: "Aggiornamenti", icon: RefreshCw },
   { id: "advanced", label: "Avanzate", icon: SlidersHorizontal, phase: "7" },
@@ -129,7 +134,12 @@ export function SettingsDialog() {
           {section === "appearance" && <AppearanceSection />}
           {section === "accounts" && <AccountsSection />}
           {section === "inbox" && <InboxSection />}
+          {section === "gestures" && <GesturesSection />}
+          {section === "compose" && <ComposeSection />}
+          {section === "signatures" && <SignaturesSection />}
+          {section === "templates" && <TemplatesSection />}
           {section === "privacy" && <PrivacySection />}
+          {section === "shortcuts" && <ShortcutsSection />}
           {section === "updates" && <UpdatesSection />}
           {section === "about" && <AboutSection />}
           {current.phase && (

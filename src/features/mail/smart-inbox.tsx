@@ -5,11 +5,12 @@
 import { ChevronDown, MailOpen } from "lucide-react";
 import { useState } from "react";
 
-import type { Inbox, Appearance } from "@/lib/settings-model";
+import type { Appearance, Gestures, Inbox } from "@/lib/settings-model";
 import { cn } from "@/lib/utils";
 
 import { CATEGORY_INFO, CATEGORY_ORDER } from "./categories";
 import { useCategoryCounts, useSectionThreads } from "./data";
+import { useSticky } from "./sticky";
 import { rowHeight } from "./row-height";
 import { useMail } from "./store";
 import { ThreadRow } from "./thread-row";
@@ -19,6 +20,7 @@ type Props = {
   folder: Folder | undefined;
   appearance: Appearance;
   inbox: Inbox;
+  gestures: Gestures;
   accountById: Map<number, Account>;
   multiAccount: boolean;
 };
@@ -68,6 +70,7 @@ function Section({
   folder,
   appearance,
   inbox,
+  gestures,
   accountById,
   multiAccount,
   category,
@@ -84,13 +87,17 @@ function Section({
   const [limit, setLimit] = useState(inbox.perSection);
   const selectedId = useMail((s) => s.selectedId);
   const setCategory = useMail((s) => s.setCategory);
-  const threads = useSectionThreads(folder, category, filter, limit);
+  // Opening a message marks it as read: it stays where it is while it is open.
+  const threads = useSticky(
+    useSectionThreads(folder, category, filter, limit),
+    filter === "all" ? "off" : category ? "keep" : "hide",
+  );
   const info = category ? CATEGORY_INFO[category] : { label: "Lette", icon: MailOpen };
   const Icon = info.icon;
   const more = count - threads.length;
 
   return (
-    <div role="group" aria-label={info.label}>
+    <div role="group" aria-label={info.label} data-inbox-section>
       <div className="sticky top-0 z-10 flex h-9 items-center gap-2 bg-island px-2">
         <button
           onClick={() => setCollapsed((c) => !c)}
@@ -129,6 +136,8 @@ function Section({
               selected={t.id === selectedId}
               showAccount={multiAccount}
               appearance={appearance}
+              gestures={gestures}
+              role="inbox"
             />
           </div>
         ))}

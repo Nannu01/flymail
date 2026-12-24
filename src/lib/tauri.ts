@@ -5,10 +5,12 @@
 import { Channel } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
+import { mockCompose } from "@/features/compose/mock-compose";
 import { mockMail } from "@/features/mail/mock-backend";
 import {
   commands,
   type Account_Serialize,
+  type Address_Serialize,
   type AppInfo,
   type CommandError,
   type InstallProgress_Deserialize,
@@ -20,16 +22,24 @@ import {
   type CategoryRule,
   type CategoryScope,
   type Cursor,
+  type DraftFile_Serialize,
+  type DraftInput_Serialize,
+  type DraftMode,
+  type Draft_Serialize,
   type FilePreview,
   type Folder_Serialize,
   type GoogleClientInfo_Serialize,
   type ImageScope,
   type ImagesAllowed,
+  type LabelUse,
   type MessageBody,
   type SaveAllOutcome,
   type SaveOutcome,
   type SearchResults_Serialize,
+  type Signature,
   type SyncProgress,
+  type Template_Serialize,
+  type ThreadAction,
   type Thread_Serialize,
   type ThreadDetail_Serialize,
   type ThreadListQuery_Deserialize,
@@ -174,6 +184,99 @@ export const api = {
     async saveAllAttachments(message: number): Promise<SaveAllOutcome> {
       if (!isTauri) return { cancelled: true, saved: 0, skipped: [] };
       return commands.saveAllAttachments(message);
+    },
+  },
+
+  actions: {
+    /** Applies an action to conversations; the result undoes it. */
+    async run(threads: number[], action: ThreadAction): Promise<number[]> {
+      return isTauri ? commands.actOnThreads(threads, action) : mockMail.act(threads, action);
+    },
+    async undo(operations: number[]): Promise<void> {
+      if (isTauri) await commands.undoActions(operations);
+      else await mockMail.undo(operations);
+    },
+    async labels(threads: number[]): Promise<LabelUse[]> {
+      return isTauri ? commands.labelsOfThreads(threads) : mockMail.labelsOf(threads);
+    },
+  },
+
+  compose: {
+    /** `when` is the date of the original, as the quoted text shows it. */
+    async create(
+      mode: DraftMode,
+      source: number | null,
+      account: number | null,
+      to: Address_Serialize[],
+      when: string,
+    ): Promise<Draft_Serialize> {
+      return isTauri
+        ? commands.createDraft(mode, source, account, to, when)
+        : mockCompose.create(mode, source, account, to, when);
+    },
+    async openMessage(message: number): Promise<Draft_Serialize> {
+      return isTauri ? commands.openDraftMessage(message) : mockCompose.openMessage(message);
+    },
+    async get(id: number): Promise<Draft_Serialize> {
+      return isTauri ? commands.getDraft(id) : mockCompose.get(id);
+    },
+    async list(): Promise<Draft_Serialize[]> {
+      return isTauri ? commands.listDrafts() : mockCompose.list();
+    },
+    async save(draft: DraftInput_Serialize): Promise<void> {
+      if (isTauri) await commands.saveDraft(draft);
+      else await mockCompose.save(draft);
+    },
+    async discard(id: number): Promise<void> {
+      if (isTauri) await commands.discardDraft(id);
+      else await mockCompose.discard(id);
+    },
+    /** Returns when the message leaves (milliseconds). */
+    async send(id: number, at: number | null): Promise<number> {
+      return isTauri ? commands.sendDraft(id, at) : mockCompose.send(id, at);
+    },
+    /** False if the message has already left. */
+    async cancelSend(id: number): Promise<boolean> {
+      return isTauri ? commands.cancelSend(id) : mockCompose.cancelSend(id);
+    },
+    async addFile(filename: string, mime: string, data: string): Promise<DraftFile_Serialize> {
+      return isTauri
+        ? commands.addDraftFile(filename, mime, data)
+        : mockCompose.addFile(filename, mime, data);
+    },
+    async suggest(text: string): Promise<Address_Serialize[]> {
+      return isTauri ? commands.suggestAddresses(text) : mockCompose.suggest(text);
+    },
+    async signatures(): Promise<Signature[]> {
+      return isTauri ? commands.listSignatures() : mockCompose.signatures();
+    },
+    async saveSignature(signature: Signature): Promise<number> {
+      return isTauri ? commands.saveSignature(signature) : mockCompose.saveSignature(signature);
+    },
+    async deleteSignature(id: number): Promise<void> {
+      if (isTauri) await commands.deleteSignature(id);
+      else await mockCompose.deleteSignature(id);
+    },
+    async setAccountSignatures(
+      account: number,
+      forNew: number | null,
+      forReply: number | null,
+    ): Promise<void> {
+      if (isTauri) await commands.setAccountSignatures(account, forNew, forReply);
+      else await mockMail.setAccountSignatures(account, forNew, forReply);
+    },
+    async templates(): Promise<Template_Serialize[]> {
+      return isTauri ? commands.listTemplates() : mockCompose.templates();
+    },
+    async saveTemplate(template: Template_Serialize): Promise<number> {
+      return isTauri ? commands.saveTemplate(template) : mockCompose.saveTemplate(template);
+    },
+    async deleteTemplate(id: number): Promise<void> {
+      if (isTauri) await commands.deleteTemplate(id);
+      else await mockCompose.deleteTemplate(id);
+    },
+    async templateUsed(id: number): Promise<void> {
+      if (isTauri) await commands.templateUsed(id);
     },
   },
 

@@ -1,4 +1,17 @@
-import { Archive, CalendarCheck, Mail, MailOpen, Paperclip, Star, Trash2 } from "lucide-react";
+import {
+  Archive,
+  CalendarCheck,
+  Check,
+  FolderInput,
+  Inbox,
+  Mail,
+  MailOpen,
+  OctagonAlert,
+  Paperclip,
+  Star,
+  Tag,
+  Trash2,
+} from "lucide-react";
 import { memo } from "react";
 import { toast } from "sonner";
 
@@ -20,17 +33,48 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { CategoryScope } from "@/lib/bindings";
 import { accountColorCss } from "@/lib/colors";
 import { listDate } from "@/lib/format";
-import type { Appearance } from "@/lib/settings-model";
+import type { Appearance, Gestures } from "@/lib/settings-model";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { openDraftMessage } from "@/features/compose/store";
+
+import { useMailActions } from "./actions";
 import { invalidateMail, mailKeys } from "./data";
+import { listController } from "./list-controller";
 import { useMail } from "./store";
 import { CATEGORY_INFO, CATEGORY_ORDER } from "./categories";
-import type { Account, Category, ThreadSummary } from "./types";
+import { SwipeRow } from "./swipe-row";
+import type { Account, Category, FolderRole, ThreadSummary } from "./types";
 
-const later = () => toast("Le azioni sui messaggi arrivano nella fase 3");
+/** In the Drafts folder a click goes on writing. */
+async function openThreadDraft(threadId: number) {
+  const { messages } = await api.mail.thread(threadId);
+  const draft = messages.findLast((m) => m.isDraft);
+  if (draft) await openDraftMessage(draft.id);
+}
+
+/** Mod+click adds one conversation to the selection, Shift+click everything in between. */
+function pick(e: React.MouseEvent, id: number, open: () => void) {
+  const mail = useMail.getState();
+  if (e.metaKey || e.ctrlKey) {
+    // The open conversation is part of the selection the user is making.
+    if (mail.checked.size === 0 && mail.selectedId !== null && mail.selectedId !== id)
+      mail.setChecked([mail.selectedId]);
+    mail.toggleChecked(id);
+    return;
+  }
+  if (e.shiftKey) {
+    const ids = listController.current?.ids() ?? [];
+    const [a, b] = [ids.indexOf(mail.anchor ?? id), ids.indexOf(id)];
+    if (a >= 0 && b >= 0)
+      mail.setChecked(new Set([...mail.checked, ...ids.slice(Math.min(a, b), Math.max(a, b) + 1)]));
+    return;
+  }
+  if (mail.checked.size > 0) mail.setChecked([], null);
+  open();
+}
 
 export const ThreadRow = memo(function ThreadRow({
   thread: t,
@@ -38,6 +82,8 @@ export const ThreadRow = memo(function ThreadRow({
   selected,
   showAccount,
   appearance,
+  gestures,
+  role,
   showCategory = false,
 }: {
   thread: ThreadSummary;
@@ -45,10 +91,17 @@ export const ThreadRow = memo(function ThreadRow({
   selected: boolean;
   showAccount: boolean;
   appearance: Appearance;
+  gestures: Gestures;
+  /** Role of the open folder: it changes the actions offered. */
+  role: FolderRole;
   /** Classic layout and search results: the category as a small badge. */
   showCategory?: boolean;
 }) {
   const select = useMail((s) => s.select);
+  const checked = useMail((s) => s.checked.has(t.id));
+  const checking = useMail((s) => s.checked.size > 0);
+  const leaving = useMail((s) => s.leaving.has(t.id));
+  const actions = useMailActions();
   const accountColor = account ? accountColorCss(account.color) : "var(--muted-foreground)";
   const indicator = showAccount && account ? appearance.accountIndicator : "none";
   const sender = t.participants[0]!;
@@ -61,137 +114,175 @@ export const ThreadRow = memo(function ThreadRow({
   const showChips = appearance.showAttachmentChips && t.attachments.length > 0 && !compact;
 
   return (
-    <CategoryMenu thread={t}>
-      <div
-        id={`thread-${t.id}`}
-        data-thread-id={t.id}
-        role="option"
-        aria-selected={selected}
-        aria-label={[
-          t.unread ? "Non letto" : null,
-          senders,
-          t.subject,
-          listDate(t.lastMessageAt),
-          showAccount ? account?.label : null,
-          t.attachmentCount > 0 ? `${t.attachmentCount} allegati` : null,
-        ]
-          .filter(Boolean)
-          .join(", ")}
-        onClick={(e) => {
-          // Not for clicks in the context menu, which bubble here through its portal.
-          if (e.currentTarget.contains(e.target as Node)) select(t.id);
-        }}
-        className={cn(
-          "group relative flex h-full cursor-default gap-3 rounded-[10px] px-3 transition-colors",
-          compact ? "items-center" : "py-2.5",
-          selected ? "bg-selection" : "hover:bg-hover",
-        )}
-      >
-        {indicator === "stripe" && (
-          <span
-            aria-hidden
-            className="absolute top-2.5 bottom-2.5 left-0.5 w-[3px] rounded-full"
-            style={{ background: accountColor }}
-          />
-        )}
-
-        {appearance.showAvatars && (
-          <div className={cn(!compact && "pt-0.5")}>
-            <SenderAvatar
-              person={sender}
-              size={compact ? 24 : 36}
-              className={
-                indicator === "ring"
-                  ? "shadow-[0_0_0_2px_var(--island),0_0_0_4px_var(--ring-color)]"
-                  : undefined
-              }
-              style={
-                indicator === "ring"
-                  ? ({ "--ring-color": accountColor } as React.CSSProperties)
-                  : undefined
-              }
-            />
-          </div>
-        )}
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            {t.unread && (
-              <span aria-label="Non letto" className="size-2 shrink-0 rounded-full bg-primary" />
-            )}
+    <SwipeRow
+      thread={t}
+      gestures={gestures}
+      leavesOnArchive={role === "inbox"}
+      onSwipe={(thread, a) => void actions.swipe(thread, a)}
+    >
+      <CategoryMenu thread={t} role={role}>
+        <div
+          id={`thread-${t.id}`}
+          data-thread-id={t.id}
+          role="option"
+          aria-selected={selected || checked}
+          aria-keyshortcuts="X"
+          aria-label={[
+            t.unread ? "Non letto" : null,
+            senders,
+            t.subject,
+            listDate(t.lastMessageAt),
+            showAccount ? account?.label : null,
+            t.attachmentCount > 0 ? `${t.attachmentCount} allegati` : null,
+          ]
+            .filter(Boolean)
+            .join(", ")}
+          onClick={(e) => {
+            // Not for clicks in the context menu, which bubble here through its portal.
+            if (e.currentTarget.contains(e.target as Node))
+              pick(e, t.id, () => {
+                select(t.id);
+                if (role === "drafts") void openThreadDraft(t.id);
+              });
+          }}
+          className={cn(
+            "group relative flex h-full cursor-default gap-3 rounded-[10px] px-3 transition-[background-color,opacity,translate] duration-150",
+            compact ? "items-center" : "py-2.5",
+            checked || (selected && !checking) ? "bg-selection" : "hover:bg-hover",
+            leaving && "-translate-x-6 opacity-0",
+          )}
+        >
+          {indicator === "stripe" && (
             <span
-              className={cn(
-                "truncate text-sm",
-                t.unread ? "font-semibold" : "font-medium text-foreground/85",
-              )}
-            >
-              {senders}
-            </span>
-            {t.messageCount > 1 && (
-              <span className="shrink-0 text-xs text-muted-foreground tabular">
-                {t.messageCount}
-              </span>
-            )}
-            {compact && (
-              <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-                <span className={cn(t.unread && "text-foreground")}>{t.subject}</span> — {t.snippet}
-              </span>
-            )}
-            <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2 text-xs text-muted-foreground tabular group-hover:invisible">
-              {showCategory && <CategoryBadge category={t.category} />}
-              {t.starred && <Star className="size-3.5 fill-current text-warning" />}
-              {indicator === "dot" && account && (
-                <AccountDot account={account} className="size-2" />
-              )}
-              {listDate(t.lastMessageAt)}
-            </span>
-          </div>
+              aria-hidden
+              className="absolute top-2.5 bottom-2.5 left-0.5 w-[3px] rounded-full"
+              style={{ background: accountColor }}
+            />
+          )}
 
-          {!compact && (
-            <>
-              <div className="flex items-center gap-1.5">
-                <span
+          {(checking || appearance.showAvatars) && (
+            <div className={cn("relative", !compact && "pt-0.5")}>
+              {checking && (
+                <button
+                  role="checkbox"
+                  aria-checked={checked}
+                  aria-label={`Seleziona ${t.subject}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    useMail.getState().toggleChecked(t.id);
+                  }}
                   className={cn(
-                    "truncate text-sm",
-                    t.unread ? "font-medium" : "text-foreground/80",
+                    "flex items-center justify-center rounded-full border-2",
+                    compact ? "size-6" : "size-9",
+                    checked
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border hover:border-primary/60",
                   )}
                 >
-                  {t.subject}
-                </span>
-                {t.attachments.length > 0 && !showChips && (
-                  <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
-                )}
-                {t.hasInvite && (
-                  <CalendarCheck className="size-3.5 shrink-0 text-muted-foreground" />
-                )}
-              </div>
-              {appearance.previewLines > 0 && (
-                <p
-                  className={cn(
-                    "text-sm text-muted-foreground",
-                    appearance.previewLines === 1 ? "truncate" : "line-clamp-2",
-                  )}
-                >
-                  {t.snippet}
-                </p>
+                  {checked && <Check className="size-4" strokeWidth={3} />}
+                </button>
               )}
-              {showChips && (
-                <div className="mt-1.5 flex items-center gap-1.5 overflow-hidden">
-                  {t.attachments.slice(0, 2).map((a, i) => (
-                    <AttachmentChip key={i} attachment={a} />
-                  ))}
-                  {t.attachmentCount > 2 && (
-                    <span className="text-2xs text-muted-foreground">+{t.attachmentCount - 2}</span>
+              {!checking && (
+                <SenderAvatar
+                  person={sender}
+                  size={compact ? 24 : 36}
+                  className={
+                    indicator === "ring"
+                      ? "shadow-[0_0_0_2px_var(--island),0_0_0_4px_var(--ring-color)]"
+                      : undefined
+                  }
+                  style={
+                    indicator === "ring"
+                      ? ({ "--ring-color": accountColor } as React.CSSProperties)
+                      : undefined
+                  }
+                />
+              )}
+            </div>
+          )}
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              {t.unread && (
+                <span aria-label="Non letto" className="size-2 shrink-0 rounded-full bg-primary" />
+              )}
+              <span
+                className={cn(
+                  "truncate text-sm",
+                  t.unread ? "font-semibold" : "font-medium text-foreground/85",
+                )}
+              >
+                {senders}
+              </span>
+              {t.messageCount > 1 && (
+                <span className="shrink-0 text-xs text-muted-foreground tabular">
+                  {t.messageCount}
+                </span>
+              )}
+              {compact && (
+                <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+                  <span className={cn(t.unread && "text-foreground")}>{t.subject}</span> —{" "}
+                  {t.snippet}
+                </span>
+              )}
+              <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2 text-xs text-muted-foreground tabular group-hover:invisible">
+                {showCategory && <CategoryBadge category={t.category} />}
+                {t.starred && <Star className="size-3.5 fill-current text-warning" />}
+                {indicator === "dot" && account && (
+                  <AccountDot account={account} className="size-2" />
+                )}
+                {listDate(t.lastMessageAt)}
+              </span>
+            </div>
+
+            {!compact && (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={cn(
+                      "truncate text-sm",
+                      t.unread ? "font-medium" : "text-foreground/80",
+                    )}
+                  >
+                    {t.subject}
+                  </span>
+                  {t.attachments.length > 0 && !showChips && (
+                    <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
+                  )}
+                  {t.hasInvite && (
+                    <CalendarCheck className="size-3.5 shrink-0 text-muted-foreground" />
                   )}
                 </div>
-              )}
-            </>
-          )}
-        </div>
+                {appearance.previewLines > 0 && (
+                  <p
+                    className={cn(
+                      "text-sm text-muted-foreground",
+                      appearance.previewLines === 1 ? "truncate" : "line-clamp-2",
+                    )}
+                  >
+                    {t.snippet}
+                  </p>
+                )}
+                {showChips && (
+                  <div className="mt-1.5 flex items-center gap-1.5 overflow-hidden">
+                    {t.attachments.slice(0, 2).map((a, i) => (
+                      <AttachmentChip key={i} attachment={a} />
+                    ))}
+                    {t.attachmentCount > 2 && (
+                      <span className="text-2xs text-muted-foreground">
+                        +{t.attachmentCount - 2}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
 
-        <RowActions thread={t} compact={compact} />
-      </div>
-    </CategoryMenu>
+          {!checking && <RowActions thread={t} compact={compact} role={role} />}
+        </div>
+      </CategoryMenu>
+    </SwipeRow>
   );
 });
 
@@ -211,8 +302,24 @@ const SCOPES: { scope: CategoryScope; label: string }[] = [
 ];
 
 /** Right click → "Sposta in Newsletter" → only this message, or always for the sender. */
-function CategoryMenu({ thread, children }: { thread: ThreadSummary; children: React.ReactNode }) {
+function CategoryMenu({
+  thread,
+  role,
+  children,
+}: {
+  thread: ThreadSummary;
+  role: FolderRole;
+  children: React.ReactNode;
+}) {
   const client = useQueryClient();
+  const actions = useMailActions();
+  const setPicker = useMail((s) => s.setPicker);
+  // Right click on a selected conversation acts on the whole selection.
+  const targets = () => {
+    const { checked } = useMail.getState();
+    return checked.has(thread.id) ? [...checked] : [thread.id];
+  };
+  const away = role === "trash" || role === "spam";
   const move = async (category: Category, scope: CategoryScope) => {
     try {
       const n = await api.mail.setThreadCategory(thread.id, category, scope);
@@ -232,7 +339,7 @@ function CategoryMenu({ thread, children }: { thread: ThreadSummary; children: R
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-60">
-        <ContextMenuLabel className="text-xs text-muted-foreground">Sposta in</ContextMenuLabel>
+        <ContextMenuLabel className="text-xs text-muted-foreground">Categoria</ContextMenuLabel>
         {CATEGORY_ORDER.filter((c) => c !== thread.category).map((c) => {
           const { label, icon: Icon } = CATEGORY_INFO[c];
           return (
@@ -251,28 +358,87 @@ function CategoryMenu({ thread, children }: { thread: ThreadSummary; children: R
           );
         })}
         <ContextMenuSeparator />
-        <ContextMenuItem onSelect={later}>
-          <Archive className="size-4" strokeWidth={1.75} /> Archivia
+        {away ? (
+          <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "toInbox" })}>
+            <Inbox className="size-4" strokeWidth={1.75} />
+            {role === "spam" ? "Non è spam" : "Riporta in arrivo"}
+          </ContextMenuItem>
+        ) : (
+          <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "archive" })}>
+            <Archive className="size-4" strokeWidth={1.75} /> Archivia
+          </ContextMenuItem>
+        )}
+        {role !== "trash" && (
+          <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "trash" })}>
+            <Trash2 className="size-4" strokeWidth={1.75} /> Cestina
+          </ContextMenuItem>
+        )}
+        <ContextMenuItem
+          onSelect={() => void actions.run(targets(), { kind: thread.unread ? "read" : "unread" })}
+        >
+          {thread.unread ? (
+            <MailOpen className="size-4" strokeWidth={1.75} />
+          ) : (
+            <Mail className="size-4" strokeWidth={1.75} />
+          )}
+          {thread.unread ? "Segna come letto" : "Segna come non letto"}
         </ContextMenuItem>
-        <ContextMenuItem onSelect={later}>
-          <Trash2 className="size-4" strokeWidth={1.75} /> Cestina
+        <ContextMenuItem
+          onSelect={() => void actions.run(targets(), { kind: thread.starred ? "unstar" : "star" })}
+        >
+          <Star className="size-4" strokeWidth={1.75} />
+          {thread.starred ? "Togli speciale" : "Speciale"}
         </ContextMenuItem>
+        <ContextMenuSeparator />
+        <ContextMenuItem onSelect={() => setPicker({ kind: "move", threads: targets() })}>
+          <FolderInput className="size-4" strokeWidth={1.75} /> Sposta in…
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => setPicker({ kind: "label", threads: targets() })}>
+          <Tag className="size-4" strokeWidth={1.75} /> Etichetta…
+        </ContextMenuItem>
+        {role !== "spam" && (
+          <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "spam" })}>
+            <OctagonAlert className="size-4" strokeWidth={1.75} /> Segnala come spam
+          </ContextMenuItem>
+        )}
       </ContextMenuContent>
     </ContextMenu>
   );
 }
 
-/** Hover actions. Changing mail on the server arrives in phase 3; until then they explain. */
-function RowActions({ thread: t, compact }: { thread: ThreadSummary; compact: boolean }) {
+/** Hover actions. */
+function RowActions({
+  thread: t,
+  compact,
+  role,
+}: {
+  thread: ThreadSummary;
+  compact: boolean;
+  role: FolderRole;
+}) {
+  const mail = useMailActions();
+  const away = role === "trash" || role === "spam";
   const actions = [
-    { label: "Archivia", icon: Archive, run: later },
-    { label: "Cestina", icon: Trash2, run: later },
+    away
+      ? {
+          label: "Riporta in arrivo",
+          icon: Inbox,
+          run: () => void mail.run([t.id], { kind: "toInbox" }),
+        }
+      : { label: "Archivia", icon: Archive, run: () => void mail.run([t.id], { kind: "archive" }) },
+    ...(role === "trash"
+      ? []
+      : [{ label: "Cestina", icon: Trash2, run: () => void mail.run([t.id], { kind: "trash" }) }]),
     {
       label: t.unread ? "Segna come letto" : "Segna come non letto",
       icon: t.unread ? MailOpen : Mail,
-      run: later,
+      run: () => void mail.toggleRead(t),
     },
-    { label: t.starred ? "Togli speciale" : "Speciale", icon: Star, run: later },
+    {
+      label: t.starred ? "Togli speciale" : "Speciale",
+      icon: Star,
+      run: () => void mail.toggleStar(t),
+    },
   ];
   return (
     <div

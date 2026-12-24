@@ -13,7 +13,9 @@ import type {
   Folder_Serialize,
   MessageBody,
   SearchFilter,
+  LabelUse,
   SearchResults_Serialize,
+  ThreadAction,
   Thread_Serialize,
   ThreadDetail_Serialize,
   ThreadListQuery_Deserialize,
@@ -32,6 +34,7 @@ const ROLES = [
   ["all", "Tutti i messaggi"],
   ["trash", "Cestino"],
   ["spam", "Spam"],
+  ["custom", "Università"],
 ] as const;
 
 type MockState = {
@@ -72,6 +75,8 @@ function load(): MockState {
     color: a.color,
     status: "ok",
     statusDetail: null,
+    signatureNew: null,
+    signatureReply: null,
   }));
   state = { accounts, threads, folderOf };
   return state;
@@ -143,7 +148,101 @@ const MOCK_PDF = [
   "trailer<</Root 1 0 R>>",
 ].join("\n");
 
+type Snapshot = { id: number; unread: boolean; starred: boolean; folders: Set<number> };
+const history = new Map<number, Snapshot[]>();
+
+function applyAction(t: FakeThread, set: Set<number>, action: ThreadAction): void {
+  const acc = accountNumber(t.accountId);
+  const f = (role: (typeof ROLES)[number][0]) => folderId(acc, role);
+  const label = (remote: string) => f(remote.toLowerCase() as (typeof ROLES)[number][0]);
+  const leave = (...roles: (typeof ROLES)[number][0][]) => roles.forEach((r) => set.delete(f(r)));
+  switch (action.kind) {
+    case "archive":
+      return leave("inbox");
+    case "trash":
+    case "spam":
+      leave("inbox", "all", "trash", "spam");
+      set.add(f(action.kind));
+      return;
+    case "toInbox":
+      leave("trash", "spam");
+      set.add(f("inbox"));
+      set.add(f("all"));
+      return;
+    case "read":
+    case "unread":
+      t.unread = action.kind === "unread";
+      return;
+    case "star":
+    case "unstar":
+      t.starred = action.kind === "star";
+      if (t.starred) set.add(f("starred"));
+      else leave("starred");
+      return;
+    case "moveTo":
+      leave("inbox", "trash", "spam");
+      set.add(label(action.label));
+      set.add(f("all"));
+      return;
+    case "addLabel":
+      set.add(label(action.label));
+      return;
+    case "removeLabel":
+      set.delete(label(action.label));
+  }
+}
+
 export const mockMail = {
+  async act(ids: number[], action: ThreadAction): Promise<number[]> {
+    const { threads, folderOf } = load();
+    const wanted = new Set(ids);
+    const before: Snapshot[] = [];
+    for (const t of threads) {
+      if (!wanted.has(t.id)) continue;
+      const set = folderOf.get(t.id)!;
+      before.push({ id: t.id, unread: t.unread, starred: t.starred, folders: new Set(set) });
+      applyAction(t, set, action);
+    }
+    const op = history.size + 1;
+    history.set(op, before);
+    return [op];
+  },
+
+  async undo(operations: number[]): Promise<void> {
+    const { threads, folderOf } = load();
+    for (const op of [...operations].reverse()) {
+      for (const s of history.get(op) ?? []) {
+        const t = threads.find((x) => x.id === s.id)!;
+        t.unread = s.unread;
+        t.starred = s.starred;
+        folderOf.set(s.id, s.folders);
+      }
+    }
+  },
+
+  async labelsOf(ids: number[]): Promise<LabelUse[]> {
+    const { folderOf } = load();
+    const counts = new Map<string, number>();
+    for (const id of ids) {
+      for (const f of folderOf.get(id) ?? []) {
+        const label = ROLES[f % 10]![0].toUpperCase();
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+    }
+    return [...counts].map(([label, threads]) => ({ label, threads }));
+  },
+
+  async setAccountSignatures(
+    id: number,
+    signatureNew: number | null,
+    signatureReply: number | null,
+  ): Promise<void> {
+    Object.assign(
+      load().accounts.find((a) => a.id === id)!,
+      { signatureNew, signatureReply },
+    );
+  },
+
   async updateAccount(id: number, label: string, color: string): Promise<Account_Serialize> {
     const account = load().accounts.find((a) => a.id === id)!;
     Object.assign(account, { label, color });

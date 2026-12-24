@@ -4,6 +4,10 @@ import { create } from "zustand";
 import type { Category } from "./types";
 
 export type Section = "mail" | "calendar" | "contacts";
+/** What the picker window chooses for some conversations. */
+export type Picker = { kind: "move" | "label" | "category"; threads: number[] };
+/** An action that can be taken back. */
+export type Undoable = { operations: number[]; toast: string | number | null };
 export type QuickFilter = "all" | "unread" | "attachments";
 
 type MailState = {
@@ -11,6 +15,14 @@ type MailState = {
   /** Key of the open folder (`all:inbox`, `3:42`…; see `Folder.key`). */
   folderId: string;
   selectedId: number | null;
+  /** Conversations ticked for a bulk action. */
+  checked: ReadonlySet<number>;
+  /** Where a Shift+click range starts. */
+  anchor: number | null;
+  /** Conversations on their way out of the list. */
+  leaving: ReadonlySet<number>;
+  picker: Picker | null;
+  undo: Undoable[];
   filter: QuickFilter;
   /** Smart Inbox: the category tab, or the section opened with "Mostra tutti". */
   category: Category | null;
@@ -24,6 +36,12 @@ type MailState = {
   setSection: (s: Section) => void;
   setFolder: (id: string) => void;
   select: (id: number | null) => void;
+  toggleChecked: (id: number) => void;
+  setChecked: (ids: Iterable<number>, anchor?: number | null) => void;
+  setLeaving: (ids: Iterable<number>) => void;
+  setPicker: (p: Picker | null) => void;
+  pushUndo: (u: Undoable) => void;
+  popUndo: () => Undoable | undefined;
   setFilter: (f: QuickFilter) => void;
   setCategory: (c: Category | null) => void;
   setSearch: (text: string | null) => void;
@@ -32,10 +50,17 @@ type MailState = {
   closeWizard: () => void;
 };
 
-export const useMail = create<MailState>((set) => ({
+const NONE: ReadonlySet<number> = new Set();
+
+export const useMail = create<MailState>((set, get) => ({
   section: "mail",
   folderId: "all:inbox",
   selectedId: null,
+  checked: NONE,
+  anchor: null,
+  leaving: NONE,
+  picker: null,
+  undo: [],
   filter: "all",
   category: null,
   search: null,
@@ -44,10 +69,34 @@ export const useMail = create<MailState>((set) => ({
   wizard: { open: false, reconnect: null },
   setSection: (section) => set({ section }),
   setFolder: (folderId) =>
-    set({ folderId, selectedId: null, section: "mail", category: null, search: null }),
-  select: (selectedId) => set({ selectedId }),
-  setFilter: (filter) => set({ filter }),
-  setCategory: (category) => set({ category }),
+    set({
+      folderId,
+      selectedId: null,
+      checked: NONE,
+      anchor: null,
+      section: "mail",
+      category: null,
+      search: null,
+    }),
+  select: (selectedId) => set({ selectedId, anchor: selectedId }),
+  toggleChecked: (id) =>
+    set((s) => {
+      const checked = new Set(s.checked);
+      if (!checked.delete(id)) checked.add(id);
+      return { checked, anchor: id };
+    }),
+  setChecked: (ids, anchor) =>
+    set((s) => ({ checked: new Set(ids), anchor: anchor === undefined ? s.anchor : anchor })),
+  setLeaving: (ids) => set({ leaving: new Set(ids) }),
+  setPicker: (picker) => set({ picker }),
+  pushUndo: (u) => set((s) => ({ undo: [...s.undo.slice(-19), u] })),
+  popUndo: () => {
+    const last = get().undo.at(-1);
+    if (last) set((s) => ({ undo: s.undo.slice(0, -1) }));
+    return last;
+  },
+  setFilter: (filter) => set({ filter, checked: NONE }),
+  setCategory: (category) => set({ category, checked: NONE }),
   setSearch: (search) => set({ search }),
   setSettingsOpen: (settingsOpen, section) =>
     set({ settingsOpen, settingsSection: section ?? null }),

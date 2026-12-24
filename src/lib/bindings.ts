@@ -86,7 +86,7 @@ export const commands = {
 	saveSignature: (signature: Signature, options?: InvokeOptions) => __TAURI_INVOKE<Id>("save_signature", { signature }, options),
 	deleteSignature: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_signature", { id }, options),
 	/**  The signatures an account uses for new messages and for replies. */
-	setAccountSignatures: (account: Id, new: Id | null, reply: Id | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_account_signatures", { account, new, reply }, options),
+	setAccountSignatures: (account: Id, forNew: Id | null, forReply: Id | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_account_signatures", { account, forNew, forReply }, options),
 	listTemplates: (options?: InvokeOptions) => __TAURI_INVOKE<Template_Serialize[]>("list_templates", undefined, options),
 	/**  Creates or updates a template. Returns its id. */
 	saveTemplate: (template: Template_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Id>("save_template", { template }, options),

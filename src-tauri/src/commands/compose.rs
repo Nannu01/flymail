@@ -813,13 +813,18 @@ pub async fn delete_signature(state: State<'_, AppState>, id: Id) -> CommandResu
 pub async fn set_account_signatures(
     state: State<'_, AppState>,
     account: Id,
-    new: Option<Id>,
-    reply: Option<Id>,
+    for_new: Option<Id>,
+    for_reply: Option<Id>,
 ) -> CommandResult<()> {
     state
         .store()?
         .write(move |tx| {
-            repo::set_account_signatures(tx, account.0, new.map(|i| i.0), reply.map(|i| i.0))
+            repo::set_account_signatures(
+                tx,
+                account.0,
+                for_new.map(|i| i.0),
+                for_reply.map(|i| i.0),
+            )
         })
         .await?;
     Ok(())

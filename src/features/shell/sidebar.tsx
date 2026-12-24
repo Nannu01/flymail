@@ -21,17 +21,18 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 
 import { AccountBubble, AccountDot } from "@/components/mail/account-mark";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { startCompose } from "@/features/compose/store";
 import { useAccounts, useFolders, useSyncProgress } from "@/features/mail/data";
 import { useMail, type Section } from "@/features/mail/store";
 import type { Folder, FolderRole } from "@/features/mail/types";
 import { MOD } from "@/lib/platform";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
+import { displayKeys, keysFor } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
 export const SIDEBAR_WIDE = 232;
@@ -88,6 +89,18 @@ export function Sidebar() {
   const section = useMail((s) => s.section);
   const setSection = useMail((s) => s.setSection);
   const setSettingsOpen = useMail((s) => s.setSettingsOpen);
+  const openWizard = useMail((s) => s.openWizard);
+  const { accounts } = useAccounts();
+  const folders = useFolders();
+  const folderId = useMail((s) => s.folderId);
+  const { custom } = useSettings().shortcuts;
+  const composeKey = keysFor("compose", custom)[0];
+  const write = () => {
+    if (accounts.length === 0) openWizard();
+    // From the account being read, if there is one.
+    else
+      void startCompose({ accountId: folders.find((f) => f.key === folderId)?.accountId ?? null });
+  };
 
   return (
     <motion.nav
@@ -164,14 +177,18 @@ export function Sidebar() {
         <WithTooltip show={collapsed} label="Scrivi">
           <Button
             className={cn("w-full justify-start gap-2", collapsed && "size-10 w-10 justify-center")}
-            onClick={() => toast("La composizione arriva nella fase 3")}
+            onClick={write}
             aria-label="Scrivi"
           >
             <SquarePen />
             {!collapsed && (
               <>
                 <span>Scrivi</span>
-                <Kbd className="ml-auto bg-primary-foreground/15 text-primary-foreground">C</Kbd>
+                {composeKey && (
+                  <Kbd className="ml-auto bg-primary-foreground/15 text-primary-foreground">
+                    {displayKeys(composeKey)}
+                  </Kbd>
+                )}
               </>
             )}
           </Button>

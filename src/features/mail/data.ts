@@ -10,14 +10,18 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
+import { toast } from "sonner";
 
 import type { Cursor, Folder_Serialize } from "@/lib/bindings";
 import type { AccountColor } from "@/lib/colors";
 import { api, isTauri } from "@/lib/tauri";
+import { composeMailto, openDraft, useCompose } from "@/features/compose/store";
 
 import type { QuickFilter } from "./store";
 import {
   toSummary,
+  type BackendThread,
+  type ThreadSummary,
   type Account,
   type AccountStatus,
   type Category,
@@ -42,6 +46,7 @@ export const mailKeys = {
   imagesAllowed: ["mail", "images-allowed"] as const,
   thread: (id: number) => ["mail", "thread", id] as const,
   body: (id: number) => ["mail", "body", id] as const,
+  labels: (ids: number[]) => ["mail", "thread", "labels", ids] as const,
   sync: ["mail", "sync"] as const,
   googleClient: ["accounts", "google-client"] as const,
 };
@@ -119,6 +124,18 @@ export function useFolders(): Folder[] {
   const { accounts } = useAccounts();
   const q = useQuery({ queryKey: mailKeys.folders, queryFn: api.mail.folders });
   return useMemo(() => buildFolders(accounts, q.data ?? []), [accounts, q.data]);
+}
+
+/** The labels the user made in an account (Gmail's own folders are not among them). */
+export function useUserLabels(accountId: number | null) {
+  const q = useQuery({ queryKey: mailKeys.folders, queryFn: api.mail.folders });
+  return useMemo(
+    () =>
+      (q.data ?? [])
+        .filter((f) => f.accountId === accountId && f.role === "custom" && !f.hidden)
+        .sort((a, b) => a.name.localeCompare(b.name, "it")),
+    [q.data, accountId],
+  );
 }
 
 /** Threads of a folder, newest first, loaded in pages as the list scrolls. */
@@ -249,6 +266,20 @@ export function invalidateMail(client: QueryClient) {
   void client.invalidateQueries({ queryKey: ["mail", "thread"] });
 }
 
+/** A conversation some list or the reader has already loaded. */
+export function findThread(client: QueryClient, id: number): ThreadSummary | undefined {
+  const detail = client.getQueryData<{ thread: BackendThread }>(mailKeys.thread(id));
+  if (detail) return toSummary(detail.thread);
+  for (const [, data] of client.getQueriesData<unknown>({ queryKey: ["mail", "threads"] })) {
+    // Section previews are plain arrays of threads.
+    const row = Array.isArray(data)
+      ? (data as Partial<BackendThread>[]).find((t) => t.id === id && t.subject !== undefined)
+      : undefined;
+    if (row) return toSummary(row as BackendThread);
+  }
+  return undefined;
+}
+
 /** Subscribes to the backend's events; mounted once by the app shell. */
 export function useMailEvents() {
   const client = useQueryClient();
@@ -274,6 +305,29 @@ export function useMailEvents() {
         listen("mail-changed", changed),
         listen("accounts-changed", () => {
           void client.invalidateQueries({ queryKey: mailKeys.accounts });
+        }),
+        // A `mailto:` link in a message (src-tauri/src/navigation.rs).
+        listen<string>("compose-mailto", ({ payload }) => void composeMailto(payload)),
+        listen("drafts-changed", () => useCompose.getState().changed()),
+        listen("message-sent", () => {
+          useCompose.getState().changed();
+          toast.success("Messaggio inviato", { duration: 2500 });
+        }),
+        listen<{ draftId: number | null; detail: string }>("change-refused", ({ payload }) => {
+          const { draftId, detail } = payload;
+          if (draftId === null) {
+            toast.error("Il server ha rifiutato una modifica: l'ho annullata", {
+              description: detail,
+              duration: 10_000,
+            });
+            return;
+          }
+          toast.error("Messaggio non inviato", {
+            description: detail,
+            duration: Infinity,
+            closeButton: true,
+            action: { label: "Apri la bozza", onClick: () => void openDraft(draftId) },
+          });
         }),
         listen<SyncProgress>("sync-progress", ({ payload }) => {
           client.setQueryData<SyncProgress[]>(mailKeys.sync, (old = []) => {

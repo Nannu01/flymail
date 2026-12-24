@@ -4,6 +4,9 @@
  */
 import type {
   AppearanceSettings_Serialize,
+  ComposeSettings,
+  GestureSettings,
+  Shortcut,
   InboxSettings,
   OklchColor,
   PrivacySettings,
@@ -21,11 +24,16 @@ export type Privacy = {
   remoteImages: NonNullable<PrivacySettings["remoteImages"]>;
   avatars: AvatarSources;
 };
+export type Gestures = Omit<Required<GestureSettings>, "distance"> & { distance: number };
+export type ComposePrefs = Required<ComposeSettings>;
 export type AppSettings = {
   appearance: Appearance;
   inbox: Inbox;
   privacy: Privacy;
   updates: { autoCheck: boolean };
+  gestures: Gestures;
+  compose: ComposePrefs;
+  shortcuts: { custom: Shortcut[] };
 };
 
 export const DEFAULT_ACCENT: Accent = { l: 0.55, c: 0.19, h: 260 };
@@ -50,6 +58,22 @@ export const DEFAULT_SETTINGS: AppSettings = {
     avatars: { gravatar: true, libravatar: true, bimi: true, favicon: true },
   },
   updates: { autoCheck: true },
+  gestures: {
+    enabled: true,
+    rightShort: "toggleRead",
+    rightLong: "toggleStar",
+    leftShort: "archive",
+    leftLong: "trash",
+    distance: 1,
+    mouse: false,
+  },
+  compose: {
+    undoSeconds: 10,
+    fullScreen: false,
+    attachmentReminder: true,
+    externalWarning: false,
+  },
+  shortcuts: { custom: [] },
 };
 
 function num(value: number | null | undefined, fallback: number): number {
@@ -78,5 +102,12 @@ export function normalizeSettings(s: Partial<Settings_Serialize> | undefined): A
       avatars: { ...DEFAULT_SETTINGS.privacy.avatars, ...(s?.privacy?.avatars ?? {}) },
     },
     updates: { ...DEFAULT_SETTINGS.updates, ...(s?.updates ?? {}) },
+    gestures: {
+      ...DEFAULT_SETTINGS.gestures,
+      ...(s?.gestures ?? {}),
+      distance: num(s?.gestures?.distance, 1),
+    },
+    compose: { ...DEFAULT_SETTINGS.compose, ...(s?.compose ?? {}) },
+    shortcuts: { custom: s?.shortcuts?.custom ?? [] },
   };
 }

@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowLeft,
@@ -17,18 +18,30 @@ import { useSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
+import { Outbox } from "@/features/compose/outbox";
+
+import { BulkBar } from "./bulk-bar";
 import { CATEGORY_INFO, CATEGORY_ORDER } from "./categories";
-import { useAccounts, useCategoryCounts, useFolders, useSearch, useThreads } from "./data";
+import {
+  findThread,
+  useAccounts,
+  useCategoryCounts,
+  useFolders,
+  useSearch,
+  useThreads,
+} from "./data";
+import { listController } from "./list-controller";
 import { rowHeight } from "./row-height";
 import { SearchBar } from "./search-bar";
 import { SectionsView } from "./smart-inbox";
+import { useSticky } from "./sticky";
 import { useMail, type QuickFilter } from "./store";
 import { ThreadRow } from "./thread-row";
 import type { Account, Category, Folder } from "./types";
 
 export function ThreadList() {
   const settings = useSettings();
-  const { appearance } = settings;
+  const { appearance, gestures } = settings;
   const folderId = useMail((s) => s.folderId);
   const filter = useMail((s) => s.filter);
   const setFilter = useMail((s) => s.setFilter);
@@ -56,9 +69,16 @@ export function ThreadList() {
 
   const list = useThreads(folder, filter, activeCategory, !sections && !searching);
   const results = useSearch(searching ? query : "");
-  const { threads, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = searching
-    ? results
-    : list;
+  const {
+    threads: found,
+    isLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = searching ? results : list;
+  const threads = useSticky(found, !searching && filter === "unread" ? "keep" : "off");
+  const checkedCount = useMail((s) => s.checked.size);
+  const role = searching ? "custom" : (folder?.role ?? "custom");
   const troubled = accounts.filter(
     (a) =>
       (folder?.accountId === null || folder?.accountId === a.id) &&
@@ -116,20 +136,43 @@ export function ThreadList() {
     [sections, threads, selectedId, select, virtualizer],
   );
 
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    // React also sends here the keys pressed in the rows' context menus (portals).
-    if (!e.currentTarget.contains(e.target as Node)) return;
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === "j" || e.key === "ArrowDown") {
-      e.preventDefault();
-      move(1);
-    } else if (e.key === "k" || e.key === "ArrowUp") {
-      e.preventDefault();
-      move(-1);
-    } else if (e.key === "Escape") {
-      select(null);
-    }
-  };
+  const moveSection = useCallback(
+    (delta: number) => {
+      const groups = [
+        ...(scrollRef.current?.querySelectorAll<HTMLElement>("[data-inbox-section]") ?? []),
+      ].filter((g) => g.querySelector("[data-thread-id]"));
+      if (groups.length === 0) return false;
+      const at = groups.findIndex((g) => g.querySelector(`[data-thread-id="${selectedId}"]`));
+      const next = at < 0 ? (delta > 0 ? 0 : groups.length - 1) : at + delta;
+      const row = groups[next]?.querySelector<HTMLElement>("[data-thread-id]");
+      if (!row) return false;
+      select(Number(row.dataset.threadId));
+      row.scrollIntoView({ block: "nearest" });
+      return true;
+    },
+    [selectedId, select],
+  );
+
+  // Shortcuts and actions work on whatever this list shows.
+  const client = useQueryClient();
+  useEffect(() => {
+    listController.current = {
+      move,
+      moveSection,
+      ids: () =>
+        sections
+          ? [...(scrollRef.current?.querySelectorAll<HTMLElement>("[data-thread-id]") ?? [])].map(
+              (el) => Number(el.dataset.threadId),
+            )
+          : threads.map((t) => t.id),
+      thread: (id) => threads.find((t) => t.id === id) ?? findThread(client, id),
+      role: () => role,
+      focus: () => scrollRef.current?.focus(),
+    };
+    return () => {
+      listController.current = null;
+    };
+  }, [move, moveSection, sections, threads, role, client]);
 
   const unreadCount = folder?.unread ?? 0;
   const total = folder?.total ?? threads.length;
@@ -139,7 +182,14 @@ export function ThreadList() {
       aria-label={folder?.name ?? "Messaggi"}
       className="flex h-full min-w-0 flex-col overflow-hidden rounded-island border bg-island shadow-island"
     >
-      <header data-tauri-drag-region className="flex shrink-0 flex-col gap-2.5 px-4 pt-4 pb-3">
+      {checkedCount > 0 && <BulkBar role={role} />}
+      <header
+        data-tauri-drag-region
+        className={cn(
+          "flex shrink-0 flex-col gap-2.5 px-4 pt-4 pb-3",
+          checkedCount > 0 && "hidden",
+        )}
+      >
         <div data-tauri-drag-region className="flex items-baseline gap-2">
           <h1 className="truncate font-display text-xl font-semibold tracking-tight">
             {search !== null ? "Ricerca" : (folder?.name ?? "Posta")}
@@ -209,6 +259,7 @@ export function ThreadList() {
       {troubled.map((a) => (
         <AccountBanner key={a.id} account={a} />
       ))}
+      {folder?.role === "drafts" && search === null && <Outbox accountId={folder.accountId} />}
 
       <div
         ref={scrollRef}
@@ -216,7 +267,8 @@ export function ThreadList() {
         tabIndex={0}
         aria-label="Conversazioni"
         aria-activedescendant={selectedId !== null ? `thread-${selectedId}` : undefined}
-        onKeyDown={onKeyDown}
+        data-thread-list
+        aria-multiselectable
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 py-1.5 outline-none"
       >
         {accounts.length === 0 && !accountsLoading ? (
@@ -226,6 +278,7 @@ export function ThreadList() {
             folder={folder}
             appearance={appearance}
             inbox={settings.inbox}
+            gestures={gestures}
             accountById={accountById}
             multiAccount={multiAccount}
           />
@@ -257,6 +310,8 @@ export function ThreadList() {
                     selected={t.id === selectedId}
                     showAccount={multiAccount}
                     appearance={appearance}
+                    gestures={gestures}
+                    role={role}
                     showCategory={searching || (layout === "classic" && folder?.role === "inbox")}
                   />
                 </div>

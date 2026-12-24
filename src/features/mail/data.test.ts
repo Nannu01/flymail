@@ -14,6 +14,8 @@ const account = (id: number, label: string): Account => ({
   color: "palette:blue",
   status: "ok",
   statusDetail: null,
+  signatureNew: null,
+  signatureReply: null,
   legacy: false,
 });
 

@@ -3,7 +3,9 @@ import { useCallback } from "react";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { AccountWizard } from "@/features/accounts/account-wizard";
+import { ComposeLayer } from "@/features/compose/compose-layer";
 import { useMailEvents } from "@/features/mail/data";
+import { PickerDialog } from "@/features/mail/picker";
 import { Reader } from "@/features/mail/reader";
 import { useMail } from "@/features/mail/store";
 import { ThreadList } from "@/features/mail/thread-list";
@@ -26,7 +28,7 @@ export function AppShell() {
   return (
     <div className="flex h-full gap-2 bg-canvas p-2">
       <Sidebar />
-      <main className="min-w-0 flex-1">
+      <main className="relative min-w-0 flex-1">
         {section === "mail" && <MailSection />}
         {section === "calendar" && (
           <Placeholder icon={CalendarDays} title="Calendario" phase="5">
@@ -39,7 +41,9 @@ export function AppShell() {
             La rubrica unificata di tutti gli account, con ricerca istantanea.
           </Placeholder>
         )}
+        <ComposeLayer />
       </main>
+      <PickerDialog />
       <SettingsDialog />
       <AccountWizard />
     </div>
