@@ -367,10 +367,10 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 | Schermata | Contenuto | Componenti shadcn |
 |---|---|---|
 | **Benvenuto** | tema, "Aggiungi il primo account" | Button, Card |
-| **Aggiungi account** | 1. provider (Google, iCloud, IMAP: senza nomi di singoli gestori; i profili noti, come TimMail o PoliTo studenti, si applicano da soli in base all'indirizzo) · 2. credenziali · 3. **test di connessione** con controlli che si spuntano in diretta (DNS → TCP → TLS → login IMAP → login SMTP → CalDAV/CardDAV), errori spiegati e, se il problema è TLS, "Prova la modalità compatibilità legacy" · 4. **nome e colore** dell'account, firma | Dialog, RadioGroup, Input, Form, Progress, Alert |
+| **Aggiungi account** | 1. provider (Google, iCloud, IMAP: senza nomi di singoli gestori) · 2. indirizzo: i server si trovano da soli e si vedono prima di chiedere la password (modificabili); se la casella è di Google si passa a Google · 3. password e **prova reale** di ricezione e invio, con errori spiegati; se il problema è TLS si dice quale ("offre solo DHE con chiave a 1024 bit") e si propone la modalità legacy per quell'account · 4. **nome e colore** | Dialog, Input, Select |
 | **Ricerca** | campo con suggerimenti di operatori e contatti; i filtri riconosciuti diventano chip | Command, Badge |
-| **Account → Connessione** | server, sicurezza, autenticazione, interruttore **Modalità compatibilità legacy** con avviso di due righe e opzioni | Switch, Select, Input, Alert |
-| **Account → Diagnostica** | ultimo report TLS (protocollo, cifrario, scambio chiavi, certificati e impronte), **Esegui sonda** con tabella dei tentativi e configurazione suggerita | Table, Badge, Collapsible |
+| **Account → Connessione** | server, sicurezza, nome utente, password (vuota = invariata), interruttore **Modalità compatibilità legacy** con avviso di due righe e opzioni; "Prova e salva" non salva nulla che non funzioni | Dialog, Tabs, Switch, Select, Input |
+| **Account → Diagnostica** | ultimo report TLS (protocollo, cifrario, scambio chiavi, certificati e impronte), **Esegui sonda** con l'elenco dei tentativi e il motivo | Tabs |
 | **Agenti → Profili** | card per profilo; "Nuovo profilo" mostra il token una volta e gli snippet per Claude Desktop e Claude Code | Card, Dialog |
 | **Profilo → Permessi** | matrice account × (Posta, Calendario, Contatti) con il livello per cella; interruttore "Accesso completo senza conferma" con due righe di spiegazione; "Può eliminare definitivamente"; limiti di frequenza; ruota/revoca token | Table, Select, Switch, AlertDialog |
 | **Agenti → Attività** | registro con filtri (profilo, tool, esito, periodo), dettaglio, "Annulla" dove possibile | Table, Select, Calendar, Sheet |

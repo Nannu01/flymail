@@ -86,7 +86,8 @@ CREATE TABLE account_servers (
   last_tls_report TEXT,                        -- JSON TlsReport dell'ultima connessione
   UNIQUE (account_id, role)
 );
--- Il segreto (password, password per app) è nel portachiavi: chiave "<account_id>:<role>-password".
+-- Il segreto (password, password per app) è nel portachiavi: chiave "<account_id>:<role>-password";
+-- quella SMTP c'è solo se è diversa da quella IMAP.
 -- Il refresh token OAuth è in "<account_id>:oauth-refresh".
 
 -- Impronte certificati per il TOFU (solo account legacy con verifica 'tofu').
@@ -105,15 +106,13 @@ CREATE TABLE tls_pins (
 );
 ```
 
-Esempio di `legacy_config`:
+Esempio di `legacy_config` (JSON di `LegacyTls`):
 
 ```json
 {
-  "min_protocol": "tls1_2",          // "tls1" | "tls1_1" | "tls1_2"
-  "max_protocol": null,
-  "security_level": 1,               // 0..2 (SECLEVEL di OpenSSL)
-  "cipher_list": "DEFAULT:@SECLEVEL=1",
-  "load_legacy_provider": false,
+  "minVersion": "tls12",             // "tls10" | "tls11" | "tls12" | "tls13"
+  "secLevel": 1,                     // 0..2 (SECLEVEL di OpenSSL)
+  "ciphers": "",                     // vuoto: tutti quelli che il livello ammette
   "verify": "strict"                 // "strict" | "tofu" | "none"
 }
 ```
@@ -125,7 +124,7 @@ CREATE TABLE folders (
   id             INTEGER PRIMARY KEY,
   account_id     INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   kind           TEXT NOT NULL CHECK (kind IN ('folder','label')),  -- label = Gmail
-  remote_id      TEXT NOT NULL,                -- percorso IMAP (UTF-7 decodificato) o ID etichetta Gmail
+  remote_id      TEXT NOT NULL,                -- ruolo ('INBOX', 'SENT'…), 'f:'+percorso, o ID etichetta Gmail
   name           TEXT NOT NULL,                -- nome mostrato
   parent_id      INTEGER REFERENCES folders(id) ON DELETE CASCADE,
   delimiter      TEXT,
@@ -146,6 +145,31 @@ CREATE TABLE folders (
   UNIQUE (account_id, remote_id)
 );
 CREATE INDEX folders_role ON folders(account_id, role);
+
+-- Migrazione 0005 (IMAP): percorso sul server, NULL per le etichette Gmail e le cartelle che il
+-- server non ha ancora; conteggio all'ultimo giro; fin dove è arrivato lo storico.
+ALTER TABLE folders ADD COLUMN path TEXT;
+ALTER TABLE folders ADD COLUMN exists_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE folders ADD COLUMN headers_below INTEGER;
+ALTER TABLE folders ADD COLUMN bodies_below INTEGER;
+
+-- Le copie di un messaggio sul server. `message_folders` è ciò che vede l'utente: le copie più
+-- le modifiche ancora in coda.
+CREATE TABLE imap_copies (
+  folder_id  INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+  uid        INTEGER NOT NULL,
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  seen INTEGER NOT NULL DEFAULT 0, flagged INTEGER NOT NULL DEFAULT 0, draft INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (folder_id, uid)
+) WITHOUT ROWID;
+
+-- Conversazioni IMAP: ogni Message-ID nominato da un messaggio porta al suo thread.
+CREATE TABLE thread_refs (
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  msgid      TEXT NOT NULL,
+  thread_id  INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  PRIMARY KEY (account_id, msgid)
+) WITHOUT ROWID;
 
 CREATE TABLE threads (
   id               INTEGER PRIMARY KEY,
@@ -174,7 +198,7 @@ CREATE TABLE messages (
   id              INTEGER PRIMARY KEY,
   account_id      INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   thread_id       INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
-  remote_id       TEXT,                        -- ID messaggio Gmail; NULL per IMAP (usa message_folders.uid)
+  remote_id       TEXT,                        -- ID messaggio Gmail; per IMAP impronta delle intestazioni
   message_id_hdr  TEXT,                        -- header Message-ID (senza <>)
   in_reply_to     TEXT,
   references_hdr  TEXT,                        -- JSON array

@@ -126,7 +126,7 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 
 **Correzioni della 0.3.1** (dopo la prova dell'utente): swipe eseguiti solo quando le dita lasciano il trackpad e annullati tornando indietro, bozze e inviati che si cancellano davvero, "Lette" senza limite, colori degli account più distinti, icone colorate, "Ricorda dopo". Il segnale del trackpad è provato con eventi di sistema simulati; restano da provare il gesto con le dita e il cestino delle bozze con un Gmail vero.
 
-## Fase 4 — Altri account e modalità legacy ☐
+## Fase 4 — Altri account e modalità legacy ◐
 
 **Contenuto**: **posta unificata multi-account** con il colore di ogni account accanto ai messaggi; provider IMAP + SMTP generico (IDLE, CONDSTORE/QRESYNC, fallback senza estensioni); autodiscovery; iCloud; profili TimMail e PoliTo studenti; crate `tls-legacy`, TOFU, diagnostica e sonda; test Docker.
 
@@ -139,6 +139,16 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 6. Autodiscovery: inserendo solo l'indirizzo, la procedura trova i server per iCloud, TimMail e almeno un provider generico (es. un dominio Fastmail o Libero in un test con risposte registrate).
 7. Cambio di `UIDVALIDITY` simulato sul server di test → la cartella si risincronizza senza duplicati.
 8. Nella posta unificata con Gmail, iCloud, TimMail e PoliTo ogni messaggio mostra il colore del suo account (striscia, puntino o anello secondo l'impostazione); la Smart Inbox funziona anche sugli account IMAP (senza categorie del provider).
+
+**Stato al 2026-12-24** (pubblicata come 0.4.0; i criteri con login reale aspettano le password dell'utente)
+
+- **Criterio 5 ✔** in locale: i 5 scenari contro Dovecot e Postfix veri (`tests/docker/run.sh`), più un messaggio seguito dall'invio all'arrivo via IDLE, spostato e riletto da un secondo computer. Non girano su GitHub, che fa solo la build.
+- **Criterio 6 ✔**: dal solo indirizzo trova i server di TIM, Fastmail, Libero e PoliTo studenti (rete vera, `discover_real.rs`), iCloud senza chiedere a nessuno, e riconosce Gmail.
+- **Criterio 7 ✔**: `a_renumbered_folder_makes_no_duplicates`.
+- **Criteri 1–4 ◐**: con i server veri di iCloud, TIM e PoliTo è stata provata la connessione (rustls per tutti, legacy solo per l'IMAP di PoliTo, con `TLSv1.2`, `DHE-RSA-AES256-GCM-SHA384`, `DH 1024 bit`), senza login. **Da provare con gli account dell'utente**: lettura, invio, azioni, arrivo entro 10 s su iCloud, polling su TimMail.
+- **Criterio 8 ◐**: colori e Smart Inbox usano lo stesso codice per tutti gli account; da vedere con caselle IMAP vere.
+- **App nativa** su macOS contro Dovecot e Postfix di prova: rifiuto del DHE a 1024 bit con proposta legacy, password errata, collegamento, invio, arrivo via IDLE 0,3 s dopo la fine di «Annulla invio», archiviazione e annullamento.
+- Sync, azioni, annullamento, bozze e invio sono provati con un server in memoria, con e senza estensioni (`imap_sync.rs`).
 
 ## Fase 5 — Calendario e contatti ☐
 

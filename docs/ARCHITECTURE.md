@@ -138,19 +138,19 @@ app  ← tutti
 ### 4.3 `net` e `tls-legacy` — trasporto
 
 ```rust
-pub enum TlsPolicy {
-    Modern,                 // rustls + rustls-platform-verifier, TLS 1.2+, cifrari rustls
-    Legacy(LegacyTlsConfig) // OpenSSL vendored, opzioni permissive per account
-}
-pub enum Security { Implicit, StartTls, Plain /* solo per test locali */ }
+// core: configurazione salvata per ogni server
+pub struct ServerConfig { host, port, security, username, auth, legacy: Option<LegacyTls> }
+pub enum Security { Implicit, Starttls, Plain /* solo verso questo computer, per i test */ }
 
-pub async fn connect(host, port, security, policy) -> Result<(BoxedStream, TlsReport)>;
+// net: `legacy = None` → rustls, `Some` → OpenSSL. Nessun ripiego automatico fra i due.
+pub async fn connect(&ServerConfig, Protocol, pin) -> Result<Connection { stream, report, greeted }>;
+pub async fn probe(&ServerConfig, Protocol) -> Result<ProbeResult>;   // mai credenziali
 ```
 
 - **Moderno**: `tokio-rustls` + `rustls-platform-verifier` (usa il trust store del sistema, quindi anche CA aggiunte dall'utente). TLS 1.2 e 1.3, solo cifrari AEAD con ECDHE.
-- **Legacy**: `openssl` (feature `vendored`, quindi stessa versione OpenSSL 3.x su Mac e Windows, indipendente dal sistema) + `tokio-openssl`. Opzioni per account: versione minima/massima, `SECLEVEL`, lista cifrari, caricamento del *legacy provider* di OpenSSL 3 se serve, verifica del certificato `strict | tofu | none`. Dettagli e rischi in [SECURITY.md](SECURITY.md#3-modalità-compatibilità-legacy).
+- **Legacy**: `openssl` (feature `vendored`, quindi stessa versione, 4.1, su Mac e Windows, indipendente dal sistema) + `tokio-openssl`. Opzioni per account: versione minima/massima, `SECLEVEL`, lista cifrari, verifica del certificato `strict | tofu | none`. Dettagli e rischi in [SECURITY.md](SECURITY.md#3-modalità-compatibilità-legacy).
 - **STARTTLS** è gestito in `net` per IMAP (`a STARTTLS`) e SMTP (`EHLO` → `STARTTLS` → `EHLO`) prima dell'handshake, così entrambi i backend TLS lo supportano.
-- **`TlsReport`** (diagnostica): protocollo negoziato, cifrario, scambio di chiavi e dimensione (es. "DH 1024 bit"), catena dei certificati con impronte SHA-256, esito della verifica, durata dell'handshake, errore OpenSSL/rustls tradotto in italiano comprensibile. Il pannello "Diagnostica connessione" esegue anche una **sonda** che prova TLS 1.3 → 1.0 e diversi `SECLEVEL` e suggerisce la configurazione minima che funziona.
+- **`TlsReport`** (diagnostica): protocollo negoziato, cifrario, scambio di chiavi e dimensione (es. "DH 1024 bit"), catena dei certificati con impronte SHA-256, esito della verifica, libreria usata. Il pannello "Diagnostica connessione" esegue anche una **sonda** che prova TLS 1.3 → 1.0 e diversi `SECLEVEL` e suggerisce la configurazione minima che funziona.
 
 ### 4.4 `mail` — provider di posta
 
@@ -164,14 +164,15 @@ pub async fn connect(host, port, security, policy) -> Result<(BoxedStream, TlsRe
 **Componenti:**
 
 - **IMAP di Gmail** (storico completo, `mail/src/gmail/bulk.rs`): un client minimo nostro, vedi §8.
-- **IMAP generico** (fase 4): `async-imap` (generico su qualsiasi `AsyncRead + AsyncWrite`, quindi funziona sia sopra rustls che sopra OpenSSL; maturo, usato da Delta Chat su migliaia di server eterogenei). Per estensioni non coperte (es. `SELECT ... (QRESYNC ...)`, `ENABLE QRESYNC`) si usano comandi raw con parsing dedicato.
-- **SMTP**: client `mail-send` (Stalwart), generico sullo stream; se in fase 3 risultasse troppo rigido, fallback su un client SMTP minimale nostro (~400 righe: EHLO, STARTTLS, AUTH PLAIN/LOGIN/CRAM-MD5/XOAUTH2, PIPELINING, dot-stuffing). **`lettre` scartato** per il trasporto perché lega il TLS ai propri backend (rustls/native-tls/boring) e non accetterebbe il nostro stream OpenSSL legacy.
+- **IMAP generico** (`mail/src/imap/`): lo stesso client usato per lo storico di Gmail, esteso con `LIST` SPECIAL-USE, `STORE`, `MOVE`/`COPYUID`, `APPEND`, `CREATE`, `IDLE`, `CONDSTORE` e i meccanismi PLAIN, LOGIN e CRAM-MD5. Funziona anche con server senza estensioni.
+- **SMTP** (`mail/src/smtp.rs`): client nostro, sullo stesso stream moderno o legacy. Se la connessione cade dopo il punto finale l'esito è incerto: si cerca il messaggio in Inviati e **non si reinvia mai da soli**.
+- **`Provider`** (`mail/src/provider.rs`): Gmail e IMAP dietro la stessa interfaccia (sync, storico, coda, testi, allegati, bozze); il supervisore e i comandi non distinguono il protocollo.
 - **MIME**: `mail-parser` per leggere (gestisce bene charset vecchi e MIME malformato), `mail-builder` per costruire (multipart/alternative HTML + testo, allegati, inline `cid:`, header `In-Reply-To`/`References`).
 - **Sanitizzazione HTML**: `ammonia` con allowlist stretta (vedi [SECURITY.md](SECURITY.md#4-rendering-sicuro-delle-email)), più una passata che riscrive le immagini remote in segnaposto e rimuove i pixel di tracciamento noti.
-- **Threading**: Gmail fornisce `threadId`. Per IMAP: algoritmo JWZ semplificato su `Message-ID` / `In-Reply-To` / `References`, con fallback su oggetto normalizzato solo entro 7 giorni (per evitare thread "Re: info" giganti).
-- **Autodiscovery** (account generici): 1) database ISPDB di Thunderbird, 2) `autoconfig.<dominio>` e `/.well-known/autoconfig`, 3) record SRV RFC 6186 (`_imaps._tcp`, `_submission._tcp`) con `hickory-resolver`, 4) euristiche sull'MX. Poi **test di connessione reale** prima di salvare.
+- **Threading**: Gmail fornisce `threadId`. Per IMAP: `Message-ID` / `In-Reply-To` / `References` in `thread_refs`; le conversazioni si uniscono in qualunque ordine arrivino i messaggi. L'oggetto da solo non basta mai a unirli.
+- **Autodiscovery** (`mail/src/discover.rs`): 1) iCloud, noto; 2) `autoconfig.<dominio>`, `/.well-known/autoconfig` e il database di Thunderbird, solo via HTTPS; 3) record MX (Google, iCloud, o il gestore cercato nel database); 4) SRV RFC 6186; 5) i nomi usuali (`imap.`, `mail.`, `smtp.`) provati davvero. Esce **solo il dominio**, mai l'indirizzo. I server trovati si mostrano prima di chiedere la password, poi **test di connessione reale** a entrambi prima di salvare.
 
-**Profili preconfigurati** (modificabili; verificati con prove reali il 2026-12-20, vedi [SECURITY.md](SECURITY.md#32-prove-reali-sui-server)):
+**Server dei gestori usati** (trovati da soli dall'indirizzo; verificati con prove reali il 2026-12-20 e il 2026-12-24, vedi [SECURITY.md](SECURITY.md#32-prove-reali-sui-server)):
 
 | Profilo | IMAP | SMTP | TLS | Note |
 |---|---|---|---|---|
@@ -199,11 +200,14 @@ Idle → Connecting → InitialSync → Incremental ⇄ Waiting(IDLE | timer) �
 
 **Errori mostrati**: una sync fallita si ritenta da sola; l'avviso compare dopo 3 tentativi falliti di fila, mai per i limiti di frequenza né per le interruzioni dello storico.
 
-**IMAP:**
-1. `LIST` con `SPECIAL-USE` (o euristiche sui nomi: "Sent", "Posta inviata", "Cestino"…) per assegnare i ruoli.
-2. Per cartella: controllo `UIDVALIDITY` (se cambia → svuota la cache di quella cartella e risincronizza).
-3. Con **QRESYNC**: `SELECT … (QRESYNC (uidvalidity modseq))` restituisce modifiche ed eliminazioni (`VANISHED`) in un colpo. Con solo **CONDSTORE**: `UID FETCH 1:* (FLAGS) (CHANGEDSINCE modseq)` + `UID SEARCH ALL` per le eliminazioni. Senza estensioni (es. TimMail): nuovi messaggi da `UIDNEXT`, flag e eliminazioni ricontrollati a finestre (ultimi 2000 UID a ogni ciclo, tutta la cartella ogni ora).
-4. **IDLE** su una connessione dedicata alla INBOX; le altre cartelle a polling (2–15 min, adattivo). Massimo 3 connessioni contemporanee per account.
+**IMAP** (`imap/sync.rs`):
+1. `LIST` con `SPECIAL-USE` (o i nomi più comuni in italiano e inglese) assegna i ruoli. Una cartella con un ruolo che sul server manca (di solito Archivio) si crea quando serve.
+2. **Un messaggio, una riga**: l'identità è un'impronta di `Message-ID`, data, mittente e oggetto. `imap_copies` dice dove sono le sue copie sul server, `message_folders` quello che si vede, cioè le copie più le modifiche ancora in coda. Uno spostamento fatto altrove o un cambio di `UIDVALIDITY` quindi non creano duplicati.
+3. A ogni giro: Posta in arrivo, Bozze e Inviati; le altre cartelle ogni minuto. `STATUS` dice se è cambiato qualcosa. I nuovi arrivano da `UIDNEXT`; i flag con **CONDSTORE** (`CHANGEDSINCE`) oppure, senza, confrontando gli ultimi 500 messaggi a ogni giro e tutti ogni 15 minuti; le eliminazioni si cercano solo se il conteggio non torna.
+4. *Storico*: tutta la posta di tutte le cartelle, dal messaggio più recente, prima intestazioni e poi testi, riprendendo da dove era rimasto.
+5. **IDLE** sulla Posta in arrivo; senza, un controllo ogni 20 s con la finestra attiva e ogni 60 s altrimenti. Al massimo 3 connessioni per account (sync, storico, coda e aperture).
+6. *Azioni*: un messaggio sta in una cartella, quindi etichettare significa spostare. L'operazione annota tutte le cartelle lasciate e l'annullamento lo riporta esattamente lì. Le modifiche uguali si inviano insieme; quelle rifiutate dal server tornano indietro da sole.
+7. *Bozze*: ogni salvataggio carica una copia nuova ed elimina la precedente (IMAP non sa modificare un messaggio). *Inviati*: la copia si aggiunge solo se il server non l'ha già messa.
 
 **Coda delle operazioni (OpQueue)**: tabella `pending_ops`. Un'azione (archivia, sposta, flag, invia, crea evento…) fa in **una transazione**: aggiornamento ottimistico del DB + inserimento dell'operazione. Un worker per account le esegue in ordine (per oggetto), con retry esponenziale; gli errori permanenti (es. messaggio sparito) annullano la modifica locale e notificano la UI.
 
@@ -400,3 +404,7 @@ Il dataset sintetico è in `crates/store/src/synthetic.rs` (feature `synthetic`,
 - 2026-12-24 — **"Ricorda dopo" locale** (tabella `snoozes`): né le API di Gmail né IMAP permettono di impostarlo. Al ritorno la conversazione diventa non letta anche sul server, altrimenti finirebbe fra le lette.
 - 2026-12-24 — **Cestinare una bozza di Gmail**: Gmail cambia l'id del messaggio a ogni salvataggio, quindi l'operazione ricorda l'id della bozza e cerca il messaggio attuale. Se Gmail rifiuta di spostarla nel cestino, la bozza viene eliminata, come fa il suo sito: in quel caso non è recuperabile.
 - 2026-12-24 — **Cestino e spam escludono le altre cartelle**: Gmail lascia le etichette sui messaggi cestinati, ma l'app non li mostra più in Inviati, Bozze, Speciali o nelle etichette.
+- 2026-12-24 — **Client IMAP e SMTP nostri** invece di `async-imap` e `mail-send`: il client IMAP dello storico di Gmail copriva già il parsing, e servivano il controllo del momento in cui un invio diventa incerto e lo stesso stream per rustls e OpenSSL. Provati contro Dovecot e Postfix veri (`tests/docker`).
+- 2026-12-24 — **Identità dei messaggi IMAP dalle intestazioni** (SHA-256 troncato a 128 bit), non dall'UID: è ciò che evita i duplicati quando un messaggio cambia cartella o il server rinumera. Due messaggi con le quattro intestazioni identiche sono lo stesso messaggio.
+- 2026-12-24 — **Niente ripiego automatico sulla modalità legacy**: se il TLS moderno fallisce la procedura guidata prova che cosa accetta il server, senza credenziali, spiega il motivo e propone la configurazione più sicura che funziona. La decisione resta all'utente.
+- 2026-12-24 — **Limite noto**: il numero di messaggi non letti di un account IMAP è calcolato sui messaggi già scaricati, quindi cresce mentre arriva lo storico.

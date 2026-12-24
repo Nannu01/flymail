@@ -68,12 +68,12 @@ Le prove vanno ripetute in fase 4 con login reale: i server cambiano nel tempo, 
 ### 3.3 Come funziona
 
 - **Per account e per ruolo** (IMAP e SMTP separatamente): la modalità è **disattivata di default**. Si attiva in *Impostazioni → Account → Connessione → Modalità compatibilità legacy*, con un avviso di due righe e nessun ostacolo ulteriore.
-- **Backend separato**: crate `tls-legacy`, OpenSSL 3.x compilato da sorgente (`openssl` con feature `vendored`), identico su macOS e Windows. Gli account non legacy **non passano mai** da questo codice: la scelta del backend è fatta in `net` in base a `tls_mode` del server, non per tentativi. Un fallimento rustls **non** ripiega automaticamente su OpenSSL.
-- **Opzioni** (`LegacyTlsConfig`):
+- **Backend separato**: crate `tls-legacy`, OpenSSL 4.1 compilato da sorgente (`openssl` con feature `vendored`), identico su macOS e Windows. Gli account non legacy **non passano mai** da questo codice: la scelta del backend è fatta in `net` in base a `tls_mode` del server, non per tentativi. Un fallimento rustls **non** ripiega automaticamente su OpenSSL.
+- **Opzioni** (`LegacyTls`):
   - versione minima del protocollo: TLS 1.0, 1.1, 1.2 (la massima resta 1.3 se il server la offre);
-  - `SECLEVEL` 0, 1 o 2 e lista cifrari libera (preset: "compatibile" = `ALL:@SECLEVEL=0`). Nota: in OpenSSL 3 TLS 1.0/1.1 richiedono `SECLEVEL=0` (per via delle firme SHA-1);
-  - caricamento del *legacy provider* di OpenSSL 3 (serve solo per algoritmi rimossi dal provider default; per i cifrari TLS 3DES e CBC non è necessario). RC4 richiede OpenSSL compilato con `enable-weak-ssl-ciphers`: **non incluso** di default; se un server lo richiedesse davvero si valuterà una build dedicata;
-  - verifica certificato: `strict` (catena + nome host), `tofu` (accetta certificati scaduti, self-signed o con nome diverso, ma memorizza l'impronta SPKI al primo uso e blocca la connessione se cambia, mostrando vecchia e nuova impronta con un pulsante "Accetta la nuova"), `none` (nessuna verifica; sconsigliato, etichettato come tale);
+  - `SECLEVEL` 0, 1 o 2 e lista cifrari libera (preset: "compatibile" = `ALL:@SECLEVEL=0`). Nota: in OpenSSL TLS 1.0/1.1 richiedono `SECLEVEL=0` (per via delle firme SHA-1);
+  - algoritmi rimossi da OpenSSL (RC4) **non** inclusi: se un server li richiedesse davvero si valuterà una build dedicata;
+  - verifica certificato: `strict` (catena + nome host), `tofu` (accetta certificati scaduti, self-signed o con nome diverso, ma memorizza l'impronta SPKI al primo uso e blocca la connessione se cambia, mostrando la nuova impronta con un pulsante per accettarla: vale solo quella mostrata), `none` (nessuna verifica; sconsigliato, etichettato come tale);
   - STARTTLS o SSL implicito, porte libere;
   - autenticazione: PLAIN, LOGIN, CRAM-MD5 (solo se il server non offre altro, mai scelta in automatico quando ce n'è una migliore su canale cifrato).
 - **UI**: badge "Legacy" accanto all'account nella sidebar e nelle impostazioni; pannello *Diagnostica connessione* con versione TLS, cifrario, scambio di chiavi e dimensione, catena e impronte, esito della verifica, errore tradotto, e una **sonda** che prova automaticamente le combinazioni (TLS 1.3 → 1.0 × SECLEVEL 2 → 0) e suggerisce quella più sicura che funziona.
@@ -93,12 +93,12 @@ Più nel dettaglio:
 
 ### 3.5 Test
 
-Test di integrazione (`tests/docker/`, eseguiti in CI su Linux):
+Test di integrazione con Dovecot e Postfix veri: `tests/docker/run.sh` (serve Docker) avvia i server, solo su `127.0.0.1`, ed esegue `crates/mail/tests/docker.rs`. **Superati il 2026-12-24.**
 
 1. **Dovecot "PoliTo-like"**: TLS 1.2 solo DHE con parametri DH 1024 → la modalità moderna fallisce con errore leggibile; la legacy con `SECLEVEL=1` si collega, fa login, `SELECT INBOX`, `FETCH`.
 2. **Dovecot TLS 1.0**: `ssl_min_protocol = TLSv1`, `ssl_cipher_list = ALL:@SECLEVEL=0`, massimo TLS 1.0 → legacy con `min_protocol=tls1, SECLEVEL=0` funziona; il report dice `TLSv1`.
 3. **Certificato self-signed**: `strict` fallisce; `tofu` si collega e salva il pin; certificato sostituito → connessione bloccata con evento "impronta cambiata".
-4. **Postfix con TLS vecchio** (o `stunnel` davanti a Postfix): invio SMTP legacy con `AUTH LOGIN`.
+4. **Postfix con TLS 1.0**: invio SMTP legacy con `AUTH LOGIN`.
 5. **Non regressione**: un account moderno verso il server TLS 1.0 deve **fallire**, a dimostrazione che il legacy non contamina gli altri.
 
 ---
