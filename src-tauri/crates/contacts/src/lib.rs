@@ -1,4 +1,4 @@
-//! Contatti: People API, CardDAV, vCard e servizio avatar.
-//!
-//! Implementato nella fase 2 (vedi `docs/ROADMAP.md`). In fase 1 il crate esiste solo
-//! per fissare la struttura del workspace e le dipendenze tra moduli.
+//! Contacts and sender pictures. The avatar service is here since phase 2; the address book
+//! (People API, `CardDAV`, vCard) arrives in phase 5 (`docs/ROADMAP.md`).
+
+pub mod avatar;
