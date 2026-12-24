@@ -1,17 +1,23 @@
 /**
  * Shows a sanitized message body in an isolated iframe (docs/SECURITY.md §4):
- * - `srcdoc` + `sandbox="allow-same-origin"`: no scripts, forms, popups or navigation run
- *   inside; the parent can still measure the height and catch link clicks;
+ * - `srcdoc` + `sandbox="allow-same-origin allow-popups"`: no scripts, forms or navigation run
+ *   inside; the parent can still measure the height;
  * - a second, stricter CSP inside the document: images only from data: and the app's own
  *   protocols (the backend fetches remote images, when the user allows them);
- * - links open in the system browser, never in the WebView.
+ * - links open in the system browser, never in the WebView. They ask for a new window, which
+ *   `src-tauri/src/navigation.rs` turns into the browser or a new message.
+ *
+ * WebKit (macOS) runs no event listener inside a frame without scripts, not even ours: the
+ * clicks and keys of a message never reach the app. So the keyboard goes back to the app right
+ * after a click on the message; the selected text stays, and is copied from here.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
 
+import { composeMailto } from "@/features/compose/store";
 import { openExternal } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
+import { linkTitle } from "./link-title";
 import type { MessageBody } from "./types";
 
 const FRAME_CSP = [
@@ -46,6 +52,7 @@ pre{white-space:pre-wrap}
 }
 
 export function MessageFrame({ body, title }: { body: MessageBody; title: string }) {
+  const host = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const probe = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(80);
@@ -80,14 +87,22 @@ export function MessageFrame({ body, title }: { body: MessageBody; title: string
       measure();
       observer = new ResizeObserver(measure);
       observer.observe(doc.documentElement);
-      doc.addEventListener("click", (e) => {
+      for (const a of doc.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.title = linkTitle(a.textContent ?? "", a.href);
+      }
+      // Where listeners do run (Chromium) the link is opened from here.
+      const follow = (e: Event) => {
         const a = (e.target as Element | null)?.closest?.("a[href]");
         if (!a) return;
         e.preventDefault();
         const href = a.getAttribute("href") ?? "";
         if (/^https?:\/\//i.test(href)) openExternal(href);
-        else if (/^mailto:/i.test(href)) toast("La composizione arriva nella fase 3");
-      });
+        else if (/^mailto:/i.test(href)) void composeMailto(href);
+      };
+      doc.addEventListener("click", follow);
+      doc.addEventListener("auxclick", follow);
     };
     iframe.addEventListener("load", onLoad);
     return () => {
@@ -96,8 +111,72 @@ export function MessageFrame({ body, title }: { body: MessageBody; title: string
     };
   }, [srcDoc]);
 
+  useEffect(() => {
+    const iframe = frame.current;
+    const home = host.current;
+    if (!iframe || !home) return;
+    let tabbedAt = -Infinity;
+    let timer: number | undefined;
+    const selection = () => iframe.contentDocument?.getSelection() ?? null;
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Tab") tabbedAt = performance.now();
+    };
+    const onBlur = () => {
+      // With Tab the user is going through the links of the message: leave them there.
+      if (document.activeElement !== iframe || performance.now() - tabbedAt < 100) return;
+      let last: string | null = null;
+      window.clearInterval(timer);
+      timer = window.setInterval(() => {
+        if (document.activeElement !== iframe) {
+          window.clearInterval(timer);
+          return;
+        }
+        // Not while the selection is still growing.
+        const now = selection()?.toString() ?? "";
+        if (now === last) {
+          window.clearInterval(timer);
+          home.focus({ preventScroll: true });
+          window.focus();
+        }
+        last = now;
+      }, 200);
+    };
+    const onCopy = (e: ClipboardEvent) => {
+      const chosen = selection();
+      if (document.activeElement !== home || !chosen || chosen.isCollapsed) return;
+      if (e.type === "copy") {
+        const holder = document.implementation.createHTMLDocument("").createElement("div");
+        holder.append(chosen.getRangeAt(0).cloneContents());
+        e.clipboardData?.setData("text/plain", chosen.toString());
+        e.clipboardData?.setData("text/html", holder.innerHTML);
+      }
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("copy", onCopy);
+    // WebKit enables Copy only when this one is taken too.
+    document.addEventListener("beforecopy", onCopy as EventListener);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("copy", onCopy);
+      document.removeEventListener("beforecopy", onCopy as EventListener);
+    };
+  }, [srcDoc]);
+
+  /** After a click on the message, ⌘A selects its text and not the conversations. */
+  const selectAll = (e: React.KeyboardEvent) => {
+    const doc = frame.current?.contentDocument;
+    if (!doc || e.key.toLowerCase() !== "a" || !(e.metaKey || e.ctrlKey)) return;
+    e.preventDefault();
+    doc.getSelection()?.selectAllChildren(doc.body);
+  };
+
   return (
-    <>
+    <div ref={host} tabIndex={-1} className="outline-none" onKeyDown={selectAll}>
       <div ref={probe} aria-hidden className="hidden">
         <span className="t-text text-foreground/90" />
         <span className="t-link text-primary" />
@@ -107,7 +186,7 @@ export function MessageFrame({ body, title }: { body: MessageBody; title: string
         <iframe
           ref={frame}
           title={title}
-          sandbox="allow-same-origin"
+          sandbox="allow-same-origin allow-popups"
           srcDoc={srcDoc}
           referrerPolicy="no-referrer"
           style={{ height }}
@@ -117,6 +196,6 @@ export function MessageFrame({ body, title }: { body: MessageBody; title: string
           )}
         />
       )}
-    </>
+    </div>
   );
 }

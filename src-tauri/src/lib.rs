@@ -4,6 +4,7 @@ mod avatars;
 mod commands;
 mod error;
 mod logs;
+mod navigation;
 mod protocols;
 mod state;
 mod sync;
@@ -123,6 +124,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .plugin(navigation::plugin())
         // Save dialogs for attachments, opened by the backend only (no frontend permission).
         .plugin(tauri_plugin_dialog::init())
         // Driven only by the backend (`commands::updates`): no updater permission is granted
