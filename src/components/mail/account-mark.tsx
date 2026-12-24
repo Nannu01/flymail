@@ -1,4 +1,4 @@
-import { accountColorCss } from "@/lib/colors";
+import { accountColorCss, accountInkCss } from "@/lib/colors";
 import { cn } from "@/lib/utils";
 import type { Account } from "@/features/mail/types";
 
@@ -14,7 +14,6 @@ export function AccountDot({ account, className }: { account: Account; className
 
 /** Account icon for the collapsed sidebar: colored circle with the first letter of the name. */
 export function AccountBubble({ account, size = 28 }: { account: Account; size?: number }) {
-  const color = accountColorCss(account.color);
   return (
     <span
       aria-hidden
@@ -22,9 +21,8 @@ export function AccountBubble({ account, size = 28 }: { account: Account; size?:
       style={{
         width: size,
         height: size,
-        color,
-        background: `color-mix(in oklch, ${color} 16%, transparent)`,
-        boxShadow: `inset 0 0 0 1.5px color-mix(in oklch, ${color} 55%, transparent)`,
+        color: accountInkCss(account.color),
+        background: accountColorCss(account.color),
       }}
     >
       {account.label[0]}
@@ -35,7 +33,7 @@ export function AccountBubble({ account, size = 28 }: { account: Account; size?:
 export function AccountBadge({ account }: { account: Account }) {
   return (
     <span className="inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-xs text-muted-foreground">
-      <AccountDot account={account} className="size-2" />
+      <AccountDot account={account} className="size-2.5" />
       {account.label}
     </span>
   );

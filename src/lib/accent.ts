@@ -1,4 +1,4 @@
-import { ACCOUNT_PALETTE } from "@/lib/colors";
+import { ACCOUNT_PALETTE, type PaletteId } from "@/lib/colors";
 import { contrastRatio, type Oklch } from "@/lib/oklch";
 import { DEFAULT_ACCENT } from "@/lib/settings-model";
 
@@ -17,9 +17,25 @@ export function accessibleAccent(h: number, c: number = DEFAULT_ACCENT.c): Oklch
   return { l, c, h };
 }
 
+/** Hues of the accents: unlike the account colors they share lightness and chroma. */
+const HUES: Record<PaletteId, number> = {
+  blue: 260,
+  indigo: 280,
+  violet: 305,
+  fuchsia: 330,
+  pink: 0,
+  red: 25,
+  orange: 50,
+  amber: 75,
+  lime: 125,
+  green: 150,
+  teal: 195,
+  slate: 240,
+};
+
 /** Accent swatches offered in Settings → Appearance. */
 export const ACCENT_CHOICES = ACCOUNT_PALETTE.map((p) => ({
   id: p.id,
   name: p.name,
-  color: accessibleAccent(p.hue, "chroma" in p ? p.chroma + 0.03 : DEFAULT_ACCENT.c),
+  color: accessibleAccent(HUES[p.id], p.id === "slate" ? 0.06 : DEFAULT_ACCENT.c),
 }));

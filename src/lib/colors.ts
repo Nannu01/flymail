@@ -1,23 +1,40 @@
 import type { Oklch } from "./oklch";
 
 /**
- * Account colors (docs/UI_SPEC.md §2.2): a palette of 12 hues with the same lightness and
- * chroma. The actual L/C come from CSS variables so the dark theme can brighten them.
+ * Account colors (docs/UI_SPEC.md §2.2): 12 strong colors that differ in lightness as well as
+ * in hue. The values are the `--account-<id>` variables of globals.css, one set per theme;
+ * `darkInk` marks the light ones, which need dark text on top.
  */
 export const ACCOUNT_PALETTE = [
-  { id: "blue", name: "Blu", hue: 260 },
-  { id: "indigo", name: "Indaco", hue: 280 },
-  { id: "violet", name: "Viola", hue: 305 },
-  { id: "fuchsia", name: "Fucsia", hue: 330 },
-  { id: "pink", name: "Rosa", hue: 0 },
-  { id: "red", name: "Rosso", hue: 25 },
-  { id: "orange", name: "Arancio", hue: 50 },
-  { id: "amber", name: "Ambra", hue: 75 },
-  { id: "lime", name: "Lime", hue: 125 },
-  { id: "green", name: "Verde", hue: 150 },
-  { id: "teal", name: "Acqua", hue: 195 },
-  { id: "slate", name: "Ardesia", hue: 240, chroma: 0.03 },
+  { id: "blue", name: "Blu" },
+  { id: "indigo", name: "Indaco" },
+  { id: "violet", name: "Viola" },
+  { id: "fuchsia", name: "Fucsia" },
+  { id: "pink", name: "Rosa", darkInk: true },
+  { id: "red", name: "Rosso" },
+  { id: "orange", name: "Arancio", darkInk: true },
+  { id: "amber", name: "Giallo", darkInk: true },
+  { id: "lime", name: "Lime", darkInk: true },
+  { id: "green", name: "Verde" },
+  { id: "teal", name: "Acqua", darkInk: true },
+  { id: "slate", name: "Ardesia" },
 ] as const;
+
+/** The order they are proposed in for new accounts: the most different first. */
+const PROPOSED: readonly PaletteId[] = [
+  "blue",
+  "red",
+  "green",
+  "amber",
+  "fuchsia",
+  "teal",
+  "orange",
+  "violet",
+  "lime",
+  "pink",
+  "slate",
+  "indigo",
+];
 
 export type PaletteId = (typeof ACCOUNT_PALETTE)[number]["id"];
 
@@ -28,15 +45,19 @@ export type AccountColor = `palette:${PaletteId}` | `oklch(${string})`;
 export function accountColorCss(color: AccountColor): string {
   if (color.startsWith("palette:")) {
     const entry = ACCOUNT_PALETTE.find((p) => `palette:${p.id}` === color);
-    if (entry) {
-      const chroma = "chroma" in entry ? entry.chroma : "var(--account-c)";
-      return `oklch(var(--account-l) ${chroma} ${entry.hue})`;
-    }
+    if (entry) return `var(--account-${entry.id})`;
   }
   const custom = parseCustomColor(color);
   // Like the palette, custom colors get a little lighter on the dark theme.
   if (custom) return `oklch(calc(${custom.l} + var(--account-dl)) ${custom.c} ${custom.h})`;
   return "var(--muted-foreground)";
+}
+
+/** A readable text color on top of an account color. */
+export function accountInkCss(color: AccountColor): string {
+  const entry = ACCOUNT_PALETTE.find((p) => `palette:${p.id}` === color);
+  const light = entry ? "darkInk" in entry : (parseCustomColor(color)?.l ?? 0) > 0.66;
+  return light ? "var(--account-ink-dark)" : "var(--account-ink)";
 }
 
 /** The channels of a custom `oklch(L C H)` color, or `null` for palette colors. */
@@ -58,8 +79,8 @@ export function customColor({ l, c, h }: Oklch): AccountColor {
 
 /** First palette color not used yet, proposed for a new account. */
 export function nextFreeColor(used: readonly AccountColor[]): AccountColor {
-  const free = ACCOUNT_PALETTE.find((p) => !used.includes(`palette:${p.id}`));
-  return `palette:${(free ?? ACCOUNT_PALETTE[0]).id}`;
+  const free = PROPOSED.find((id) => !used.includes(`palette:${id}`));
+  return `palette:${free ?? PROPOSED[0]!}`;
 }
 
 /** Stable soft color for initials avatars, derived from the address. */

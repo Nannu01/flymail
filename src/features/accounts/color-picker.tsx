@@ -7,6 +7,7 @@ import { Slider } from "@/components/ui/slider";
 import {
   ACCOUNT_PALETTE,
   accountColorCss,
+  accountInkCss,
   CUSTOM_C,
   CUSTOM_L,
   customColor,
@@ -44,7 +45,9 @@ export function ColorPicker({
             className={cn(SWATCH, selected && SELECTED)}
             style={{ background: accountColorCss(id) }}
           >
-            {selected && <Check className="size-3.5" strokeWidth={3} />}
+            {selected && (
+              <Check className="size-3.5" strokeWidth={3} style={{ color: accountInkCss(id) }} />
+            )}
           </button>
         );
       })}
