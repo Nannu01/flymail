@@ -10,7 +10,10 @@ mod key;
 pub mod mail;
 mod migrations;
 mod pool;
+pub mod search;
 pub mod settings;
+#[cfg(feature = "synthetic")]
+pub mod synthetic;
 
 pub use error::StoreError;
 pub use key::{DbKey, KeyStatus, provision_key};

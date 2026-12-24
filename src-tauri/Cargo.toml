@@ -54,6 +54,10 @@ getrandom = "0.4"
 wiremock = "0.6.5"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 mail-parser = "0.11"
+hickory-resolver = { version = "0.26", default-features = false, features = ["system-config", "tokio"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "ico", "bmp"] }
+resvg = { version = "0.51", default-features = false }
+psl = "2"
 
 [package]
 name = "flymail"
@@ -77,6 +81,7 @@ flymail-core.workspace = true
 flymail-store.workspace = true
 flymail-auth.workspace = true
 flymail-mail.workspace = true
+flymail-contacts.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
@@ -98,7 +103,7 @@ url.workspace = true
 zeroize.workspace = true
 percent-encoding = "2"
 tauri-plugin-dialog = "2"
-futures-util.workspace = true
+base64.workspace = true
 
 [lints]
 workspace = true
@@ -115,7 +120,6 @@ strip = true
 opt-level = 2
 
 [dev-dependencies]
-base64 = "0.22"
 minisign = "0.7"
 tauri = { version = "2", features = ["test"] }
 wiremock = "0.6.5"

@@ -19,9 +19,24 @@ thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
+[features]
+# Generator of a synthetic mailbox, for benchmarks and manual tests.
+synthetic = []
+
 [dev-dependencies]
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[[bench]]
+name = "mail"
+harness = false
+required-features = ["synthetic"]
+
+[[bench]]
+name = "latency"
+harness = false
+required-features = ["synthetic"]
 
 [lints]
 workspace = true

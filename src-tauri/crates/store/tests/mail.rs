@@ -401,3 +401,260 @@ async fn deleting_an_account_removes_its_mail() {
         .unwrap();
     assert_eq!(left, (0, 0, 0));
 }
+
+#[tokio::test]
+async fn always_for_this_sender_moves_older_messages_too() {
+    let (_dir, store) = open();
+    let acc = account(&store).await;
+    write(
+        &store,
+        acc,
+        vec![
+            message("m1", "t1", 1_000, "News@Shop.it", &["INBOX"]),
+            message("m2", "t2", 2_000, "news@shop.it", &["INBOX"]),
+            message("m3", "t3", 3_000, "offerte@shop.it", &["INBOX"]),
+            message("m4", "t4", 4_000, "anna@polito.it", &["INBOX"]),
+        ],
+    )
+    .await;
+    let inbox = inbox(&store, acc).await;
+    let thread = |remote: &'static str| {
+        let store = store.clone();
+        async move {
+            store
+                .read(move |c| {
+                    Ok(c.query_row(
+                        "SELECT thread_id FROM messages WHERE remote_id = ?1",
+                        [remote],
+                        |r| r.get::<_, i64>(0),
+                    )?)
+                })
+                .await
+                .unwrap()
+        }
+    };
+    let counts = |store: Store| async move {
+        let mut c = store
+            .read(move |c| mail::category_counts(c, &[inbox]))
+            .await
+            .unwrap();
+        c.sort_by_key(|(cat, _, _)| cat.as_str());
+        c
+    };
+
+    // Only this message.
+    let t4 = thread("m4").await;
+    store
+        .write(move |tx| mail::set_thread_category(tx, t4, Category::Communications, "message"))
+        .await
+        .unwrap();
+    // Always for this sender: both threads from news@shop.it move, the other address does not.
+    let t2 = thread("m2").await;
+    let changed = store
+        .write(move |tx| mail::set_thread_category(tx, t2, Category::Newsletters, "sender"))
+        .await
+        .unwrap();
+    assert_eq!(changed, 2);
+    assert_eq!(
+        counts(store.clone()).await,
+        vec![
+            (Category::Communications, 1, 0),
+            (Category::Newsletters, 2, 0),
+            (Category::People, 1, 0)
+        ]
+    );
+    // Always for the domain: the third address follows, and the rules are listed.
+    let t3 = thread("m3").await;
+    store
+        .write(move |tx| mail::set_thread_category(tx, t3, Category::Notifications, "domain"))
+        .await
+        .unwrap();
+    assert_eq!(
+        counts(store.clone()).await,
+        vec![
+            (Category::Communications, 1, 0),
+            (Category::Notifications, 3, 0)
+        ]
+    );
+    let rules = store.read(mail::list_category_rules).await.unwrap();
+    assert_eq!(
+        rules
+            .iter()
+            .map(|r| (r.scope.as_str(), r.value.as_str()))
+            .collect::<Vec<_>>(),
+        [("domain", "shop.it"), ("sender", "news@shop.it")]
+    );
+    // New mail from the domain follows the rule through the classifier's facts.
+    let facts = store
+        .read(|c| mail::sender_facts(c, "promo@shop.it", None))
+        .await
+        .unwrap();
+    assert_eq!(facts.rule.map(|r| r.0), Some(Category::Notifications));
+    let id = rules[0].id;
+    assert!(
+        store
+            .write(move |tx| mail::delete_category_rule(tx, id))
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn search_combines_words_and_operators() {
+    use flymail_core::mail::AttachmentKind;
+    use flymail_store::mail::AttachmentRecord;
+    use flymail_store::search::Search;
+
+    let (_dir, store) = open();
+    let acc = account(&store).await;
+    let day = 86_400_000;
+    let base = 1_767_225_600_000; // 2026-01-01T00:00Z
+    let mut invoice = message(
+        "m1",
+        "t1",
+        base + 10 * day,
+        "mario.rossi@enel.it",
+        &["INBOX"],
+    );
+    invoice.subject = "Fattura della luce".into();
+    invoice.attachments = vec![AttachmentRecord {
+        part_id: "2".into(),
+        remote_id: None,
+        filename: Some("bolletta.pdf".into()),
+        mime_type: "application/pdf".into(),
+        size_bytes: Some(1),
+        content_id: None,
+        is_inline: false,
+        kind: AttachmentKind::Pdf,
+    }];
+    let mut draft = message(
+        "m2",
+        "t2",
+        base + 20 * day,
+        "anna@polito.it",
+        &["INBOX", "UNREAD"],
+    );
+    draft.subject = "Perché la fattura è una bozza".into();
+    let mut labelled = message("m3", "t3", base - 5 * day, "anna@polito.it", &["Label_1"]);
+    labelled.subject = "Appunti di analisi".into();
+    write(&store, acc, vec![invoice, draft, labelled]).await;
+
+    let find = |q: &'static str| {
+        let store = store.clone();
+        async move {
+            let s = Search::parse(q, base + 21 * day);
+            let page = store.read(move |c| s.run(c, None, 50)).await.unwrap();
+            page.threads
+                .iter()
+                .map(|t| t.subject.clone())
+                .collect::<Vec<_>>()
+        }
+    };
+    let (luce, bozza, appunti) = (
+        "Fattura della luce",
+        "Perché la fattura è una bozza",
+        "Appunti di analisi",
+    );
+    // Newest match first; prefixes and missing accents still match.
+    assert_eq!(find("fatt").await, [bozza, luce]);
+    assert_eq!(find("perche").await, [bozza]);
+    assert_eq!(find("fattura -bozza").await, [luce]);
+    assert_eq!(find("-bozza -luce").await, [appunti]);
+    assert_eq!(
+        find("from:mario has:attachment fattura -bozza").await,
+        [luce]
+    );
+    assert_eq!(find("has:pdf OR in:label_1").await, [luce, appunti]);
+    assert_eq!(find("bolletta").await, [luce]);
+    assert_eq!(find("filename:bolletta").await, [luce]);
+    assert_eq!(find("is:unread").await, [bozza]);
+    assert_eq!(find("after:2026-01-15").await, [bozza]);
+    assert_eq!(find("before:2026-01-01").await, [appunti]);
+    assert_eq!(find("newer_than:3d").await, [bozza]);
+    assert_eq!(find("account:gmail categoria:persone luce").await, [luce]);
+    assert_eq!(find("account:altro").await, Vec::<String>::new());
+    assert_eq!(find("\"luce della\"").await, Vec::<String>::new());
+
+    // Keyset paging over the matches.
+    let first = store
+        .read(move |c| Search::parse("fattura", 0).run(c, None, 1))
+        .await
+        .unwrap();
+    assert_eq!(first.threads.len(), 1);
+    let next = first.next;
+    assert!(next.is_some());
+    let second = store
+        .read(move |c| Search::parse("fattura", 0).run(c, next, 1))
+        .await
+        .unwrap();
+    assert_eq!(second.threads[0].subject, luce);
+    assert_eq!(second.next, None);
+}
+
+#[tokio::test]
+async fn avatars_are_cached_and_spam_senders_are_not_looked_up() {
+    let (_dir, store) = open();
+    let acc = account(&store).await;
+    store
+        .write(move |tx| {
+            mail::sync_labels(
+                tx,
+                acc,
+                &[label("INBOX", Some("inbox")), label("SPAM", Some("spam"))],
+            )
+        })
+        .await
+        .unwrap();
+    let mut shop = message("m1", "t1", 1, "noreply@shop.it", &["INBOX"]);
+    shop.is_automated = true;
+    write(
+        &store,
+        acc,
+        vec![
+            shop,
+            message("m2", "t2", 2, "truffa@evil.example", &["SPAM"]),
+            message("m3", "t3", 3, "anna@polito.it", &["INBOX"]),
+        ],
+    )
+    .await;
+    let kind = |email: &'static str| {
+        let store = store.clone();
+        async move {
+            let k = store
+                .read(move |c| mail::sender_kind(c, email))
+                .await
+                .unwrap();
+            (k.trusted, k.automated)
+        }
+    };
+    assert_eq!(kind("noreply@shop.it").await, (true, true));
+    assert_eq!(kind("anna@polito.it").await, (true, false));
+    assert_eq!(kind("truffa@evil.example").await, (false, false));
+    assert_eq!(kind("mai@visto.it").await, (false, false));
+
+    let day = 86_400_000;
+    store
+        .write(move |tx| {
+            mail::save_avatar(tx, "domain:shop.it", Some(("bimi", b"img")), 0)?;
+            mail::save_avatar(tx, "email:anna@polito.it", None, 0)
+        })
+        .await
+        .unwrap();
+    let cached = |key: &'static str, now| {
+        let store = store.clone();
+        async move {
+            store
+                .read(move |c| mail::cached_avatar(c, key, now))
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(
+        cached("domain:shop.it", day).await,
+        Some(Some(b"img".to_vec()))
+    );
+    assert_eq!(cached("domain:shop.it", 8 * day).await, None);
+    assert_eq!(cached("email:anna@polito.it", 8 * day).await, Some(None));
+    store.write(mail::clear_avatars).await.unwrap();
+    assert_eq!(cached("domain:shop.it", day).await, None);
+}

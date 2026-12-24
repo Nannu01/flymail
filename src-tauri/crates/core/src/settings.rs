@@ -16,7 +16,87 @@ use specta::Type;
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub appearance: AppearanceSettings,
+    pub inbox: InboxSettings,
+    pub privacy: PrivacySettings,
     pub updates: UpdateSettings,
+}
+
+/// What to do with the remote images of messages (`docs/SECURITY.md` §4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteImages {
+    /// Never load them and do not offer to.
+    Block,
+    /// Blocked until the user loads them, once or always for a sender.
+    #[default]
+    Ask,
+    /// Load them in every message (trackers stay blocked).
+    Allow,
+}
+
+/// Settings → Privacy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PrivacySettings {
+    pub remote_images: RemoteImages,
+    pub avatars: AvatarSources,
+}
+
+/// Services asked for sender pictures (`docs/SECURITY.md` §4.1). Each one can be turned off:
+/// from then on it receives no request at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools, reason = "one switch per service")]
+pub struct AvatarSources {
+    pub gravatar: bool,
+    pub libravatar: bool,
+    pub bimi: bool,
+    pub favicon: bool,
+}
+
+impl Default for AvatarSources {
+    fn default() -> Self {
+        Self {
+            gravatar: true,
+            libravatar: true,
+            bimi: true,
+            favicon: true,
+        }
+    }
+}
+
+/// How the Smart Inbox shows the inbox (`docs/UI_SPEC.md` §4.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum InboxLayout {
+    /// Categories one under the other, a few messages each.
+    #[default]
+    Sections,
+    /// Chips on top of the list that filter by category.
+    Tabs,
+    /// One chronological list.
+    Classic,
+}
+
+/// Settings → Inbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct InboxSettings {
+    pub layout: InboxLayout,
+    /// Messages shown in each section (3–20).
+    pub per_section: u8,
+    /// Read messages of every category gather in a "Lette" group at the bottom.
+    pub read_group: bool,
+}
+
+impl Default for InboxSettings {
+    fn default() -> Self {
+        Self {
+            layout: InboxLayout::Sections,
+            per_section: 5,
+            read_group: true,
+        }
+    }
 }
 
 /// Settings → Updates (`docs/UI_SPEC.md` §12).
@@ -160,6 +240,7 @@ impl Settings {
             1.0
         };
         a.preview_lines = a.preview_lines.min(2);
+        self.inbox.per_section = self.inbox.per_section.clamp(3, 20);
         self
     }
 
@@ -267,6 +348,11 @@ mod tests {
                 "readingPane": "bottom",
                 "sidebarCollapsed": true,
                 "reduceMotion": true
+            },
+            "inbox": { "layout": "tabs", "perSection": 8, "readGroup": false },
+            "privacy": {
+                "remoteImages": "block",
+                "avatars": { "gravatar": false, "libravatar": true, "bimi": true, "favicon": false }
             },
             "updates": { "autoCheck": false }
         });

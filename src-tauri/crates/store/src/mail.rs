@@ -946,16 +946,14 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadRow> {
 }
 
 /// One page of a folder (or of several, for the unified view), newest first, by keyset.
+///
+/// Each folder gives its own first `limit` threads straight from its index; the pages are then
+/// merged here. One `IN (…)` query would have to read and sort every thread of the folders.
 pub fn list_threads(conn: &Connection, q: &ThreadQuery) -> Result<Vec<ThreadRow>> {
-    if q.folders.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut sql = format!(
-        "SELECT {THREAD_COLUMNS} FROM thread_folders tf JOIN threads t ON t.id = tf.thread_id
-         WHERE tf.folder_id IN ({})",
-        vec!["?"; q.folders.len()].join(",")
+    let mut sql = String::from(
+        "SELECT tf.last_message_at, tf.thread_id FROM thread_folders tf WHERE tf.folder_id = ?",
     );
-    let mut args: Vec<rusqlite::types::Value> = q.folders.iter().map(|&f| f.into()).collect();
+    let mut args: Vec<rusqlite::types::Value> = vec![0.into()];
     if let Some(c) = q.category {
         sql.push_str(" AND tf.category = ?");
         args.push(c.as_str().to_owned().into());
@@ -967,19 +965,54 @@ pub fn list_threads(conn: &Connection, q: &ThreadQuery) -> Result<Vec<ThreadRow>
         sql.push_str(" AND tf.unread = 0");
     }
     if q.attachments_only {
-        sql.push_str(" AND t.has_attachments = 1");
+        sql.push_str(
+            " AND (SELECT t.has_attachments FROM threads t WHERE t.id = tf.thread_id) = 1",
+        );
     }
     if let Some((at, id)) = q.before {
-        sql.push_str(" AND (tf.last_message_at, tf.thread_id) < (?, ?)");
+        // The first condition is implied by the second, but it lets SQLite seek in the index.
+        sql.push_str(
+            " AND tf.last_message_at <= ? AND (tf.last_message_at, tf.thread_id) < (?, ?)",
+        );
+        args.push(at.into());
         args.push(at.into());
         args.push(id.into());
     }
-    // A thread in two of the listed folders (unified view of several labels) appears once.
-    sql.push_str(" GROUP BY t.id ORDER BY t.last_message_at DESC, t.id DESC LIMIT ?");
-    args.push(i64::from(q.limit.clamp(1, 500)).into());
+    sql.push_str(" ORDER BY tf.last_message_at DESC, tf.thread_id DESC LIMIT ?");
+    let limit = q.limit.clamp(1, 500);
+    args.push(i64::from(limit).into());
+
     let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map(rusqlite::params_from_iter(args), thread_from_row)?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    // A thread in two of the listed folders (unified view of several labels) appears once.
+    let mut page: BTreeSet<(i64, i64)> = BTreeSet::new();
+    for &folder in &q.folders {
+        args[0] = folder.into();
+        let rows = stmt.query_map(rusqlite::params_from_iter(&args), |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+        for row in rows {
+            page.insert(row?);
+        }
+    }
+    let ids: Vec<i64> = page
+        .into_iter()
+        .rev()
+        .take(limit as usize)
+        .map(|(_, id)| id)
+        .collect();
+    threads_by_id(conn, &ids)
+}
+
+/// Threads by id, in the order of `ids`.
+pub fn threads_by_id(conn: &Connection, ids: &[i64]) -> Result<Vec<ThreadRow>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {THREAD_COLUMNS} FROM threads t WHERE t.id = ?1"
+    ))?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        out.extend(stmt.query_row([id], thread_from_row).optional()?);
+    }
+    Ok(out)
 }
 
 /// Number of threads per category in the given folders (Smart Inbox headers and tabs).
@@ -1354,4 +1387,230 @@ pub fn attachment_by_content_id(
             .as_deref()
             .is_some_and(|c| c.eq_ignore_ascii_case(content_id))
     }))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Smart Inbox corrections (`docs/UI_SPEC.md` §4.2)
+
+/// A rule "always this category for this sender / domain".
+#[derive(Debug, Clone, Serialize)]
+pub struct CategoryRule {
+    pub id: i64,
+    /// `sender`, `domain` or `list_id`.
+    pub scope: String,
+    pub value: String,
+    pub category: Category,
+    pub created_at: i64,
+}
+
+/// Moves a thread to `category`, judged by its latest message from someone else.
+///
+/// `scope` is `message` (only that message), `sender` or `domain`: the latter two save a rule
+/// and apply it at once to every cached message from that sender or domain. Returns how many
+/// threads changed.
+pub fn set_thread_category(
+    tx: &Transaction<'_>,
+    thread: i64,
+    category: Category,
+    scope: &str,
+) -> Result<usize> {
+    let latest: Option<(i64, Option<String>)> = tx
+        .query_row(
+            "SELECT m.id, lower(m.from_addr) FROM messages m
+             WHERE m.thread_id = ?1 AND m.is_draft = 0
+               AND NOT EXISTS (SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder_id
+                               WHERE mf.message_id = m.id AND f.role = 'sent')
+             ORDER BY m.received_at DESC, m.id DESC LIMIT 1",
+            [thread],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((message, from)) = latest else {
+        return Ok(0);
+    };
+    let cat = category.as_str();
+    let mut threads = BTreeSet::new();
+    match from {
+        Some(from) if matches!(scope, "sender" | "domain") => {
+            let value = if scope == "domain" {
+                from.rsplit_once('@')
+                    .map_or(from.as_str(), |(_, d)| d)
+                    .to_owned()
+            } else {
+                from.clone()
+            };
+            if value.is_empty() {
+                return Ok(0);
+            }
+            tx.execute(
+                "INSERT INTO category_rules (scope, value, category, created_at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (scope, value) DO UPDATE SET category = ?3, created_at = ?4",
+                params![scope, value, cat, now_ms()],
+            )?;
+            let filter = if scope == "domain" {
+                "lower(from_addr) LIKE '%@' || ?1"
+            } else {
+                "lower(from_addr) = ?1"
+            };
+            let reason = format!("rule:{scope}:{value}");
+            let mut stmt = tx.prepare(&format!(
+                "SELECT DISTINCT thread_id FROM messages WHERE {filter}"
+            ))?;
+            threads.extend(
+                stmt.query_map([&value], |r| r.get::<_, i64>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?,
+            );
+            tx.execute(
+                &format!(
+                    "UPDATE messages SET category = ?2, category_source = 'rule', category_reason = ?3
+                     WHERE {filter}"
+                ),
+                params![value, cat, reason],
+            )?;
+        }
+        _ => {
+            tx.execute(
+                "UPDATE messages SET category = ?2, category_source = 'user', category_reason = 'user'
+                 WHERE id = ?1",
+                params![message, cat],
+            )?;
+            threads.insert(thread);
+        }
+    }
+    refresh_threads(tx, &threads)?;
+    Ok(threads.len())
+}
+
+pub fn list_category_rules(conn: &Connection) -> Result<Vec<CategoryRule>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, scope, value, category, created_at FROM category_rules
+         ORDER BY created_at DESC, id DESC",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let category: String = r.get(3)?;
+        Ok(CategoryRule {
+            id: r.get(0)?,
+            scope: r.get(1)?,
+            value: r.get(2)?,
+            category: Category::parse(&category).unwrap_or(Category::People),
+            created_at: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Removes a rule. Messages keep their category; new ones are classified as usual.
+pub fn delete_category_rule(tx: &Transaction<'_>, id: i64) -> Result<bool> {
+    Ok(tx.execute("DELETE FROM category_rules WHERE id = ?1", [id])? == 1)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Privacy: senders whose images always load, and the avatar cache
+
+/// A sender or domain whose remote images always load.
+#[derive(Debug, Clone)]
+pub struct RemoteAllowed {
+    pub id: i64,
+    /// `sender` or `domain`.
+    pub scope: String,
+    pub value: String,
+}
+
+pub fn list_remote_allowed(conn: &Connection) -> Result<Vec<RemoteAllowed>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, scope, value FROM remote_content_allow ORDER BY created_at DESC, id DESC",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(RemoteAllowed {
+            id: r.get(0)?,
+            scope: r.get(1)?,
+            value: r.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn remove_remote_allowed(tx: &Transaction<'_>, id: i64) -> Result<()> {
+    tx.execute("DELETE FROM remote_content_allow WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// What the avatar service may do for an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SenderKind {
+    /// Wrote at least one message that is not in spam or trash. Nothing is requested for the
+    /// others: their domains must not learn that the message was seen.
+    pub trusted: bool,
+    /// Writes automatically (a company or a service): it may have a logo.
+    pub automated: bool,
+}
+
+pub fn sender_kind(conn: &Connection, email: &str) -> Result<SenderKind> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT COUNT(*), COALESCE(MAX(is_automated = 1
+                    OR category IN ('notifications', 'newsletters')), 0)
+             FROM (SELECT m.is_automated, m.category FROM messages m
+                   WHERE m.from_addr = ?1 AND NOT EXISTS (
+                     SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder_id
+                     WHERE mf.message_id = m.id AND f.role IN ('spam', 'trash'))
+                   LIMIT 50)",
+        )?
+        .query_row([email], |r| {
+            Ok(SenderKind {
+                trusted: r.get::<_, i64>(0)? > 0,
+                automated: r.get(1)?,
+            })
+        })?)
+}
+
+/// Found pictures are asked again after a week, missing ones after a month.
+const AVATAR_FOUND_MS: i64 = 7 * 86_400_000;
+const AVATAR_MISSING_MS: i64 = 30 * 86_400_000;
+
+/// A cached answer still valid at `now`: `Some(None)` means "known to have no picture".
+#[allow(clippy::option_option, reason = "unknown and known-missing differ")]
+pub fn cached_avatar(conn: &Connection, key: &str, now: i64) -> Result<Option<Option<Vec<u8>>>> {
+    Ok(conn
+        .prepare_cached("SELECT image FROM avatars WHERE key = ?1 AND expires_at > ?2")?
+        .query_row(params![key, now], |r| r.get(0))
+        .optional()?)
+}
+
+/// Remembers a picture (`source`, WebP) or that there is none.
+pub fn save_avatar(
+    tx: &Transaction<'_>,
+    key: &str,
+    found: Option<(&str, &[u8])>,
+    now: i64,
+) -> Result<()> {
+    let shape = if key.starts_with("domain:") {
+        "rounded"
+    } else {
+        "circle"
+    };
+    let ttl = if found.is_some() {
+        AVATAR_FOUND_MS
+    } else {
+        AVATAR_MISSING_MS
+    };
+    tx.execute(
+        "INSERT OR REPLACE INTO avatars (key, source, shape, image, fetched_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            key,
+            found.map_or("none", |f| f.0),
+            shape,
+            found.map(|f| f.1),
+            now,
+            now + ttl
+        ],
+    )?;
+    Ok(())
+}
+
+/// Forgets every picture: the sources changed, so old answers no longer hold.
+pub fn clear_avatars(tx: &Transaction<'_>) -> Result<()> {
+    tx.execute("DELETE FROM avatars", [])?;
+    Ok(())
 }
