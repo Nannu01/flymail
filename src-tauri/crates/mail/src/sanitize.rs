@@ -616,6 +616,8 @@ mod tests {
 <a href="https://shop.it/p?id=4&utm_source=mail&fbclid=abc">link</a>
 <iframe src="https://evil.com"></iframe><form action="https://evil.com"><input name=p></form>
 <svg onload="alert(1)"><circle/></svg>
+<svg><a><set attributeName="href" to="javascript:alert(1)"/><animate attributeName="href" values="javascript:alert(1)"/><text>x</text></a></svg>
+<math><mtext><style><img src=x onerror=alert(1)></style></mtext></math>
 <table background="https://evil.com/t.png"><tr><td>cella</td></tr></table>
 <object data="x.swf"></object><meta http-equiv="refresh" content="0;url=https://evil.com">
 <img src="https://open.convertkit-mail.com/abc/open">
@@ -634,6 +636,9 @@ mod tests {
             "<form",
             "<input",
             "<svg",
+            "<set",
+            "<animate",
+            "<math",
             "<object",
             "<meta",
             "position",
