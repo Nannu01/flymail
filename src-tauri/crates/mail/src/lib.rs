@@ -1,9 +1,17 @@
-//! Mail: the Gmail API provider (phase 2), IMAP and SMTP (phase 4), headers, HTML
-//! sanitization and the Smart Inbox classifier.
+//! Mail: the Gmail provider (its API), the IMAP and SMTP one, headers, HTML sanitization and the
+//! Smart Inbox classifier.
 
 pub mod classify;
 pub mod compose;
+pub mod discover;
 pub mod gmail;
 pub mod headers;
 pub mod imap;
+mod outbox;
+mod provider;
 pub mod sanitize;
+mod sasl;
+pub mod smtp;
+pub mod sync;
+
+pub use provider::Provider;

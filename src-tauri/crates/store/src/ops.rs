@@ -84,6 +84,11 @@ pub enum Payload {
     DeleteDraft {
         remote: String,
     },
+    /// IMAP: puts a message that left among the sent ones. Its text is in the blob `key`.
+    StoreSent {
+        key: String,
+        message_id: String,
+    },
     Send {
         draft: i64,
         /// `Message-ID` of the message, the same at every attempt.
@@ -100,6 +105,7 @@ impl Payload {
             Self::SetLabels { .. } => "set_labels",
             Self::SaveDraft { .. } => "save_draft",
             Self::DeleteDraft { .. } => "delete_draft",
+            Self::StoreSent { .. } => "store_sent",
             Self::Send { .. } => "send",
         }
     }
@@ -109,6 +115,7 @@ impl Payload {
             Self::SetLabels { .. } => "labels".into(),
             Self::SaveDraft { draft } | Self::Send { draft, .. } => format!("draft:{draft}"),
             Self::DeleteDraft { remote } => format!("remote-draft:{remote}"),
+            Self::StoreSent { key, .. } => format!("sent:{key}"),
         }
     }
 }
@@ -310,6 +317,18 @@ pub fn draft_upload_pending(conn: &Connection, draft: i64) -> Result<bool> {
     )?)
 }
 
+/// A message got a new remote id (IMAP drafts, at every save): the operations that name the old
+/// one follow it, those already done too, or undoing them would miss it.
+pub fn rename_message(tx: &Transaction<'_>, account: i64, old: &str, new: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE pending_ops SET payload = replace(payload, ?2, ?3)
+         WHERE account_id = ?1 AND kind IN ('set_labels', 'delete_draft')
+           AND instr(payload, ?2) > 0",
+        params![account, format!("\"{old}\""), format!("\"{new}\"")],
+    )?;
+    Ok(())
+}
+
 /// The label changes the server has not confirmed yet, in order, by message.
 pub fn pending_changes(conn: &Connection, account: i64) -> Result<HashMap<String, Vec<Change>>> {
     let mut stmt = conn.prepare_cached(
@@ -344,8 +363,9 @@ struct Cached {
 fn messages_of(conn: &Connection, thread: i64) -> Result<Vec<Cached>> {
     let mut stmt = conn.prepare_cached(
         "SELECT m.remote_id, m.is_read, m.is_draft, COALESCE(json_group_array(f.remote_id)
-                FILTER (WHERE f.remote_id IS NOT NULL), '[]'), d.id, d.remote_draft_id
-         FROM messages m
+                FILTER (WHERE f.remote_id IS NOT NULL), '[]'), d.id, d.remote_draft_id,
+                m.from_addr = a.email COLLATE NOCASE
+         FROM messages m JOIN accounts a ON a.id = m.account_id
          LEFT JOIN drafts d ON m.is_draft AND d.account_id = m.account_id
                            AND d.remote_message_id = m.remote_id
          LEFT JOIN message_folders mf ON mf.message_id = m.id
@@ -362,22 +382,92 @@ fn messages_of(conn: &Connection, thread: i64) -> Result<Vec<Cached>> {
                 r.get::<_, String>(3)?,
                 r.get::<_, Option<i64>>(4)?,
                 r.get::<_, Option<String>>(5)?,
+                r.get::<_, Option<bool>>(6)?.unwrap_or(false),
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     rows.into_iter()
-        .map(|(remote, is_read, is_draft, labels, local, remote_draft)| {
-            let mut labels: Vec<String> = serde_json::from_str(&labels)?;
-            labels.retain(|l| l != ALL_MAIL);
-            if !is_read {
-                labels.push("UNREAD".into());
+        .map(
+            |(remote, is_read, is_draft, labels, local, remote_draft, from_me)| {
+                let mut labels: Vec<String> = serde_json::from_str(&labels)?;
+                labels.retain(|l| l != ALL_MAIL);
+                if !is_read {
+                    labels.push("UNREAD".into());
+                }
+                Ok(Cached {
+                    remote,
+                    mine: labels.iter().any(|l| l == "SENT")
+                    // In the trash of an IMAP account only the sender tells.
+                    || (from_me && !labels.iter().any(|l| l == "INBOX")),
+                    labels,
+                    is_draft,
+                    local: local.map(|id| (id, remote_draft)),
+                })
+            },
+        )
+        .collect()
+}
+
+/// The changes an action makes to a thread of an IMAP account, where a message is in one folder:
+/// going to one means leaving the others. Everything it leaves is written down, so that undoing
+/// brings it back exactly there.
+fn moves_for(messages: &[Cached], action: &Action) -> Vec<Change> {
+    let not_folder = |l: &str| matches!(l, "UNREAD" | "STARRED");
+    let latest = messages
+        .iter()
+        .rposition(|m| !m.is_draft && !m.mine)
+        .or_else(|| messages.iter().rposition(|m| !m.is_draft));
+    messages
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| {
+            let has = |l: &str| m.labels.iter().any(|x| x == l);
+            // A message to oneself is also received, wherever that copy is.
+            let received = m.labels.iter().any(|l| {
+                !not_folder(l) && !matches!(l.as_str(), "SENT" | "DRAFT" | "TRASH" | "SPAM")
+            });
+            let own = m.is_draft || (m.mine && !received);
+            let hidden = has("TRASH") || has("SPAM");
+            // What the user wrote stays in its folder, unless it goes to the trash.
+            let home = if m.is_draft { "DRAFT" } else { "SENT" };
+            let target = match action {
+                Action::Archive if has("INBOX") => Some("ARCHIVE"),
+                Action::Trash => Some("TRASH"),
+                Action::Spam if !own => Some("SPAM"),
+                Action::ToInbox if !own => Some("INBOX"),
+                Action::ToInbox if hidden => Some(home),
+                Action::Remind if Some(i) == latest && !own => Some("INBOX"),
+                Action::MoveTo(l) | Action::AddLabel(l) if !own => Some(l.as_str()),
+                Action::RemoveLabel(l) if has(l) => Some("ARCHIVE"),
+                _ => None,
+            };
+            let mut add: Vec<String> = Vec::new();
+            let mut remove: Vec<String> = Vec::new();
+            if let Some(target) = target {
+                add.push(target.to_owned());
+                remove.extend(
+                    m.labels
+                        .iter()
+                        .filter(|l| !not_folder(l) && *l != target)
+                        // The copy among the sent ones of a message to oneself stays there.
+                        .filter(|l| *l != "SENT" || matches!(action, Action::Trash))
+                        .cloned(),
+                );
             }
-            Ok(Cached {
-                remote,
-                mine: labels.iter().any(|l| l == "SENT"),
-                labels,
-                is_draft,
-                local: local.map(|id| (id, remote_draft)),
+            match action {
+                Action::Read => remove.push("UNREAD".into()),
+                Action::Unread | Action::Remind if Some(i) == latest => add.push("UNREAD".into()),
+                Action::Star if Some(i) == latest => add.push("STARRED".into()),
+                Action::Unstar => remove.push("STARRED".into()),
+                _ => {}
+            }
+            add.retain(|l| !has(l));
+            remove.retain(|l| has(l));
+            (!add.is_empty() || !remove.is_empty()).then(|| Change {
+                id: m.remote.clone(),
+                add,
+                remove,
+                draft: m.local.as_ref().and_then(|(_, remote)| remote.clone()),
             })
         })
         .collect()
@@ -486,15 +576,18 @@ pub fn apply_changes(tx: &Transaction<'_>, account: i64, changes: &[Change]) -> 
 pub fn act(tx: &Transaction<'_>, threads: &[i64], action: &Action) -> Result<Vec<i64>> {
     let mut by_account: BTreeMap<i64, Vec<Change>> = BTreeMap::new();
     for &thread in threads {
-        let account: Option<i64> = tx
+        let account: Option<(i64, bool)> = tx
             .query_row(
-                "SELECT account_id FROM threads WHERE id = ?1",
+                "SELECT t.account_id, a.provider = 'gmail' FROM threads t
+                 JOIN accounts a ON a.id = t.account_id WHERE t.id = ?1",
                 [thread],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
         // Labels belong to one account: threads of the others stay as they are.
-        let Some(account) = account else { continue };
+        let Some((account, gmail)) = account else {
+            continue;
+        };
         if let Action::MoveTo(l) | Action::AddLabel(l) | Action::RemoveLabel(l) = action
             && !mail::folder_ids(tx, account)?.contains_key(l)
         {
@@ -517,10 +610,11 @@ pub fn act(tx: &Transaction<'_>, threads: &[i64], action: &Action) -> Result<Vec
                 }
             }
         }
-        by_account
-            .entry(account)
-            .or_default()
-            .extend(changes_for(&messages, action));
+        by_account.entry(account).or_default().extend(if gmail {
+            changes_for(&messages, action)
+        } else {
+            moves_for(&messages, action)
+        });
     }
     let mut ops = Vec::new();
     for (account, changes) in by_account {

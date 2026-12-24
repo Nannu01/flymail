@@ -28,6 +28,13 @@ url.workspace = true
 flymail-net.workspace = true
 bytes = "1.12.2"
 mail-builder = { version = "2", default-features = false }
+hmac = "0.12"
+md-5 = "0.10"
+sha2.workspace = true
+zeroize.workspace = true
+roxmltree = "0.21"
+specta.workspace = true
+hickory-resolver.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

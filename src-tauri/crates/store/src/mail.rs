@@ -47,6 +47,8 @@ pub struct AccountRow {
     pub sort_order: i64,
     pub signature_new: Option<i64>,
     pub signature_reply: Option<i64>,
+    /// A server of this account is in legacy compatibility mode.
+    pub legacy: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -105,11 +107,14 @@ fn account_from_row(r: &Row<'_>) -> rusqlite::Result<AccountRow> {
         sort_order: r.get(8)?,
         signature_new: r.get(9)?,
         signature_reply: r.get(10)?,
+        legacy: r.get(11)?,
     })
 }
 
 const ACCOUNT_COLUMNS: &str = "id, provider, email, display_name, label, color, status,
-    status_detail, sort_order, default_signature_new_id, default_signature_reply_id";
+    status_detail, sort_order, default_signature_new_id, default_signature_reply_id,
+    EXISTS(SELECT 1 FROM account_servers s
+           WHERE s.account_id = accounts.id AND s.tls_mode = 'legacy')";
 
 pub fn list_accounts(conn: &Connection) -> Result<Vec<AccountRow>> {
     let mut stmt = conn.prepare(&format!(
@@ -293,7 +298,10 @@ pub fn set_label_counts(
     Ok(())
 }
 
-pub fn folder_ids(conn: &Connection, account: i64) -> Result<HashMap<String, i64>> {
+/// Folder ids by remote id.
+pub type FolderIds = HashMap<String, i64>;
+
+pub fn folder_ids(conn: &Connection, account: i64) -> Result<FolderIds> {
     let mut stmt = conn.prepare("SELECT remote_id, id FROM folders WHERE account_id = ?1")?;
     let rows = stmt.query_map([account], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -301,10 +309,13 @@ pub fn folder_ids(conn: &Connection, account: i64) -> Result<HashMap<String, i64
 
 pub fn list_folders(conn: &Connection) -> Result<Vec<FolderRow>> {
     let mut stmt = conn.prepare(
-        // The server counts what is put off here as still in the inbox.
+        // Gmail counts conversations itself, and what is put off here as still in the inbox.
+        // IMAP counts messages: conversations are counted here.
         "SELECT f.id, f.account_id, f.remote_id, f.name, f.role, f.color, f.hidden,
-                MAX(0, f.total_count - COALESCE(z.total, 0)),
-                MAX(0, f.unread_count - COALESCE(z.unread, 0))
+                iif(a.provider = 'gmail', MAX(0, f.total_count - COALESCE(z.total, 0)),
+                    (SELECT COUNT(*) FROM thread_folders t WHERE t.folder_id = f.id)),
+                iif(a.provider = 'gmail', MAX(0, f.unread_count - COALESCE(z.unread, 0)),
+                    (SELECT COUNT(*) FROM thread_folders t WHERE t.folder_id = f.id AND t.unread))
          FROM folders f JOIN accounts a ON a.id = f.account_id
          LEFT JOIN (
            SELECT folder_id, COUNT(*) AS total, SUM(unread) AS unread FROM (

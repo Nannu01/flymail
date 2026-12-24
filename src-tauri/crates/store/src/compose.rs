@@ -276,6 +276,11 @@ pub fn put_blob(tx: &Transaction<'_>, key: &str, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
+pub fn delete_blob(tx: &Transaction<'_>, key: &str) -> Result<()> {
+    tx.execute("DELETE FROM blobs WHERE key = ?1", [key])?;
+    Ok(())
+}
+
 pub fn get_blob(conn: &Connection, key: &str) -> Result<Option<Vec<u8>>> {
     Ok(conn
         .query_row("SELECT data FROM blobs WHERE key = ?1", [key], |r| r.get(0))
@@ -290,7 +295,9 @@ pub fn collect_blobs(tx: &Transaction<'_>) -> Result<usize> {
            SELECT json_extract(value, '$.key') FROM drafts, json_each(drafts.attachments)
             WHERE json_extract(value, '$.key') IS NOT NULL
            UNION SELECT json_extract(value, '$.key') FROM templates, json_each(templates.attachments)
-            WHERE json_extract(value, '$.key') IS NOT NULL)",
+            WHERE json_extract(value, '$.key') IS NOT NULL
+           UNION SELECT json_extract(payload, '$.key') FROM pending_ops
+            WHERE kind = 'store_sent' AND state IN ('queued', 'running'))",
         [now_ms() - 24 * 3600 * 1000],
     )?)
 }

@@ -3,6 +3,9 @@
 //! It never fails: real servers send malformed structures, and one odd message must not stop
 //! the sync of a whole mailbox.
 
+use base64::Engine as _;
+use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+
 /// Nesting limit: deeper lists are flattened, so a hostile message cannot exhaust the stack.
 const MAX_DEPTH: usize = 64;
 
@@ -176,17 +179,48 @@ pub fn trailing_literal(line: &[u8]) -> Option<usize> {
     (open + header == line.len()).then_some(len)
 }
 
+const UTF7: GeneralPurpose = GeneralPurpose::new(
+    &base64::alphabet::IMAP_MUTF7,
+    GeneralPurposeConfig::new()
+        .with_encode_padding(false)
+        .with_decode_allow_trailing_bits(true)
+        .with_decode_padding_mode(DecodePaddingMode::Indifferent),
+);
+
+/// The opposite of [`decode_utf7`], to create mailboxes.
+#[must_use]
+pub fn encode_utf7(name: &str) -> String {
+    fn flush(units: &mut Vec<u8>, out: &mut String) {
+        if !units.is_empty() {
+            out.push('&');
+            UTF7.encode_string(&*units, out);
+            out.push('-');
+            units.clear();
+        }
+    }
+    let mut out = String::new();
+    let mut units: Vec<u8> = Vec::new();
+    for c in name.chars() {
+        if matches!(c, ' '..='~') {
+            flush(&mut units, &mut out);
+            out.push(c);
+            if c == '&' {
+                out.push('-');
+            }
+        } else {
+            let mut buf = [0u16; 2];
+            for unit in c.encode_utf16(&mut buf) {
+                units.extend(unit.to_be_bytes());
+            }
+        }
+    }
+    flush(&mut units, &mut out);
+    out
+}
+
 /// Mailbox and label names are in "modified UTF-7" (RFC 3501 §5.1.3): `Universit&AOA-`.
 #[must_use]
 pub fn decode_utf7(name: &str) -> String {
-    use base64::Engine as _;
-    use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
-    const ENGINE: GeneralPurpose = GeneralPurpose::new(
-        &base64::alphabet::IMAP_MUTF7,
-        GeneralPurposeConfig::new()
-            .with_decode_allow_trailing_bits(true)
-            .with_decode_padding_mode(DecodePaddingMode::Indifferent),
-    );
     let mut out = String::new();
     let mut rest = name;
     while let Some(start) = rest.find('&') {
@@ -200,7 +234,7 @@ pub fn decode_utf7(name: &str) -> String {
         let code = &after[..end];
         if code.is_empty() {
             out.push('&');
-        } else if let Ok(bytes) = ENGINE.decode(code) {
+        } else if let Ok(bytes) = UTF7.decode(code) {
             let units: Vec<u16> = bytes
                 .chunks_exact(2)
                 .map(|b| u16::from_be_bytes([b[0], b[1]]))
@@ -267,5 +301,9 @@ mod tests {
         assert_eq!(decode_utf7("Universit&AOA-"), "Università");
         assert_eq!(decode_utf7("A &- B/&ZeVnLIqe-"), "A & B/日本語");
         assert_eq!(decode_utf7("rotto &zz"), "rotto &zz");
+        for name in ["Università", "A & B/日本語", "INBOX", "già 🙂"] {
+            assert_eq!(decode_utf7(&encode_utf7(name)), name);
+        }
+        assert_eq!(encode_utf7("Università"), "Universit&AOA-");
     }
 }

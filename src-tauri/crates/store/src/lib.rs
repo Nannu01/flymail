@@ -7,12 +7,14 @@
 pub mod backup;
 pub mod compose;
 mod error;
+pub mod imap;
 mod key;
 pub mod mail;
 mod migrations;
 pub mod ops;
 mod pool;
 pub mod search;
+pub mod servers;
 pub mod settings;
 pub mod snooze;
 #[cfg(feature = "synthetic")]

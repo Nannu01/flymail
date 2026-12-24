@@ -3,97 +3,23 @@
 //! account was added comes from the backfill (`bulk.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
-use flymail_store::mail::{self as repo, BodyRecord, LabelRecord};
+use flymail_store::Store;
+use flymail_store::mail::{self as repo, LabelRecord};
 use flymail_store::ops;
-use flymail_store::{Store, StoreError};
 use futures_util::{StreamExt, TryStreamExt, stream};
-use serde::{Deserialize, Serialize};
 
 use super::api::{GmailClient, GmailError, Label, Message, Part, decode_base64url};
 use super::convert::{ALL_MAIL, Prepared, prepare};
-use crate::imap::{ImapError, Target};
-use crate::sanitize;
+use crate::imap::Target;
+use crate::imap::content::{build_body, decode_part, text_part};
+use crate::sync::{EventSink, SyncError, SyncEvent};
 
 /// Parallel requests; Gmail also limits how many run at the same time.
 const CONCURRENCY: usize = 6;
 /// Messages written per transaction, so that other writes never wait long.
 const BATCH: usize = 50;
 pub(super) const SCOPE: &str = "gmail";
-
-#[derive(Debug, thiserror::Error)]
-pub enum SyncError {
-    #[error(transparent)]
-    Gmail(#[from] GmailError),
-    #[error(transparent)]
-    Store(#[from] StoreError),
-    #[error(transparent)]
-    Imap(#[from] ImapError),
-    #[error("{0}")]
-    Other(String),
-}
-
-impl SyncError {
-    #[must_use]
-    pub fn needs_reconnect(&self) -> bool {
-        matches!(
-            self,
-            Self::Gmail(GmailError::Auth(
-                flymail_auth::google::AuthError::InvalidGrant
-                    | flymail_auth::google::AuthError::InvalidClient
-            ))
-        )
-    }
-
-    #[must_use]
-    pub fn is_transient(&self) -> bool {
-        match self {
-            Self::Gmail(e) => e.is_transient(),
-            Self::Imap(_) => true,
-            _ => false,
-        }
-    }
-}
-
-/// How far the backfill is.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Stage {
-    #[default]
-    Headers,
-    Bodies,
-    Done,
-}
-
-/// What the sync tells the app.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SyncEvent {
-    /// The backfill goes on.
-    Progress {
-        account: i64,
-        stage: Stage,
-        done: u64,
-        total: u64,
-    },
-    /// The backfill stopped: finished, or interrupted by an error.
-    Idle { account: i64 },
-    /// Cached mail changed: lists should reload.
-    Changed { account: i64 },
-    /// Drafts changed (sent, saved on Gmail, edited on another device).
-    Drafts { account: i64 },
-    /// A message left.
-    Sent { account: i64, draft: i64 },
-    /// The server refused a change for good: it was undone here. `draft` is the message that
-    /// could not be sent, if it was one.
-    Refused {
-        account: i64,
-        draft: Option<i64>,
-        detail: String,
-    },
-}
-
-pub type EventSink = Arc<dyn Fn(SyncEvent) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct GmailSync {
@@ -623,70 +549,5 @@ impl GmailSync {
             .collect::<Vec<()>>()
             .await;
         Ok(())
-    }
-}
-
-/// The first body part of type `mime` that is not an attachment.
-pub(super) fn text_part<'a>(payload: &'a Part, mime: &str) -> Option<&'a Part> {
-    payload.walk().into_iter().find(|p| {
-        p.mime() == mime
-            && p.filename.as_deref().unwrap_or_default().is_empty()
-            && !p
-                .header("Content-Disposition")
-                .unwrap_or_default()
-                .to_lowercase()
-                .starts_with("attachment")
-    })
-}
-
-/// Decodes a body part from its transfer encoding and charset (latin-1, windows-1252,
-/// ISO-2022-JP…) by letting `mail-parser` read it as a one-part message.
-pub(super) fn decode_part(content_type: &str, encoding: &str, bytes: &[u8], html: bool) -> String {
-    let content_type = content_type.replace(['\r', '\n'], " ");
-    let encoding = encoding.replace(['\r', '\n'], " ");
-    let mut raw =
-        format!("Content-Type: {content_type}\r\nContent-Transfer-Encoding: {encoding}\r\n\r\n")
-            .into_bytes();
-    raw.extend_from_slice(bytes);
-    let parsed = mail_parser::MessageParser::default().parse(&raw);
-    let text = parsed.as_ref().and_then(|m| {
-        if html {
-            m.body_html(0).map(std::borrow::Cow::into_owned)
-        } else {
-            m.body_text(0).map(std::borrow::Cow::into_owned)
-        }
-    });
-    text.unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned())
-}
-
-/// The readable text of an HTML body.
-pub(crate) fn html_to_text(html: &str) -> String {
-    let mut raw = b"Content-Type: text/html; charset=utf-8\r\n\r\n".to_vec();
-    raw.extend_from_slice(html.as_bytes());
-    mail_parser::MessageParser::default()
-        .parse(&raw)
-        .and_then(|m| m.body_text(0).map(std::borrow::Cow::into_owned))
-        .unwrap_or_default()
-}
-
-/// Sanitized HTML and plain text for the store. Without a text part, the text (for search and
-/// agents) comes from the HTML.
-#[must_use]
-pub fn build_body(message: i64, html: Option<&str>, plain: Option<&str>) -> BodyRecord {
-    let (html_safe, remote_images, trackers) = match (html, plain) {
-        (Some(html), _) => {
-            let clean = sanitize::clean_html(html, message);
-            (clean.html, clean.remote_images, clean.trackers_blocked)
-        }
-        (None, Some(text)) => (sanitize::text_to_html(text), Vec::new(), 0),
-        (None, None) => (String::new(), Vec::new(), 0),
-    };
-    let text_plain = plain.map(str::to_owned).or_else(|| html.map(html_to_text));
-    BodyRecord {
-        text_plain,
-        html_safe: Some(html_safe),
-        remote_images,
-        trackers_blocked: trackers,
-        sanitizer_version: sanitize::SANITIZER_VERSION,
     }
 }

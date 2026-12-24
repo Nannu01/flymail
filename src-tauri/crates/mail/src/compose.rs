@@ -7,7 +7,7 @@ use flymail_core::mail::Address;
 use mail_builder::MessageBuilder;
 use mail_builder::headers::address::Address as MimeAddress;
 
-use crate::gmail::sync::html_to_text;
+use crate::imap::content::html_to_text;
 
 /// Class of the quoted original: Gmail and other clients recognize it and fold it.
 pub const QUOTE_OPEN: &str = "<div class=\"gmail_quote\">";
