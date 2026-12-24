@@ -25,8 +25,6 @@ export type AccountStatus = "syncing" | "ok" | "offline" | "error" | "auth_requi
 export type Account = Omit<Account_Serialize, "color" | "status"> & {
   color: AccountColor;
   status: AccountStatus;
-  /** Legacy TLS compatibility mode (phase 4 accounts). */
-  legacy: boolean;
 };
 
 export type FolderRole =

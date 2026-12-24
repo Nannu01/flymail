@@ -40,6 +40,8 @@ pub struct Account {
     /// Signatures for new messages and for replies and forwards.
     pub signature_new: Option<Id>,
     pub signature_reply: Option<Id>,
+    /// A server of this account uses the legacy TLS mode.
+    pub legacy: bool,
 }
 
 impl From<repo::AccountRow> for Account {
@@ -55,6 +57,7 @@ impl From<repo::AccountRow> for Account {
             status_detail: a.status_detail,
             signature_new: a.signature_new.map(Id),
             signature_reply: a.signature_reply.map(Id),
+            legacy: a.legacy,
         }
     }
 }
@@ -422,11 +425,11 @@ pub async fn stored_body(
     };
     let mut body = store.read(move |c| repo::get_body(c, id)).await?;
     if body.as_ref().is_none_or(outdated) {
-        let gmail = state
+        let provider = state
             .mail()?
-            .gmail(account)
+            .provider(account)
             .ok_or_else(|| CommandError::new(ErrorKind::AccountUnavailable, "account offline"))?;
-        gmail.interactive().load_body(id).await?;
+        provider.interactive().load_body(id).await?;
         body = store.read(move |c| repo::get_body(c, id)).await?;
     }
     body.ok_or_else(|| CommandError::new(ErrorKind::NotFound, "body not found"))
@@ -863,12 +866,12 @@ pub async fn attachment_bytes(
         .read(move |c| repo::message_remote(c, message))
         .await?
         .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "message not found"))?;
-    let gmail = state
+    let provider = state
         .mail()?
-        .gmail(account)
+        .provider(account)
         .ok_or_else(|| CommandError::new(ErrorKind::AccountUnavailable, "account offline"))?;
     let bytes = Arc::new(
-        gmail
+        provider
             .interactive()
             .attachment_bytes(message, &att.part_id, att.remote_id.as_deref())
             .await?,

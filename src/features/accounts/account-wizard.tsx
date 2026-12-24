@@ -1,9 +1,8 @@
 /**
  * "Aggiungi account" (docs/UI_SPEC.md §13): provider → credentials → sign-in → name and color.
- * Phase 2 connects Google; the IMAP providers arrive in phase 4.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ExternalLink, Loader2, Mail, Server } from "lucide-react";
+import { Check, Cloud, ExternalLink, Loader2, Mail, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -24,19 +23,19 @@ import type { Account } from "@/features/mail/types";
 import type { CommandError } from "@/lib/bindings";
 import { nextFreeColor, type AccountColor } from "@/lib/colors";
 import { api, openExternal } from "@/lib/tauri";
-import { cn } from "@/lib/utils";
 
 import { ColorPicker } from "./color-picker";
 import { googleErrorText } from "./google-errors";
+import { MailConnect, MailReconnect, type MailKind } from "./mail-connect";
 
 const GUIDE_URL = "https://github.com/Nannu01/flymail/blob/main/docs/SETUP_GOOGLE.md";
 
-type Step = "provider" | "client" | "signin" | "appearance";
+type Step = "provider" | "client" | "signin" | "mail" | "appearance";
 
 const PROVIDERS = [
-  { id: "google", label: "Google", detail: "Gmail, Calendar e Contatti", ready: true },
-  { id: "icloud", label: "iCloud", detail: "Posta, calendari e contatti", ready: false },
-  { id: "imap", label: "IMAP", detail: "Qualsiasi altro indirizzo", ready: false },
+  { id: "google", label: "Google", detail: "Accesso dal browser", icon: Mail },
+  { id: "icloud", label: "iCloud", detail: "Con una password per le app", icon: Cloud },
+  { id: "imap", label: "IMAP", detail: "Qualsiasi altro indirizzo", icon: Server },
 ] as const;
 
 export function AccountWizard() {
@@ -56,12 +55,16 @@ function Wizard({ reconnect, onDone }: { reconnect: number | null; onDone: () =>
   const { accounts } = useAccounts();
   const target = accounts.find((a) => a.id === reconnect) ?? null;
   const google = useQuery({ queryKey: mailKeys.googleClient, queryFn: api.accounts.googleClient });
-  const [step, setStep] = useState<Step>(reconnect !== null ? "signin" : "provider");
+  const [step, setStep] = useState<Step>(
+    target ? (target.provider === "gmail" ? "signin" : "mail") : "provider",
+  );
+  const [kind, setKind] = useState<MailKind>("imap");
   const [connected, setConnected] = useState<Account | null>(null);
 
   // Reconnecting without a saved client (e.g. after removing it) starts from the client.
   const current: Step = step === "signin" && google.data && !google.data.saved ? "client" : step;
 
+  const toGoogle = () => setStep(google.data?.saved ? "signin" : "client");
   const afterConnect = (account: Account) => {
     refreshAccounts(client);
     if (target) {
@@ -81,12 +84,22 @@ function Wizard({ reconnect, onDone }: { reconnect: number | null; onDone: () =>
           {current === "provider" && "Scegli dove si trova la tua posta."}
           {current === "client" && "Il collegamento usa il tuo progetto Google Cloud."}
           {current === "signin" && "L'accesso avviene nel browser, sulla pagina di Google."}
+          {current === "mail" &&
+            (target
+              ? "Controlla i server e inserisci di nuovo la password."
+              : kind === "icloud"
+                ? "Servono il tuo indirizzo iCloud e una password per le app."
+                : "Basta l'indirizzo: i server li cerco io.")}
           {current === "appearance" && "Scegli come riconoscere l'account nell'app."}
         </DialogDescription>
       </DialogHeader>
       {current === "provider" && (
         <ProviderStep
-          onGoogle={() => setStep(google.data?.saved ? "signin" : "client")}
+          onGoogle={toGoogle}
+          onMail={(k) => {
+            setKind(k);
+            setStep("mail");
+          }}
           loading={google.isLoading}
         />
       )}
@@ -106,6 +119,17 @@ function Wizard({ reconnect, onDone }: { reconnect: number | null; onDone: () =>
           onChangeClient={() => setStep("client")}
         />
       )}
+      {current === "mail" &&
+        (target ? (
+          <MailReconnect target={target} onConnected={afterConnect} />
+        ) : (
+          <MailConnect
+            kind={kind}
+            color={nextFreeColor(accounts.map((a) => a.color))}
+            onConnected={afterConnect}
+            onGoogle={toGoogle}
+          />
+        ))}
       {current === "appearance" && connected && (
         <AppearanceStep account={connected} onDone={onDone} />
       )}
@@ -113,33 +137,29 @@ function Wizard({ reconnect, onDone }: { reconnect: number | null; onDone: () =>
   );
 }
 
-function ProviderStep({ onGoogle, loading }: { onGoogle: () => void; loading: boolean }) {
+function ProviderStep({
+  onGoogle,
+  onMail,
+  loading,
+}: {
+  onGoogle: () => void;
+  onMail: (kind: MailKind) => void;
+  loading: boolean;
+}) {
   return (
     <div className="flex flex-col gap-1.5">
-      {PROVIDERS.map((p) => (
+      {PROVIDERS.map(({ id, label, detail, icon: Icon }) => (
         <button
-          key={p.id}
-          disabled={!p.ready || loading}
-          onClick={p.id === "google" ? onGoogle : undefined}
-          className={cn(
-            "flex items-center gap-3 rounded-[10px] border px-3 py-2.5 text-left transition-colors",
-            p.ready ? "hover:bg-hover" : "opacity-55",
-          )}
+          key={id}
+          disabled={id === "google" && loading}
+          onClick={() => (id === "google" ? onGoogle() : onMail(id))}
+          className="flex items-center gap-3 rounded-[10px] border px-3 py-2.5 text-left transition-colors hover:bg-hover"
         >
-          {p.id === "google" ? (
-            <Mail className="size-5 text-primary" strokeWidth={1.75} />
-          ) : (
-            <Server className="size-5 text-muted-foreground" strokeWidth={1.75} />
-          )}
+          <Icon className="size-5 text-primary" strokeWidth={1.75} />
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium">{p.label}</span>
-            <span className="block text-xs text-muted-foreground">{p.detail}</span>
+            <span className="block text-sm font-medium">{label}</span>
+            <span className="block text-xs text-muted-foreground">{detail}</span>
           </span>
-          {!p.ready && (
-            <span className="rounded-full border px-2 text-2xs text-muted-foreground">
-              in arrivo
-            </span>
-          )}
         </button>
       ))}
     </div>
@@ -241,7 +261,7 @@ function SignInStep({
         "Gmail",
         nextFreeColor(usedColors),
       );
-      onConnected({ ...a, color: a.color as AccountColor, status: "syncing", legacy: false });
+      onConnected({ ...a, color: a.color as AccountColor, status: "syncing" });
     } catch (e) {
       if ((e as CommandError | undefined)?.kind !== "googleCancelled") setError(googleErrorText(e));
     } finally {

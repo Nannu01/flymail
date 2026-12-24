@@ -59,6 +59,11 @@ fn main() {
         "cancel_google_auth",
         "update_account",
         "remove_account",
+        "discover_servers",
+        "connect_mail_server",
+        "account_servers",
+        "probe_server",
+        "accept_server_key",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("failed to run tauri-build");

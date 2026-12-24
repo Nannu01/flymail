@@ -1,6 +1,6 @@
 /** Settings → Account (docs/UI_SPEC.md §12): name, color, reconnect, remove; Google client. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { KeyRound, Plus, RefreshCw, Server, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -24,12 +24,14 @@ import type { Account } from "@/features/mail/types";
 import type { AccountColor } from "@/lib/colors";
 import { api } from "@/lib/tauri";
 
+import { ConnectionDialog } from "./connection-dialog";
+
 const STATUS: Record<Account["status"], { text: string; tone: string }> = {
   ok: { text: "Sincronizzato", tone: "bg-success" },
   syncing: { text: "Sincronizzazione…", tone: "bg-primary" },
   offline: { text: "Non raggiungibile", tone: "bg-warning" },
   error: { text: "Errore di sincronizzazione", tone: "bg-warning" },
-  auth_required: { text: "Accesso revocato", tone: "bg-destructive" },
+  auth_required: { text: "Da ricollegare", tone: "bg-destructive" },
 };
 
 export function AccountsSection() {
@@ -58,6 +60,7 @@ function AccountCard({ account }: { account: Account }) {
   const openWizard = useMail((s) => s.openWizard);
   const [label, setLabel] = useState(account.label);
   const [confirm, setConfirm] = useState(false);
+  const [connection, setConnection] = useState(false);
   const status = STATUS[account.status] ?? STATUS.error;
 
   const save = async (next: { label?: string; color?: AccountColor }) => {
@@ -103,6 +106,17 @@ function AccountCard({ account }: { account: Account }) {
             <span>{account.email}</span>·
             <span className={`size-1.5 rounded-full ${status.tone}`} />
             <span title={account.statusDetail ?? undefined}>{status.text}</span>
+            {account.legacy && (
+              <span
+                className="rounded-full px-1.5 text-[10px] leading-4 font-semibold"
+                style={{
+                  color: "var(--warning)",
+                  background: "color-mix(in oklch, var(--warning) 16%, transparent)",
+                }}
+              >
+                Legacy
+              </span>
+            )}
           </div>
         </div>
         <div className="flex gap-1">
@@ -120,6 +134,17 @@ function AccountCard({ account }: { account: Account }) {
               <RefreshCw />
             </Button>
           )}
+          {account.provider !== "gmail" && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Connessione"
+              title="Connessione"
+              onClick={() => setConnection(true)}
+            >
+              <Server />
+            </Button>
+          )}
           <Button
             size="sm"
             variant="ghost"
@@ -133,6 +158,7 @@ function AccountCard({ account }: { account: Account }) {
       </div>
       <ColorPicker value={account.color} onChange={(color) => void save({ color })} />
 
+      {connection && <ConnectionDialog account={account} onClose={() => setConnection(false)} />}
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>

@@ -426,7 +426,9 @@ function AccountBanner({ account }: { account: Account }) {
       <Icon className="size-4 shrink-0" strokeWidth={1.75} />
       <span className="min-w-0 flex-1">
         {revoked
-          ? `Google ha revocato l'accesso a ${account.label}.`
+          ? account.provider === "gmail"
+            ? `Google ha revocato l'accesso a ${account.label}.`
+            : `${account.label} non accetta più la password salvata.`
           : offline
             ? `${account.label} non è raggiungibile: riprovo tra poco.`
             : `La sincronizzazione di ${account.label} non è riuscita.`}

@@ -114,6 +114,25 @@ export const commands = {
 	updateAccount: (id: Id, label: string, color: string, options?: InvokeOptions) => __TAURI_INVOKE<Account_Serialize>("update_account", { id, label, color }, options),
 	/**  Removes the account, its cached mail and its keychain entries. Nothing changes on the server. */
 	removeAccount: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_account", { id }, options),
+	/**  Finds the servers of an address. Only its domain leaves the computer. */
+	discoverServers: (address: string, options?: InvokeOptions) => __TAURI_INVOKE<Discovered_Serialize>("discover_servers", { address }, options),
+	/**
+	 *  Checks both servers with the user's credentials and saves the account, new or changed.
+	 *  What does not work comes back as a `problem`, with nothing saved.
+	 */
+	connectMailServer: (input: MailServerInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ConnectOutcome_Serialize>("connect_mail_server", { input }, options),
+	/**  The servers of an account, with what their last connections negotiated. */
+	accountServers: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<AccountServers_Serialize>("account_servers", { id }, options),
+	/**
+	 *  Tries what TLS a server is able to speak, from the safest settings down. No credentials are
+	 *  sent, nothing is saved.
+	 */
+	probeServer: (server: ServerConfig_Deserialize, protocol: Protocol, options?: InvokeOptions) => __TAURI_INVOKE<ProbeResult_Serialize>("probe_server", { server, protocol }, options),
+	/**
+	 *  Accepts the new key of a server that changed it. `key` is the one the user was shown: if the
+	 *  server now has yet another one, nothing is accepted.
+	 */
+	acceptServerKey: (id: Id, protocol: Protocol, key: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("accept_server_key", { id, protocol, key }, options),
 };
 
 /* Types */
@@ -121,6 +140,18 @@ export type Account = Account_Serialize | Account_Deserialize;
 
 /**  How a message shows which account it belongs to, in multi-account views. */
 export type AccountIndicator = "stripe" | "dot" | "ring" | "none";
+
+export type AccountServers = AccountServers_Serialize | AccountServers_Deserialize;
+
+export type AccountServers_Deserialize = {
+	imap: ServerInfo_Deserialize,
+	smtp: ServerInfo_Deserialize,
+};
+
+export type AccountServers_Serialize = {
+	imap: ServerInfo_Serialize,
+	smtp: ServerInfo_Serialize,
+};
 
 export type Account_Deserialize = {
 	id: Id,
@@ -136,6 +167,8 @@ export type Account_Deserialize = {
 	/**  Signatures for new messages and for replies and forwards. */
 	signatureNew?: Id | null,
 	signatureReply?: Id | null,
+	/**  A server of this account uses the legacy TLS mode. */
+	legacy: boolean,
 };
 
 export type Account_Serialize = {
@@ -152,6 +185,8 @@ export type Account_Serialize = {
 	/**  Signatures for new messages and for replies and forwards. */
 	signatureNew: Id | null,
 	signatureReply: Id | null,
+	/**  A server of this account uses the legacy TLS mode. */
+	legacy: boolean,
 };
 
 /**  A mailbox: `"Mario Rossi" <mario@example.com>`. */
@@ -242,6 +277,31 @@ export type Attachment_Serialize = {
 	kind: AttachmentKind,
 };
 
+/**  One combination tried. */
+export type Attempt = Attempt_Serialize | Attempt_Deserialize;
+
+/**  One combination tried. */
+export type Attempt_Deserialize = {
+	/**  `None` for the modern settings every normal account uses. */
+	version?: TlsVersion | null,
+	secLevel?: number | null,
+	ok: boolean,
+	error?: string | null,
+};
+
+/**  One combination tried. */
+export type Attempt_Serialize = {
+	/**  `None` for the modern settings every normal account uses. */
+	version: TlsVersion | null,
+	secLevel: number | null,
+	ok: boolean,
+	error: string | null,
+};
+
+export type AuthMethod = 
+/**  The best the server offers among PLAIN and LOGIN; CRAM-MD5 only if there is nothing else. */
+"auto" | "plain" | "login" | "cram_md5";
+
 /**
  *  Services asked for sender pictures (`docs/SECURITY.md` §4.1). Each one can be turned off:
  *  from then on it receives no request at all.
@@ -298,6 +358,20 @@ export type CategoryScope =
 /**  Where a message's category comes from, strongest first. */
 export type CategorySource = "user" | "rule" | "provider" | "heuristic";
 
+export type CertCheck = 
+/**  Trusted chain and matching host name. */
+"strict" | 
+/**  Any certificate, remembered at first use; a different key blocks the connection. */
+"tofu" | "none";
+
+export type CertInfo = {
+	subject: string,
+	issuer: string,
+	/**  Milliseconds. */
+	notAfter: number,
+	sha256: string,
+};
+
 export type CommandError = {
 	kind: ErrorKind,
 	message: string,
@@ -330,6 +404,18 @@ export type ComposeSettings_Serialize = {
 	externalWarning: boolean,
 };
 
+export type ConnectOutcome = ConnectOutcome_Serialize | ConnectOutcome_Deserialize;
+
+export type ConnectOutcome_Deserialize = {
+	account?: Account_Deserialize | null,
+	problem?: ServerProblem_Deserialize | null,
+};
+
+export type ConnectOutcome_Serialize = {
+	account: Account_Serialize | null,
+	problem: ServerProblem_Serialize | null,
+};
+
 export type Cursor = {
 	at: number,
 	id: Id,
@@ -348,6 +434,28 @@ export type DbFailure = {
 export type DbFailureReason = "keyMissing" | "wrongKey" | "tooNew" | "keychainUnavailable" | "other";
 
 export type Density = "comfortable" | "compact";
+
+export type Discovered = Discovered_Serialize | Discovered_Deserialize;
+
+export type Discovered_Deserialize = {
+	source: Source,
+	/**  The mailbox is Google's: better the sign-in with Google. */
+	google: boolean,
+	/**  The mailbox is Apple's: it wants an app-specific password. */
+	apple: boolean,
+	imap?: ServerConfig_Deserialize | null,
+	smtp?: ServerConfig_Deserialize | null,
+};
+
+export type Discovered_Serialize = {
+	source: Source,
+	/**  The mailbox is Google's: better the sign-in with Google. */
+	google: boolean,
+	/**  The mailbox is Apple's: it wants an app-specific password. */
+	apple: boolean,
+	imap: ServerConfig_Serialize | null,
+	smtp: ServerConfig_Serialize | null,
+};
 
 export type Draft = Draft_Serialize | Draft_Deserialize;
 
@@ -484,7 +592,11 @@ export type ErrorKind =
 /**  Reconnect: the user signed in with a different Google account. */
 "googleWrongAccount" | 
 /**  Google revoked the access (password change, removed from the account…). */
-"googleRevoked" | "googleProtocol";
+"googleRevoked" | "googleProtocol" | 
+/**  The mail server refused the user name or the password. */
+"signInRefused" | 
+/**  The mail server cannot be reached as configured (TLS, certificate, wrong name). */
+"serverConnection";
 
 /**  What the reader can show of an attachment that is not an image. */
 export type FilePreview = 
@@ -628,6 +740,51 @@ export type LabelUse = {
 	threads: number,
 };
 
+/**  Options of the legacy compatibility mode, for one server of one account. */
+export type LegacyTls = {
+	minVersion: TlsVersion,
+	/**  OpenSSL security level: 2 is today's default, 1 allows 1024-bit keys, 0 anything. */
+	secLevel: number,
+	/**  OpenSSL cipher list; empty for all those the level allows. */
+	ciphers: string,
+	verify: CertCheck,
+};
+
+/**  What the wizard, or the settings, ask to connect. No `Debug`: it holds passwords. */
+export type MailServerInput = MailServerInput_Serialize | MailServerInput_Deserialize;
+
+/**  What the wizard, or the settings, ask to connect. No `Debug`: it holds passwords. */
+export type MailServerInput_Deserialize = {
+	/**  The account to change; `None` for a new one. */
+	account?: Id | null,
+	email: string,
+	displayName: string,
+	label: string,
+	color: string,
+	imap: ServerConfig_Deserialize,
+	smtp: ServerConfig_Deserialize,
+	/**  Empty to keep the saved one. */
+	password: string,
+	/**  Only if sending wants a different one. */
+	smtpPassword?: string | null,
+};
+
+/**  What the wizard, or the settings, ask to connect. No `Debug`: it holds passwords. */
+export type MailServerInput_Serialize = {
+	/**  The account to change; `None` for a new one. */
+	account: Id | null,
+	email: string,
+	displayName: string,
+	label: string,
+	color: string,
+	imap: ServerConfig_Serialize,
+	smtp: ServerConfig_Serialize,
+	/**  Empty to keep the saved one. */
+	password: string,
+	/**  Only if sending wants a different one. */
+	smtpPassword: string | null,
+};
+
 export type Message = Message_Serialize | Message_Deserialize;
 
 export type MessageBody = {
@@ -722,6 +879,42 @@ export type PrivacySettings_Serialize = {
 	avatars: AvatarSources_Serialize,
 };
 
+export type ProbeResult = ProbeResult_Serialize | ProbeResult_Deserialize;
+
+export type ProbeResult_Deserialize = {
+	attempts: Attempt_Deserialize[],
+	/**  The modern settings work: nothing to change. */
+	modern: boolean,
+	weakness?: Weakness | null,
+	/**  The safest legacy settings that work, when the modern ones do not. */
+	suggested?: LegacyTls | null,
+	/**  What the working combination negotiated. */
+	report?: TlsReport_Deserialize | null,
+};
+
+export type ProbeResult_Serialize = {
+	attempts: Attempt_Serialize[],
+	/**  The modern settings work: nothing to change. */
+	modern: boolean,
+	weakness: Weakness | null,
+	/**  The safest legacy settings that work, when the modern ones do not. */
+	suggested: LegacyTls | null,
+	/**  What the working combination negotiated. */
+	report: TlsReport_Serialize | null,
+};
+
+export type ProblemKind = 
+/**  User name or password refused. */
+"signIn" | 
+/**  No secure connection with today's settings: see `probe`. */
+"tls" | 
+/**  The key is not the one remembered: see `found`. */
+"keyChanged" | 
+/**  Wrong name, no network, no answer. */
+"unreachable" | "other";
+
+export type Protocol = "imap" | "smtp";
+
 export type QuickFilter = "all" | "unread" | "read" | "attachments";
 
 export type ReadingPane = "right" | "bottom" | "off";
@@ -773,6 +966,82 @@ export type SearchResults_Serialize = {
 	filters: SearchFilter[],
 	/**  Operators with a value that makes no sense, left out of the search. */
 	ignored: string[],
+};
+
+export type Security = 
+/**  TLS from the first byte (993, 465). */
+"implicit" | 
+/**  Plain greeting, then TLS. Without it the connection fails: never in clear. */
+"starttls" | 
+/**  No encryption at all: accepted on this computer only (tests). */
+"plain";
+
+/**  One server of an account. The password is in the keychain, never here. */
+export type ServerConfig = ServerConfig_Serialize | ServerConfig_Deserialize;
+
+/**  One server of an account. The password is in the keychain, never here. */
+export type ServerConfig_Deserialize = {
+	host: string,
+	port: number,
+	security: Security,
+	username: string,
+	auth: AuthMethod,
+	/**
+	 *  Present only in legacy compatibility mode: without it, the server never gets anything
+	 *  but modern TLS.
+	 */
+	legacy?: LegacyTls | null,
+};
+
+/**  One server of an account. The password is in the keychain, never here. */
+export type ServerConfig_Serialize = {
+	host: string,
+	port: number,
+	security: Security,
+	username: string,
+	auth: AuthMethod,
+	/**
+	 *  Present only in legacy compatibility mode: without it, the server never gets anything
+	 *  but modern TLS.
+	 */
+	legacy: LegacyTls | null,
+};
+
+export type ServerInfo = ServerInfo_Serialize | ServerInfo_Deserialize;
+
+export type ServerInfo_Deserialize = {
+	config: ServerConfig_Deserialize,
+	/**  Of the last connection. */
+	report?: TlsReport_Deserialize | null,
+};
+
+export type ServerInfo_Serialize = {
+	config: ServerConfig_Serialize,
+	/**  Of the last connection. */
+	report: TlsReport_Serialize | null,
+};
+
+/**  Why a server cannot be used as configured. */
+export type ServerProblem = ServerProblem_Serialize | ServerProblem_Deserialize;
+
+/**  Why a server cannot be used as configured. */
+export type ServerProblem_Deserialize = {
+	protocol: Protocol,
+	kind: ProblemKind,
+	message: string,
+	/**  What the server does accept, when TLS is the problem. */
+	probe?: ProbeResult_Deserialize | null,
+	found?: TlsReport_Deserialize | null,
+};
+
+/**  Why a server cannot be used as configured. */
+export type ServerProblem_Serialize = {
+	protocol: Protocol,
+	kind: ProblemKind,
+	message: string,
+	/**  What the server does accept, when TLS is the problem. */
+	probe: ProbeResult_Serialize | null,
+	found: TlsReport_Serialize | null,
 };
 
 /**  All user settings. */
@@ -828,6 +1097,14 @@ export type Signature = {
 	/**  In replies: above the quoted text instead of below it. */
 	aboveQuote: boolean,
 };
+
+export type Source = 
+/**  Servers this app knows. */
+"known" | 
+/**  Published by the domain, or in Mozilla's database. */
+"published" | "dns" | 
+/**  The usual names, which answered. */
+"guess" | "nothing";
 
 /**  What a swipe on a message does (`docs/UI_SPEC.md` §4.3). */
 export type SwipeAction = "none" | "toggleRead" | "archive" | "trash" | "toggleStar" | "move" | "label" | "spam" | "category" | "snooze";
@@ -951,6 +1228,45 @@ export type Thread_Serialize = {
 	reminded: boolean,
 };
 
+/**  What the last connection negotiated. */
+export type TlsReport = TlsReport_Serialize | TlsReport_Deserialize;
+
+/**  What the last connection negotiated. */
+export type TlsReport_Deserialize = {
+	/**  `rustls` or `openssl`. */
+	backend: string,
+	protocol: string,
+	cipher: string,
+	/**  `X25519`, `P-256`, `DH 1024 bit`… */
+	keyExchange?: string | null,
+	certificates: CertInfo[],
+	/**  The chain and the name were checked against the system's trust store. */
+	verified: boolean,
+	/**  Of the server's public key: what trust on first use remembers. */
+	spkiSha256?: string | null,
+	/**  Milliseconds. */
+	at: number,
+};
+
+/**  What the last connection negotiated. */
+export type TlsReport_Serialize = {
+	/**  `rustls` or `openssl`. */
+	backend: string,
+	protocol: string,
+	cipher: string,
+	/**  `X25519`, `P-256`, `DH 1024 bit`… */
+	keyExchange: string | null,
+	certificates: CertInfo[],
+	/**  The chain and the name were checked against the system's trust store. */
+	verified: boolean,
+	/**  Of the server's public key: what trust on first use remembers. */
+	spkiSha256: string | null,
+	/**  Milliseconds. */
+	at: number,
+};
+
+export type TlsVersion = "tls10" | "tls11" | "tls12" | "tls13";
+
 export type UpdateCheck = UpdateCheck_Serialize | UpdateCheck_Deserialize;
 
 export type UpdateCheck_Deserialize = { status: "upToDate"; version: string } | { status: "available"; version: string; notes?: string | null; publishedAt?: string | null };
@@ -997,3 +1313,14 @@ export type UpdateSettings_Serialize = {
 	 */
 	autoCheck: boolean,
 };
+
+/**  Why the modern settings do not work. */
+export type Weakness = 
+/**  Diffie-Hellman with too small a key. */
+"weakKeyExchange" | 
+/**  TLS 1.0 or 1.1. */
+"oldVersion" | 
+/**  Ciphers or key exchanges no longer in use. */
+"oldCiphers" | 
+/**  Encryption is fine, the certificate is not trusted. */
+"certificate";

@@ -6,6 +6,7 @@ import {
   CalendarDays,
   ChevronDown,
   FilePen,
+  Folder as FolderIcon,
   Inbox,
   Mail,
   Mails,
@@ -283,7 +284,11 @@ function SyncStatus() {
 function FolderItem({ folder, account }: { folder: Folder; account?: Account }) {
   const active = useMail((s) => s.folderId === folder.key && s.section === "mail");
   const setFolder = useMail((s) => s.setFolder);
-  const Icon = ROLE_ICON[folder.role];
+  // Labels are Google's: the other accounts have folders.
+  const Icon =
+    folder.role === "custom" && account && account.provider !== "gmail"
+      ? FolderIcon
+      : ROLE_ICON[folder.role];
   return (
     <button
       onClick={() => setFolder(folder.key)}

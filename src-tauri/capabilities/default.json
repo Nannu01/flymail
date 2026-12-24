@@ -80,6 +80,11 @@
     "allow-connect-google",
     "allow-cancel-google-auth",
     "allow-update-account",
-    "allow-remove-account"
+    "allow-remove-account",
+    "allow-discover-servers",
+    "allow-connect-mail-server",
+    "allow-account-servers",
+    "allow-probe-server",
+    "allow-accept-server-key"
   ]
 }

@@ -77,6 +77,7 @@ function load(): MockState {
     statusDetail: null,
     signatureNew: null,
     signatureReply: null,
+    legacy: a.legacy,
   }));
   state = { accounts, threads, folderOf };
   return state;

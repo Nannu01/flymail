@@ -5,6 +5,7 @@ import {
   AlarmClockOff,
   Archive,
   Check,
+  Folder,
   Inbox,
   Minus,
   OctagonAlert,
@@ -30,7 +31,7 @@ import { api } from "@/lib/tauri";
 
 import { useMailActions } from "./actions";
 import { CATEGORY_INFO, CATEGORY_ORDER } from "./categories";
-import { findThread, invalidateMail, mailKeys, useUserLabels } from "./data";
+import { findThread, invalidateMail, mailKeys, useAccounts, useUserLabels } from "./data";
 import { listController } from "./list-controller";
 import { snoozeChoices, snoozeWhen } from "./snooze";
 import { useMail, type Picker } from "./store";
@@ -42,14 +43,32 @@ const TITLES: Record<Picker["kind"], string> = {
   snooze: "Ricorda dopo…",
 };
 
+/** The account the choices are for, and what "Etichetta" means there. */
+function useScope(picker: Picker | null) {
+  const client = useQueryClient();
+  const { accounts: known } = useAccounts();
+  const accounts = new Set(
+    picker?.threads.map(
+      (id) => (listController.current?.thread(id) ?? findThread(client, id))?.accountId ?? null,
+    ),
+  );
+  // Labels belong to one mailbox.
+  const accountId = accounts.size === 1 ? [...accounts][0]! : null;
+  // Outside Google a message is in one folder: labelling it means moving it.
+  const folders = known.find((a) => a.id === accountId)?.provider !== "gmail";
+  const kind = picker?.kind === "label" && accountId !== null && folders ? "move" : picker?.kind;
+  return { accountId, folders, kind };
+}
+
 export function PickerDialog() {
   const picker = useMail((s) => s.picker);
+  const { kind } = useScope(picker);
   const setPicker = useMail((s) => s.setPicker);
   return (
     <Dialog open={picker !== null} onOpenChange={(o) => !o && setPicker(null)}>
       <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md" showCloseButton={false}>
         <DialogTitle className="px-4 pt-3.5 pb-2 text-sm font-medium">
-          {picker && TITLES[picker.kind]}
+          {kind && TITLES[kind]}
         </DialogTitle>
         <DialogDescription className="sr-only">
           Scegli una voce con le frecce e premi Invio.
@@ -133,14 +152,8 @@ function SnoozeChoices({ threads, close }: { threads: number[]; close: () => voi
 function Choices({ picker, close }: { picker: Picker; close: () => void }) {
   const client = useQueryClient();
   const actions = useMailActions();
-  const { kind, threads } = picker;
-  const accounts = new Set(
-    threads.map(
-      (id) => (listController.current?.thread(id) ?? findThread(client, id))?.accountId ?? null,
-    ),
-  );
-  // Labels belong to one mailbox.
-  const accountId = accounts.size === 1 ? [...accounts][0]! : null;
+  const { threads } = picker;
+  const { accountId, folders, kind } = useScope(picker);
   const labels = useUserLabels(accountId);
   const { data: used = [] } = useQuery({
     queryKey: mailKeys.labels(threads),
@@ -215,7 +228,7 @@ function Choices({ picker, close }: { picker: Picker; close: () => void }) {
           </p>
         ) : (
           labels.length > 0 && (
-            <CommandGroup heading="Etichette">
+            <CommandGroup heading={folders ? "Cartelle" : "Etichette"}>
               {labels.map((l) => {
                 const n = count.get(l.remoteId) ?? 0;
                 const all = n === threads.length;
@@ -231,7 +244,11 @@ function Choices({ picker, close }: { picker: Picker; close: () => void }) {
                       )
                     }
                   >
-                    <Tag strokeWidth={1.75} style={l.color ? { color: l.color } : undefined} />
+                    {folders ? (
+                      <Folder strokeWidth={1.75} />
+                    ) : (
+                      <Tag strokeWidth={1.75} style={l.color ? { color: l.color } : undefined} />
+                    )}
                     {l.name}
                     {kind === "label" && n > 0 && (
                       <span
@@ -247,7 +264,7 @@ function Choices({ picker, close }: { picker: Picker; close: () => void }) {
             </CommandGroup>
           )
         )}
-        {accountId !== null && labels.length === 0 && (
+        {accountId !== null && !folders && labels.length === 0 && (
           <p className="px-4 py-3 text-sm text-muted-foreground">
             Questo account non ha ancora etichette. Quelle create su Gmail compaiono qui.
           </p>

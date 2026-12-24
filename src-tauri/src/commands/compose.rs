@@ -540,11 +540,11 @@ pub async fn open_draft_message(state: State<'_, AppState>, message: Id) -> Comm
         .read(move |c| mail::get_message(c, message.0))
         .await?
         .ok_or_else(|| not_found("message"))?;
-    let gmail = state
+    let provider = state
         .mail()?
-        .gmail(row.account_id)
+        .provider(row.account_id)
         .ok_or_else(|| CommandError::new(ErrorKind::AccountUnavailable, "account offline"))?;
-    let id = gmail.interactive().open_draft_message(message.0).await?;
+    let id = provider.interactive().open_draft_message(message.0).await?;
     let draft = store.read(move |c| repo::get_draft(c, id)).await?;
     Ok(draft.ok_or_else(|| not_found("draft"))?.into())
 }

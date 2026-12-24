@@ -51,6 +51,7 @@ export const mailKeys = {
   labels: (ids: number[]) => ["mail", "thread", "labels", ids] as const,
   sync: ["mail", "sync"] as const,
   googleClient: ["accounts", "google-client"] as const,
+  servers: (account: number) => ["accounts", "servers", account] as const,
 };
 
 export function useAccounts(): { accounts: Account[]; isLoading: boolean } {
@@ -61,7 +62,6 @@ export function useAccounts(): { accounts: Account[]; isLoading: boolean } {
         ...a,
         color: a.color as AccountColor,
         status: a.status as AccountStatus,
-        legacy: false,
       })),
     [q.data],
   );
@@ -69,12 +69,22 @@ export function useAccounts(): { accounts: Account[]; isLoading: boolean } {
 }
 
 /** Order of the system folders in the sidebar. */
-const ROLE_ORDER: FolderRole[] = ["inbox", "starred", "drafts", "sent", "all", "spam", "trash"];
+const ROLE_ORDER: FolderRole[] = [
+  "inbox",
+  "starred",
+  "drafts",
+  "sent",
+  "archive",
+  "all",
+  "spam",
+  "trash",
+];
 const UNIFIED_NAMES: Partial<Record<FolderRole, string>> = {
   inbox: "Posta in arrivo",
   starred: "Speciali",
   drafts: "Bozze",
   sent: "Inviati",
+  archive: "Archivio",
   all: "Tutti i messaggi",
   spam: "Spam",
   trash: "Cestino",

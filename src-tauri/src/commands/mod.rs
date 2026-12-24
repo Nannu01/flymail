@@ -8,5 +8,6 @@ pub mod accounts;
 pub mod app;
 pub mod compose;
 pub mod mail;
+pub mod servers;
 pub mod settings;
 pub mod updates;

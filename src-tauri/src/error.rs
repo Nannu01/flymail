@@ -1,6 +1,11 @@
 //! Errors returned to the frontend: a stable machine-readable kind plus a readable message.
 //! Never include secrets or message content here.
 
+use flymail_mail::gmail::GmailError;
+use flymail_mail::imap::ImapError;
+use flymail_mail::smtp::SmtpError;
+use flymail_mail::sync::SyncError;
+use flymail_net::ConnectError;
 use serde::Serialize;
 use specta::Type;
 
@@ -47,6 +52,10 @@ pub enum ErrorKind {
     /// Google revoked the access (password change, removed from the account…).
     GoogleRevoked,
     GoogleProtocol,
+    /// The mail server refused the user name or the password.
+    SignInRefused,
+    /// The mail server cannot be reached as configured (TLS, certificate, wrong name).
+    ServerConnection,
 }
 
 #[derive(Debug, Clone, Serialize, Type, thiserror::Error)]
@@ -97,9 +106,8 @@ impl From<flymail_auth::google::AuthError> for CommandError {
     }
 }
 
-impl From<flymail_mail::gmail::SyncError> for CommandError {
-    fn from(e: flymail_mail::gmail::SyncError) -> Self {
-        use flymail_mail::gmail::{GmailError, SyncError};
+impl From<SyncError> for CommandError {
+    fn from(e: SyncError) -> Self {
         match e {
             SyncError::Store(e) => e.into(),
             SyncError::Gmail(GmailError::Auth(a)) => a.into(),
@@ -108,9 +116,57 @@ impl From<flymail_mail::gmail::SyncError> for CommandError {
             }
             other => {
                 tracing::warn!(error = %other, "mail request failed");
-                Self::new(ErrorKind::Network, other.to_string())
+                let kind = match connect_error(&other) {
+                    Some(c) if !c.is_transient() => ErrorKind::ServerConnection,
+                    _ if other.needs_reconnect() => ErrorKind::SignInRefused,
+                    _ => ErrorKind::Network,
+                };
+                Self::new(kind, explain(&other))
             }
         }
+    }
+}
+
+fn connect_error(e: &SyncError) -> Option<&ConnectError> {
+    match e {
+        SyncError::Imap(ImapError::Connect(c)) | SyncError::Smtp(SmtpError::Connect(c)) => Some(c),
+        _ => None,
+    }
+}
+
+/// A sync error in the user's words, when there are any.
+pub fn explain(e: &SyncError) -> String {
+    match e {
+        SyncError::Imap(ImapError::Auth(d)) | SyncError::Smtp(SmtpError::Auth(d)) => {
+            format!("Nome utente o password non accettati dal server ({d})")
+        }
+        SyncError::Imap(ImapError::Network(_)) | SyncError::Smtp(SmtpError::Network(_)) => {
+            "La connessione con il server si è interrotta".into()
+        }
+        SyncError::Imap(ImapError::Refused { text, .. })
+        | SyncError::Smtp(SmtpError::Refused { text, .. }) => {
+            format!("Il server ha risposto: {text}")
+        }
+        other => connect_error(other).map_or_else(|| other.to_string(), explain_connection),
+    }
+}
+
+pub fn explain_connection(e: &ConnectError) -> String {
+    match e {
+        ConnectError::NotFound(host) => format!("Il server {host} non esiste"),
+        ConnectError::Network(_) => "Il server non è raggiungibile".into(),
+        ConnectError::Timeout => "Il server non risponde".into(),
+        ConnectError::NoStartTls => {
+            "Il server non offre STARTTLS: la connessione resterebbe in chiaro".into()
+        }
+        ConnectError::Handshake(d) => {
+            format!("Il server non accetta una connessione sicura moderna ({d})")
+        }
+        ConnectError::Certificate(d) => format!("Il certificato del server non è valido ({d})"),
+        ConnectError::KeyChanged { .. } => {
+            "La chiave del server è cambiata rispetto a quella ricordata".into()
+        }
+        ConnectError::Unencrypted => "Le connessioni senza cifratura non sono permesse".into(),
     }
 }
 

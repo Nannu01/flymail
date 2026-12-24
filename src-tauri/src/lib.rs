@@ -84,6 +84,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::accounts::cancel_google_auth,
         commands::accounts::update_account,
         commands::accounts::remove_account,
+        commands::servers::discover_servers,
+        commands::servers::connect_mail_server,
+        commands::servers::account_servers,
+        commands::servers::probe_server,
+        commands::servers::accept_server_key,
     ])
 }
 

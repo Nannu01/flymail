@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 use super::mail::{Account, Id};
 use crate::error::{CommandError, CommandResult, ErrorKind};
 use crate::state::{self, AppState};
-use crate::sync::load_google_client;
+use crate::sync::{IMAP_PASSWORD, SMTP_PASSWORD, load_google_client};
 
 const REFRESH: &str = "oauth-refresh";
 
@@ -24,7 +24,7 @@ pub struct GoogleClientInfo {
     pub client_id: Option<String>,
 }
 
-async fn keychain<T: Send + 'static>(
+pub(super) async fn keychain<T: Send + 'static>(
     f: impl FnOnce(&flymail_auth::SystemStore) -> Result<T, SecretError> + Send + 'static,
 ) -> CommandResult<T> {
     tokio::task::spawn_blocking(move || f(&state::keychain()))
@@ -226,12 +226,15 @@ pub async fn remove_account(state: State<'_, AppState>, id: Id) -> CommandResult
     if let Ok(mail) = state.mail() {
         mail.stop(id.0);
     }
-    keychain(
-        move |k| match k.delete(&SecretKey::for_account(id.0, REFRESH)) {
-            Ok(()) | Err(SecretError::NotFound) => Ok(()),
-            Err(e) => Err(e),
-        },
-    )
+    keychain(move |k| {
+        for name in [REFRESH, IMAP_PASSWORD, SMTP_PASSWORD] {
+            match k.delete(&SecretKey::for_account(id.0, name)) {
+                Ok(()) | Err(SecretError::NotFound) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    })
     .await?;
     store
         .write(move |tx| repo::delete_account(tx, id.0))
@@ -240,7 +243,7 @@ pub async fn remove_account(state: State<'_, AppState>, id: Id) -> CommandResult
     Ok(())
 }
 
-fn clean_label(label: &str) -> CommandResult<String> {
+pub(super) fn clean_label(label: &str) -> CommandResult<String> {
     let label = label.trim();
     if label.is_empty() || label.chars().count() > 40 {
         return Err(CommandError::new(
@@ -252,7 +255,7 @@ fn clean_label(label: &str) -> CommandResult<String> {
 }
 
 /// `palette:<id>` or `oklch(L C H)`, as the frontend's color picker produces.
-fn clean_color(color: &str) -> CommandResult<String> {
+pub(super) fn clean_color(color: &str) -> CommandResult<String> {
     let color = color.trim();
     let palette = color.strip_prefix("palette:").is_some_and(|id| {
         !id.is_empty() && id.len() <= 16 && id.chars().all(|c| c.is_ascii_lowercase())

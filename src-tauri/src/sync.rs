@@ -1,6 +1,6 @@
 //! Sync supervisor: one background task per account (`docs/ARCHITECTURE.md` §4.5).
 //!
-//! Each task runs a sync step, then waits for the next poll (60 s) or a wake-up (new account,
+//! Each task runs a sync step, then waits for news (a poll, or `IDLE`) or a wake-up (new account,
 //! "sync now", reconnect). Network errors back off exponentially up to 5 minutes; a revoked
 //! grant puts the account in `auth_required` and the task waits until it is reconnected.
 //! A second task per account downloads the history (backfill) without delaying new mail.
@@ -10,12 +10,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use flymail_auth::google::{ClientCredentials, Endpoints, TokenManager};
+use flymail_core::server::Protocol;
 use flymail_core::{SecretKey, SecretStore};
-use flymail_mail::gmail::{GmailClient, GmailError, GmailSync, Stage, SyncError, SyncEvent};
+use flymail_mail::Provider;
+use flymail_mail::gmail::{GmailClient, GmailError, GmailSync};
 use flymail_mail::imap::Target;
+use flymail_mail::imap::sync::{ImapSync, Setup};
+use flymail_mail::sync::{EventSink, Stage, SyncError, SyncEvent};
 use flymail_store::Store;
 use flymail_store::mail::{self as repo, AccountRow};
 use flymail_store::ops;
+use flymail_store::servers;
 use flymail_store::snooze;
 use serde::Serialize;
 use specta::Type;
@@ -23,14 +28,14 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
 use zeroize::Zeroizing;
 
-use crate::error::{CommandError, ErrorKind};
+use crate::error::{self, CommandError, ErrorKind};
 use crate::state;
 
-/// Poll interval while the app runs (criterion: new mail within 90 s).
-const POLL: Duration = Duration::from_secs(60);
-/// While the window is in use, so that changes made elsewhere (drafts above all) show up within
-/// seconds. A poll without news costs 2 quota units out of 6000 per minute.
-const POLL_ACTIVE: Duration = Duration::from_secs(8);
+/// Names of the passwords in the keychain.
+pub const IMAP_PASSWORD: &str = "imap-password";
+pub const SMTP_PASSWORD: &str = "smtp-password";
+/// Longest pause between two looks at the queue: the computer may sleep.
+const QUEUE_CHECK: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
 /// Recent messages whose bodies are downloaded ahead of time after each sync.
 const PREFETCH: u32 = 20;
@@ -80,7 +85,7 @@ struct RefusedEvent {
 }
 
 struct Worker {
-    sync: GmailSync,
+    sync: Provider,
     wake: Arc<Notify>,
     /// New operations in the queue.
     outbox: Arc<Notify>,
@@ -98,6 +103,31 @@ impl std::fmt::Debug for Supervisor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Supervisor").finish_non_exhaustive()
     }
+}
+
+/// A secret of an account. Blocking.
+fn load_secret(account: i64, name: &str) -> Result<Option<Zeroizing<String>>, CommandError> {
+    match state::keychain().get(&SecretKey::for_account(account, name)) {
+        Ok(v) => Ok(Some(Zeroizing::new(
+            String::from_utf8_lossy(&Zeroizing::new(v)).into_owned(),
+        ))),
+        Err(flymail_core::SecretError::NotFound) => Ok(None),
+        Err(e) => Err(CommandError::new(ErrorKind::Keychain, e.to_string())),
+    }
+}
+
+/// The passwords to read and to send; the second only if it is different.
+pub async fn load_passwords(
+    account: i64,
+) -> Result<(Option<Zeroizing<String>>, Option<Zeroizing<String>>), CommandError> {
+    tokio::task::spawn_blocking(move || {
+        Ok((
+            load_secret(account, IMAP_PASSWORD)?,
+            load_secret(account, SMTP_PASSWORD)?,
+        ))
+    })
+    .await
+    .map_err(|e| CommandError::new(ErrorKind::Keychain, e.to_string()))?
 }
 
 /// The Google OAuth client saved by the wizard.
@@ -156,18 +186,20 @@ impl Supervisor {
         );
     }
 
-    /// Builds the account's Gmail client from the keychain. `None` if it must be reconnected.
-    async fn build(&self, account: &AccountRow) -> Result<Option<GmailSync>, CommandError> {
+    /// Builds the account's client from the keychain. `None` if it must be reconnected.
+    async fn build(&self, account: &AccountRow) -> Result<Option<Provider>, CommandError> {
+        if account.provider == "gmail" {
+            self.build_gmail(account).await
+        } else {
+            self.build_imap(account).await
+        }
+    }
+
+    async fn build_gmail(&self, account: &AccountRow) -> Result<Option<Provider>, CommandError> {
         let id = account.id;
         let (client, refresh) = tokio::task::spawn_blocking(move || {
             let client = load_google_client()?;
-            let refresh = match state::keychain().get(&SecretKey::for_account(id, "oauth-refresh"))
-            {
-                Ok(v) => Some(Zeroizing::new(String::from_utf8_lossy(&v).into_owned())),
-                Err(flymail_core::SecretError::NotFound) => None,
-                Err(e) => return Err(CommandError::new(ErrorKind::Keychain, e.to_string())),
-            };
-            Ok((client, refresh))
+            Ok::<_, CommandError>((client, load_secret(id, "oauth-refresh")?))
         })
         .await
         .map_err(|e| CommandError::new(ErrorKind::Keychain, e.to_string()))??;
@@ -176,9 +208,48 @@ impl Supervisor {
         };
         let http = flymail_net::http_client();
         let tokens = TokenManager::new(http.clone(), Endpoints::default(), client, refresh, None);
+        Ok(Some(Provider::Gmail(Box::new(GmailSync {
+            store: self.store.clone(),
+            client: GmailClient::new(http, GmailClient::default_base(), Arc::new(tokens)),
+            account: account.id,
+            account_email: account.email.clone(),
+            imap: Some(Target::tls("imap.gmail.com", 993)),
+            events: self.events(),
+        }))))
+    }
+
+    async fn build_imap(&self, account: &AccountRow) -> Result<Option<Provider>, CommandError> {
+        let id = account.id;
+        let (imap, smtp) = self
+            .store
+            .read(move |c| {
+                Ok((
+                    servers::get(c, id, Protocol::Imap)?,
+                    servers::get(c, id, Protocol::Smtp)?,
+                ))
+            })
+            .await?;
+        let (imap_password, smtp_password) = load_passwords(id).await?;
+        let (Some(imap), Some(smtp), Some(imap_password)) = (imap, smtp, imap_password) else {
+            return Ok(None);
+        };
+        Ok(Some(Provider::Imap(ImapSync::new(Setup {
+            store: self.store.clone(),
+            account: id,
+            account_email: account.email.clone(),
+            imap: imap.config,
+            smtp: smtp.config,
+            smtp_password: smtp_password.unwrap_or_else(|| imap_password.clone()),
+            imap_password,
+            events: self.events(),
+        }))))
+    }
+
+    /// Turns what the sync tells into events for the frontend.
+    fn events(&self) -> EventSink {
         let app = self.app.clone();
         let progress = self.progress.clone();
-        let events = Arc::new(move |event: SyncEvent| match event {
+        Arc::new(move |event: SyncEvent| match event {
             SyncEvent::Progress {
                 account,
                 stage,
@@ -247,23 +318,12 @@ impl Supervisor {
                     },
                 );
             }
-        });
-        Ok(Some(GmailSync {
-            store: self.store.clone(),
-            client: GmailClient::new(http, GmailClient::default_base(), Arc::new(tokens)),
-            account: account.id,
-            account_email: account.email.clone(),
-            imap: Some(Target::tls("imap.gmail.com", 993)),
-            events,
-        }))
+        })
     }
 
     /// Starts (or restarts) the sync task of an account.
     pub async fn start(self: &Arc<Self>, account: &AccountRow) -> Result<(), CommandError> {
         self.stop(account.id);
-        if account.provider != "gmail" {
-            return Ok(());
-        }
         let Some(sync) = self.build(account).await? else {
             self.set_status(
                 account.id,
@@ -415,7 +475,7 @@ impl Supervisor {
             .unwrap_or(false)
     }
 
-    pub fn gmail(&self, account: i64) -> Option<GmailSync> {
+    pub fn provider(&self, account: i64) -> Option<Provider> {
         self.workers
             .lock()
             .ok()
@@ -431,16 +491,16 @@ impl Supervisor {
 
     async fn run(
         self: Arc<Self>,
-        sync: GmailSync,
+        sync: Provider,
         wake: Arc<Notify>,
         ready: Arc<Notify>,
         outbox: Arc<Notify>,
         mut healthy: bool,
     ) {
-        let account = sync.account;
+        let account = sync.account();
         let mut failures: u32 = 0;
         loop {
-            let delay = match sync.run_once().await {
+            let next = match sync.run_once().await {
                 Ok(_) => {
                     if !healthy {
                         self.set_status(account, "ok", None).await;
@@ -455,18 +515,14 @@ impl Supervisor {
                     if let Err(e) = sync.prefetch_bodies(PREFETCH).await {
                         tracing::debug!(account, error = %e, "prefetch failed");
                     }
-                    Some(if self.window_active() {
-                        POLL_ACTIVE
-                    } else {
-                        POLL
-                    })
+                    Next::News
                 }
                 Err(e) if e.needs_reconnect() => {
-                    tracing::warn!(account, error = %e, "Google access revoked");
-                    self.set_status(account, "auth_required", Some(e.to_string()))
+                    tracing::warn!(account, error = %e, "sign-in refused");
+                    self.set_status(account, "auth_required", Some(error::explain(&e)))
                         .await;
                     // Nothing to do until the user reconnects (which restarts this task).
-                    None
+                    Next::Reconnect
                 }
                 Err(e) => {
                     failures += 1;
@@ -477,29 +533,38 @@ impl Supervisor {
                     let limited = matches!(e, SyncError::Gmail(GmailError::RateLimited(_)));
                     if failures >= QUIET_FAILURES && !limited {
                         let status = if e.is_transient() { "offline" } else { "error" };
-                        self.set_status(account, status, Some(e.to_string())).await;
+                        self.set_status(account, status, Some(error::explain(&e)))
+                            .await;
                         healthy = false;
                     }
-                    Some(wait)
+                    Next::Retry(wait)
                 }
             };
-            match delay {
-                Some(d) => {
+            match next {
+                Next::News => sync.wait(self.window_active(), &wake).await,
+                Next::Retry(d) => {
                     tokio::select! {
                         () = wake.notified() => {}
                         () = tokio::time::sleep(d) => {}
                     }
                 }
-                None => wake.notified().await,
+                Next::Reconnect => wake.notified().await,
             }
         }
     }
 }
 
+/// What a sync task does after a step.
+enum Next {
+    News,
+    Retry(Duration),
+    Reconnect,
+}
+
 /// Downloads the history whenever the sync says it is `ready`, resuming after interruptions.
 /// Its errors are not shown: new mail keeps arriving, and the download goes on by itself.
-async fn run_backfill(sync: GmailSync, ready: Arc<Notify>) {
-    let account = sync.account;
+async fn run_backfill(sync: Provider, ready: Arc<Notify>) {
+    let account = sync.account();
     loop {
         ready.notified().await;
         let mut failures: u32 = 0;
@@ -517,10 +582,10 @@ async fn run_backfill(sync: GmailSync, ready: Arc<Notify>) {
 
 /// Sends the queued changes to the server as they come, in order; without network it tries
 /// again later. After each round the sync reads back what changed.
-async fn run_outbox(sync: GmailSync, outbox: Arc<Notify>, wake: Arc<Notify>) {
-    let account = sync.account;
+async fn run_outbox(sync: Provider, outbox: Arc<Notify>, wake: Arc<Notify>) {
+    let account = sync.account();
     if let Err(e) = sync
-        .store
+        .store()
         .write(move |tx| {
             ops::recover(tx, account)?;
             flymail_store::compose::collect_blobs(tx)
@@ -540,7 +605,7 @@ async fn run_outbox(sync: GmailSync, outbox: Arc<Notify>, wake: Arc<Notify>) {
                 round.next.map(|at| {
                     Duration::from_millis(u64::try_from(at - repo::now_ms()).unwrap_or(0))
                         // The computer may sleep: look at the clock from time to time.
-                        .min(POLL)
+                        .min(QUEUE_CHECK)
                 })
             }
             Err(e) => {

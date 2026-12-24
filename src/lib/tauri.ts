@@ -6,10 +6,18 @@ import { Channel } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { mockCompose } from "@/features/compose/mock-compose";
+import { mockServers } from "@/features/accounts/mock-servers";
 import { mockMail } from "@/features/mail/mock-backend";
 import {
   commands,
   type Account_Serialize,
+  type AccountServers_Serialize,
+  type ConnectOutcome_Serialize,
+  type Discovered_Serialize,
+  type MailServerInput_Serialize,
+  type ProbeResult_Serialize,
+  type Protocol,
+  type ServerConfig_Serialize,
   type Address_Serialize,
   type AppInfo,
   type CommandError,
@@ -328,6 +336,27 @@ export const api = {
     },
     async remove(id: number): Promise<void> {
       if (isTauri) await commands.removeAccount(id);
+    },
+  },
+
+  servers: {
+    async discover(address: string): Promise<Discovered_Serialize> {
+      return isTauri ? commands.discoverServers(address) : mockServers.discover(address);
+    },
+    async connect(input: MailServerInput_Serialize): Promise<ConnectOutcome_Serialize> {
+      return isTauri ? commands.connectMailServer(input) : mockServers.connect(input);
+    },
+    async of(account: number): Promise<AccountServers_Serialize> {
+      return isTauri ? commands.accountServers(account) : mockServers.of(account);
+    },
+    async probe(
+      server: ServerConfig_Serialize,
+      protocol: Protocol,
+    ): Promise<ProbeResult_Serialize> {
+      return isTauri ? commands.probeServer(server, protocol) : mockServers.probe(server);
+    },
+    async acceptKey(account: number, protocol: Protocol, key: string): Promise<void> {
+      if (isTauri) await commands.acceptServerKey(account, protocol, key);
     },
   },
 
