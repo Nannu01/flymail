@@ -5,6 +5,7 @@
 
 pub mod mail;
 pub mod secrets;
+pub mod server;
 pub mod settings;
 
 pub use secrets::{SecretError, SecretKey, SecretStore};

@@ -10,10 +10,17 @@ publish = false
 
 [dependencies]
 flymail-core.workspace = true
+flymail-tls-legacy.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+x509-parser.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
 rustls.workspace = true
+serde.workspace = true
+specta.workspace = true
 futures-util.workspace = true
-tokio = { workspace = true, features = ["net"] }
+tokio = { workspace = true, features = ["io-util", "net", "time"] }
 url.workspace = true
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 rustls-platform-verifier = "0.7"
