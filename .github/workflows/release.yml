@@ -1,11 +1,18 @@
 name: Release
 
-# Pushing a tag vX.Y.Z (equal to the version in tauri.conf.json) builds the signed installers
-# and update packages, attaches them with latest.json to a GitHub release, then publishes it.
-# The app finds it through the API (docs/SECURITY.md §7). Run scripts/bump-version.sh first.
+# Pushing a new version to main (scripts/bump-version.sh) builds the signed installers and
+# update packages for macOS and Windows, attaches them with latest.json to a GitHub release,
+# then publishes it and creates the tag. The app finds it through the API
+# (docs/SECURITY.md §7). Only the build runs here: tests run before pushing.
+#
+# It runs on main and not on tags so that every release can reuse the build cache of the
+# previous one: GitHub shares the caches of main, never those of a tag.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: [src-tauri/tauri.conf.json]
+  # To retry a release that failed halfway.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -24,39 +31,41 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release_id: ${{ steps.create.outputs.release_id }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
-      - name: Tag matches the app version
+      - name: The version is the same everywhere
+        id: version
         run: |
+          set -euo pipefail
           version="$(jq -r .version src-tauri/tauri.conf.json)"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::tag $GITHUB_REF_NAME but tauri.conf.json says $version (use scripts/bump-version.sh)"
-            exit 1
-          fi
           test "$(jq -r .version package.json)" = "$version"
           grep -q "^version = \"$version\"" src-tauri/Cargo.toml
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
       - name: Create draft (or reuse the one left by a failed run)
         id: create
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          find_id() {
-            gh api "repos/$GITHUB_REPOSITORY/releases" --jq \
-              "map(select(.tag_name == \"$GITHUB_REF_NAME\")) | .[0] | select(. != null) | \"\\(.id) \\(.draft)\""
-          }
-          read -r id draft <<< "$(find_id)" || true
+          read -r id draft <<< "$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq \
+            "map(select(.tag_name == \"$TAG\")) | .[0] | select(. != null) | \"\\(.id) \\(.draft)\"")" || true
           if [ -n "${id:-}" ] && [ "$draft" != "true" ]; then
-            echo "::error::release $GITHUB_REF_NAME is already published"
-            exit 1
+            # The configuration changed but not the version: nothing to release.
+            echo "::notice::$TAG is already published"
+            exit 0
           fi
           if [ -z "${id:-}" ]; then
             # The API answers with the new release's id. (Looking it up in the list right
             # after creating it is not reliable: a fresh draft may not be listed yet.)
             id="$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
-              -f tag_name="$GITHUB_REF_NAME" -f name="Flymail ${GITHUB_REF_NAME#v}" \
+              -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" -f name="Flymail ${TAG#v}" \
               -F draft=true -F generate_release_notes=true --jq .id)"
           else
+            # The tag will be created on the commit built now, not on the failed one.
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
+              -f target_commitish="$GITHUB_SHA" > /dev/null
             # Assets from the failed run would clash with the new upload.
             for asset in $(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" --jq '.[].id'); do
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset"
@@ -71,20 +80,22 @@ jobs:
   build:
     name: Build (${{ matrix.name }})
     needs: create
+    if: needs.create.outputs.release_id != ''
+    timeout-minutes: 45
     strategy:
       fail-fast: true
-      # Both jobs add their platform to the same latest.json. If their updates ever overlap
-      # and one is lost, the publish job finds a platform missing and leaves the draft as is.
+      # One job per architecture: together they would compile everything twice in a row.
       matrix:
         include:
-          - name: macOS universal
+          - name: macOS Apple Silicon
             os: macos-latest
-            args: --target universal-apple-darwin
-            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            target: aarch64-apple-darwin
+          - name: macOS Intel
+            os: macos-latest
+            target: x86_64-apple-darwin
           - name: Windows
             os: windows-latest
-            args: ""
-            rust_targets: ""
+            target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -92,12 +103,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: ${{ matrix.rust_targets }}
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: release
+          # Each architecture has its own cache; a failed run saves what it compiled too.
+          key: release-${{ matrix.target }}
+          cache-on-failure: true
 
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
@@ -153,9 +166,9 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && 'Flymail Code Signing' || '' }}
         with:
           releaseId: ${{ needs.create.outputs.release_id }}
-          args: ${{ matrix.args }} -- --locked
-          includeUpdaterJson: true
-          updaterJsonPreferNsis: true
+          args: --target ${{ matrix.target }} -- --locked
+          # Written once by the publish job: parallel jobs would overwrite each other's entry.
+          includeUpdaterJson: false
 
       # Guards D21: an ad hoc signature ("cdhash" requirement) would make macOS ask for the
       # keychain password again after every update.
@@ -163,7 +176,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           set -euo pipefail
-          app="$(ls -d src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app | head -1)"
+          app="$(ls -d src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app | head -1)"
           codesign --verify --strict --verbose=2 "$app"
           requirement="$(codesign -d -r - "$app" 2>&1 | grep designated)"
           echo "$requirement"
@@ -172,20 +185,52 @@ jobs:
             *) echo "::error::unexpected designated requirement"; exit 1 ;;
           esac
 
+      # The only time the Windows app is started before users get it. It creates an empty
+      # encrypted database, shows the interface and exits: a few seconds.
+      - name: The Windows app starts
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        env:
+          FLYMAIL_DATA_DIR: ${{ runner.temp }}\flymail-smoke
+          FLYMAIL_KEYCHAIN_SERVICE: dev.flymail.ci-smoke
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath .\src-tauri\target\${{ matrix.target }}\release\flymail.exe `
+            -ArgumentList '--smoke-test' -Wait -PassThru -NoNewWindow
+          Write-Host "exit code: $($p.ExitCode)"
+          exit $p.ExitCode
+
   publish:
     name: Publish the release
     needs: [create, build]
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.create.outputs.tag }}
     steps:
-      - name: Check the update manifest
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # Fails, leaving the draft unpublished, if a platform is missing.
+      - name: Write the update manifest
         run: |
           set -euo pipefail
-          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p latest.json -D manifest
-          jq -e '.platforms["darwin-aarch64"].signature and .platforms["darwin-x86_64"].signature
-                 and .platforms["windows-x86_64"].signature' manifest/latest.json > /dev/null
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.sig' -D signatures
+          entry() { # platform, end of its package's name
+            local found=(signatures/*"$2".sig)
+            if [ "${#found[@]}" -ne 1 ] || [ ! -s "${found[0]}" ]; then
+              echo "::error::expected one signed package for $1" >&2
+              return 1
+            fi
+            jq -n --arg platform "$1" --rawfile signature "${found[0]}" \
+              --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$(basename "${found[0]}" .sig)" \
+              '{($platform): {signature: ($signature | rtrimstr("\n")), url: $url}}'
+          }
+          entry darwin-aarch64 _aarch64.app.tar.gz > platforms.json
+          entry darwin-x86_64 _x64.app.tar.gz >> platforms.json
+          entry windows-x86_64 _x64-setup.exe >> platforms.json
+          jq -s --arg version "${TAG#v}" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{$version, notes: "", pub_date: $date, platforms: add}' platforms.json > latest.json
+          jq '.platforms | map_values(.url)' latest.json
       - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft=false --latest
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" latest.json -R "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest

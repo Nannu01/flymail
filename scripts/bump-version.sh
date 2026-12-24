@@ -18,5 +18,5 @@ sed -i.bak -E "/^\[workspace\.package\]/,/^\[/ s/^version = \"[^\"]+\"/version =
 rm src-tauri/Cargo.toml.bak
 (cd src-tauri && cargo update --workspace --quiet)
 
-echo "Versione $version impostata. Per pubblicarla:"
-echo "  git commit -am \"chore: versione $version\" && git tag v$version && git push origin main v$version"
+echo "Versione $version impostata. Per pubblicarla (la release e il tag li crea GitHub):"
+echo "  git commit -am \"chore: versione $version\" && git push origin main"

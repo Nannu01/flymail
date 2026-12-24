@@ -1,9 +1,9 @@
 name: CI
 
+# Full checks on both systems, started by hand (Actions → CI → Run workflow). The same checks
+# run on the developer's Mac before each release (docs/ARCHITECTURE.md §8), so pushes stay quick.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
