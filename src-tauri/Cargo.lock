@@ -1465,6 +1465,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
  "tauri-specta",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -1536,12 +1537,14 @@ version = "0.2.0"
 dependencies = [
  "ammonia",
  "base64 0.22.1",
+ "bytes",
  "flymail-auth",
  "flymail-core",
  "flymail-net",
  "flymail-store",
  "futures-util",
  "lol_html",
+ "mail-builder",
  "mail-parser",
  "reqwest",
  "serde",
@@ -1573,7 +1576,9 @@ dependencies = [
  "futures-util",
  "reqwest",
  "rustls",
+ "rustls-platform-verifier",
  "tokio",
+ "tokio-rustls",
  "url",
  "wiremock",
 ]
@@ -2915,6 +2920,12 @@ dependencies = [
  "selectors 0.37.0",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "mail-builder"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "900998f307338c4013a28ab14d760b784067324b164448c6d98a89e44810473b"
 
 [[package]]
 name = "mail-parser"

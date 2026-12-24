@@ -3,6 +3,7 @@
 mod avatars;
 mod commands;
 mod error;
+mod logs;
 mod protocols;
 mod state;
 mod sync;
@@ -75,13 +76,12 @@ pub fn export_bindings(builder: &Builder<tauri::Wry>) -> Result<(), String> {
 }
 
 pub fn run() {
-    init_tracing();
     let smoke_test = std::env::args().any(|a| a == "--smoke-test");
     let builder = specta_builder();
 
     #[cfg(debug_assertions)]
     if let Err(e) = export_bindings(&builder) {
-        tracing::warn!(error = %e, "could not export TypeScript bindings");
+        eprintln!("could not export TypeScript bindings: {e}");
     }
 
     let result = protocols::register(tauri::Builder::default())
@@ -111,6 +111,7 @@ pub fn run() {
         .setup(move |app| {
             builder.mount_events(app);
             let dir = state::data_dir(app.path().app_data_dir()?);
+            logs::init(&dir);
             tracing::info!(smoke_test, "starting Flymail");
             app.manage(AppState {
                 db: state::open_database(&dir),
@@ -159,18 +160,9 @@ pub fn run() {
 
     if let Err(e) = result {
         tracing::error!(error = %e, "Flymail stopped with an error");
+        eprintln!("Flymail stopped with an error: {e}");
         std::process::exit(1);
     }
-}
-
-fn init_tracing() {
-    use tracing_subscriber::EnvFilter;
-    let filter = EnvFilter::try_from_env("FLYMAIL_LOG")
-        .unwrap_or_else(|_| EnvFilter::new("info,tao=warn,wry=warn"));
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .try_init();
 }
 
 #[cfg(test)]

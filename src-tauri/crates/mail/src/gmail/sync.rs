@@ -1,5 +1,6 @@
-//! Gmail synchronization (`docs/ARCHITECTURE.md` §4.5): labels with server counts, an initial
-//! sync of the last N days, incremental updates from `history.list`, bodies on demand.
+//! Gmail synchronization (`docs/ARCHITECTURE.md` §4.5): labels with server counts, incremental
+//! updates from `history.list`, bodies on demand. The mail that was already there when the
+//! account was added comes from the backfill (`bulk.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -7,16 +8,18 @@ use std::sync::Arc;
 use flymail_store::mail::{self as repo, BodyRecord, LabelRecord};
 use flymail_store::{Store, StoreError};
 use futures_util::{StreamExt, TryStreamExt, stream};
+use serde::{Deserialize, Serialize};
 
 use super::api::{GmailClient, GmailError, Label, Message, Part, decode_base64url};
 use super::convert::{ALL_MAIL, Prepared, prepare};
+use crate::imap::{ImapError, Target};
 use crate::sanitize;
 
-/// Parallel `messages.get` calls (Gmail allows ~50 per second per user).
-const CONCURRENCY: usize = 8;
-/// Messages written per transaction; the list updates after each batch.
-const BATCH: usize = 100;
-const SCOPE: &str = "gmail";
+/// Parallel requests; Gmail also limits how many run at the same time.
+const CONCURRENCY: usize = 6;
+/// Messages written per transaction, so that other writes never wait long.
+const BATCH: usize = 50;
+pub(super) const SCOPE: &str = "gmail";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
@@ -24,6 +27,8 @@ pub enum SyncError {
     Gmail(#[from] GmailError),
     #[error(transparent)]
     Store(#[from] StoreError),
+    #[error(transparent)]
+    Imap(#[from] ImapError),
     #[error("{0}")]
     Other(String),
 }
@@ -44,16 +49,34 @@ impl SyncError {
     pub fn is_transient(&self) -> bool {
         match self {
             Self::Gmail(e) => e.is_transient(),
+            Self::Imap(_) => true,
             _ => false,
         }
     }
 }
 
+/// How far the backfill is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stage {
+    #[default]
+    Headers,
+    Bodies,
+    Done,
+}
+
 /// What the sync tells the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyncEvent {
-    /// Initial sync or resync progress.
-    Progress { account: i64, done: u64, total: u64 },
+    /// The backfill goes on.
+    Progress {
+        account: i64,
+        stage: Stage,
+        done: u64,
+        total: u64,
+    },
+    /// The backfill stopped: finished, or interrupted by an error.
+    Idle { account: i64 },
     /// Cached mail changed: lists should reload.
     Changed { account: i64 },
 }
@@ -66,7 +89,8 @@ pub struct GmailSync {
     pub client: GmailClient,
     pub account: i64,
     pub account_email: String,
-    pub window_days: i64,
+    /// Where to download the history from; without it, the API does everything.
+    pub imap: Option<Target>,
     pub events: EventSink,
 }
 
@@ -99,12 +123,11 @@ fn system_label(id: &str) -> Option<(&'static str, &'static str, bool)> {
 }
 
 impl GmailSync {
-    fn emit(&self, event: SyncEvent) {
+    pub(super) fn emit(&self, event: SyncEvent) {
         (self.events)(event);
     }
 
-    /// One sync step: the initial sync if it never completed, an incremental one otherwise.
-    /// Returns whether anything changed.
+    /// One sync step: labels and changes since the last one. Returns whether anything changed.
     pub async fn run_once(&self) -> Result<bool, SyncError> {
         let account = self.account;
         let history = self
@@ -113,18 +136,75 @@ impl GmailSync {
             .await?;
         match history {
             None => {
-                self.initial(false).await?;
+                self.start_over(false).await?;
                 Ok(true)
             }
             Some(start) => match self.incremental(&start).await {
                 Err(SyncError::Gmail(GmailError::HistoryExpired)) => {
                     tracing::info!(account, "history id expired: full resync");
-                    self.initial(true).await?;
+                    self.start_over(true).await?;
                     Ok(true)
                 }
                 other => other,
             },
         }
+    }
+
+    /// Takes the current history id as the starting point: later changes come from there, all
+    /// the rest from the backfill. With `resync`, messages deleted meanwhile are removed and
+    /// the labels of the others will be read again.
+    async fn start_over(&self, resync: bool) -> Result<(), SyncError> {
+        let account = self.account;
+        // Taken first: changes made from now on are replayed by the next step.
+        let history = self.client.profile().await?.history_id;
+        self.refresh_labels().await?;
+        if resync {
+            self.remove_deleted().await?;
+        }
+        self.store
+            .write(move |tx| {
+                repo::sync_state_set(tx, account, SCOPE, "history_id", &history)?;
+                if resync {
+                    repo::sync_state_set(tx, account, SCOPE, super::bulk::REFRESH, "true")?;
+                }
+                repo::set_account_status(tx, account, "ok", None)
+            })
+            .await?;
+        self.emit(SyncEvent::Changed { account });
+        Ok(())
+    }
+
+    /// Removes the cached messages that are no longer on the server.
+    async fn remove_deleted(&self) -> Result<(), SyncError> {
+        let account = self.account;
+        let cached = self
+            .store
+            .read(move |c| repo::message_remote_ids(c, account))
+            .await?;
+        let mut gone = cached;
+        let mut page: Option<String> = None;
+        loop {
+            let list = self.client.list_messages("", page.as_deref(), true).await?;
+            for m in list.messages.unwrap_or_default() {
+                gone.remove(&m.id);
+            }
+            match list.next_page_token {
+                Some(token) => page = Some(token),
+                None => break,
+            }
+        }
+        if !gone.is_empty() {
+            self.store
+                .write(move |tx| {
+                    let mut threads = BTreeSet::new();
+                    for id in &gone {
+                        threads.extend(repo::delete_message(tx, account, id)?);
+                    }
+                    repo::refresh_threads(tx, &threads)
+                })
+                .await?;
+        }
+        Ok(())
     }
 
     /// Labels with their counts. Hidden ones (categories, chat) are kept for filtering but
@@ -189,122 +269,114 @@ impl GmailSync {
         Ok(())
     }
 
-    fn window_start_ms(&self) -> i64 {
-        repo::now_ms() - self.window_days * 24 * 3600 * 1000
-    }
-
-    /// Lists the window and downloads what is missing. With `resync`, cached messages of the
-    /// window that are no longer on the server are removed.
-    async fn initial(&self, resync: bool) -> Result<(), SyncError> {
-        let account = self.account;
-        // Taken before listing: changes made during the sync are replayed by the next
-        // incremental step.
-        let profile = self.client.profile().await?;
-        self.refresh_labels().await?;
-        let mut ids: Vec<String> = Vec::new();
-        let mut page: Option<String> = None;
-        let query = format!("newer_than:{}d", self.window_days);
-        loop {
-            let list = self
-                .client
-                .list_messages(&query, page.as_deref(), true)
-                .await?;
-            ids.extend(list.messages.unwrap_or_default().into_iter().map(|m| m.id));
-            match list.next_page_token {
-                Some(token) => page = Some(token),
-                None => break,
-            }
-        }
-        let cached = {
-            let since = self.window_start_ms();
-            self.store
-                .read(move |c| repo::message_remote_ids_since(c, account, since))
-                .await?
-        };
-        if resync {
-            let listed: BTreeSet<&String> = ids.iter().collect();
-            let gone: Vec<String> = cached
-                .iter()
-                .filter(|id| !listed.contains(id))
-                .cloned()
-                .collect();
-            if !gone.is_empty() {
-                self.store
-                    .write(move |tx| {
-                        let mut threads = BTreeSet::new();
-                        for id in &gone {
-                            threads.extend(repo::delete_message(tx, account, id)?);
-                        }
-                        repo::refresh_threads(tx, &threads)
-                    })
-                    .await?;
-            }
-        }
-        // Already cached messages only need their labels, which a resync refreshes through
-        // the full download anyway; a first sync skips them.
-        let todo: Vec<String> = if resync {
-            ids
-        } else {
-            ids.into_iter().filter(|id| !cached.contains(id)).collect()
-        };
-        self.download(todo).await?;
-        let history = profile.history_id;
-        self.store
-            .write(move |tx| {
-                repo::sync_state_set(tx, account, SCOPE, "history_id", &history)?;
-                repo::sync_state_set(tx, account, SCOPE, "initial_done", "true")?;
-                repo::set_account_status(tx, account, "ok", None)
-            })
-            .await?;
-        self.emit(SyncEvent::Changed { account });
-        Ok(())
-    }
-
-    /// Downloads the metadata of `ids` and stores it in batches, reporting progress.
-    async fn download(&self, ids: Vec<String>) -> Result<(), SyncError> {
-        let total = ids.len() as u64;
-        let account = self.account;
-        self.emit(SyncEvent::Progress {
-            account,
-            done: 0,
-            total,
-        });
-        let mut done = 0u64;
+    /// Downloads the metadata of `ids` and stores it. One unreadable message does not stop the
+    /// others.
+    pub(super) async fn download(&self, ids: Vec<String>) -> Result<(), SyncError> {
         for chunk in ids.chunks(BATCH) {
-            let client = self.client.clone();
-            let messages: Vec<Option<Message>> = stream::iter(chunk.iter().cloned())
-                .map(|id| {
-                    let client = client.clone();
-                    async move {
-                        match client.message_metadata(&id).await {
-                            Ok(m) => Ok(Some(m)),
-                            // Deleted between listing and download.
-                            Err(GmailError::NotFound) => Ok(None),
-                            Err(e) => Err(e),
-                        }
+            let results: Vec<Result<Message, (String, GmailError)>> =
+                stream::iter(chunk.iter().cloned())
+                    .map(|id| async move {
+                        self.client.message_metadata(&id).await.map_err(|e| (id, e))
+                    })
+                    .buffer_unordered(CONCURRENCY)
+                    .collect()
+                    .await;
+            let mut failure = None;
+            let mut prepared: Vec<Prepared> = Vec::new();
+            for result in results {
+                match result {
+                    Ok(m) => prepared.extend(prepare(&m)),
+                    // Deleted between listing and download.
+                    Err((_, GmailError::NotFound)) => {}
+                    Err((id, e @ (GmailError::Decode(_) | GmailError::Api { .. })))
+                        if !e.is_transient() =>
+                    {
+                        tracing::warn!(account = self.account, message = %id, error = %e, "message skipped");
                     }
-                })
-                .buffer_unordered(CONCURRENCY)
-                .try_collect()
-                .await?;
-            let prepared: Vec<Prepared> = messages.iter().flatten().filter_map(prepare).collect();
+                    Err((_, e)) => failure = Some(e),
+                }
+            }
+            // What arrived is kept even if the connection dropped halfway.
             self.write_batch(prepared).await?;
-            done += chunk.len() as u64;
-            self.emit(SyncEvent::Progress {
-                account,
-                done,
-                total,
-            });
-            self.emit(SyncEvent::Changed { account });
+            if let Some(e) = failure {
+                return Err(e.into());
+            }
         }
         Ok(())
     }
 
-    /// Classifies and stores prepared messages in one transaction.
-    async fn write_batch(&self, prepared: Vec<Prepared>) -> Result<(), SyncError> {
-        if prepared.is_empty() {
-            return Ok(());
+    /// Reads again the labels of cached messages, through the API.
+    pub(super) async fn refresh_cached_labels(&self, ids: Vec<String>) -> Result<(), SyncError> {
+        let labels: Vec<Option<(String, Vec<String>)>> = stream::iter(ids)
+            .map(|id| async move {
+                match self.client.message_labels(&id).await {
+                    Ok(m) => Ok(Some((id, m.label_ids.unwrap_or_default()))),
+                    Err(GmailError::NotFound) => Ok(None),
+                    Err(e) => Err(e),
+                }
+            })
+            .buffer_unordered(CONCURRENCY)
+            .try_collect()
+            .await?;
+        self.apply_labels(labels.into_iter().flatten().collect())
+            .await?;
+        Ok(())
+    }
+
+    /// Stores new label sets. Returns the ids of the messages that are not cached.
+    pub(super) async fn apply_labels(
+        &self,
+        labels: Vec<(String, Vec<String>)>,
+    ) -> Result<Vec<String>, SyncError> {
+        let account = self.account;
+        if labels.is_empty() {
+            return Ok(Vec::new());
         }
+        Ok(self
+            .store
+            .write(move |tx| {
+                let folders = repo::folder_ids(tx, account)?;
+                let mut threads = BTreeSet::new();
+                let mut missing = Vec::new();
+                for (id, labels) in labels {
+                    let has = |l: &str| labels.iter().any(|x| x == l);
+                    let mut folder_labels: Vec<String> =
+                        labels.iter().filter(|l| *l != "UNREAD").cloned().collect();
+                    if !has("TRASH") && !has("SPAM") {
+                        folder_labels.push(ALL_MAIL.to_owned());
+                    }
+                    match repo::set_message_labels(
+                        tx,
+                        account,
+                        &id,
+                        &folder_labels,
+                        !has("UNREAD"),
+                        has("STARRED"),
+                        &folders,
+                    )? {
+                        Some(thread) => {
+                            threads.insert(thread);
+                        }
+                        None => missing.push(id),
+                    }
+                }
+                repo::refresh_threads(tx, &threads)?;
+                Ok(missing)
+            })
+            .await?)
+    }
+
+    /// Classifies and stores prepared messages.
+    pub(super) async fn write_batch(&self, mut prepared: Vec<Prepared>) -> Result<(), SyncError> {
+        while !prepared.is_empty() {
+            let rest = prepared.split_off(prepared.len().min(BATCH));
+            self.write_some(prepared).await?;
+            prepared = rest;
+        }
+        Ok(())
+    }
+
+    async fn write_some(&self, prepared: Vec<Prepared>) -> Result<(), SyncError> {
         let account = self.account;
         let account_email = self.account_email.clone();
         self.store
@@ -383,52 +455,33 @@ impl GmailSync {
             }
         }
         let changed = !added.is_empty() || !deleted.is_empty() || !relabeled.is_empty();
-        if !deleted.is_empty() || !relabeled.is_empty() {
-            let deleted: Vec<String> = deleted.into_iter().collect();
-            let relabeled: Vec<(String, Vec<String>)> = relabeled
-                .into_iter()
-                .filter(|(id, _)| !added.contains(id))
-                .collect();
-            let missing: Vec<String> = self
-                .store
+        if !deleted.is_empty() {
+            self.store
                 .write(move |tx| {
-                    let folders = repo::folder_ids(tx, account)?;
                     let mut threads = BTreeSet::new();
-                    let mut missing = Vec::new();
                     for id in &deleted {
                         threads.extend(repo::delete_message(tx, account, id)?);
                     }
-                    for (id, labels) in &relabeled {
-                        let has = |l: &str| labels.iter().any(|x| x == l);
-                        let mut folder_labels: Vec<String> =
-                            labels.iter().filter(|l| *l != "UNREAD").cloned().collect();
-                        if !has("TRASH") && !has("SPAM") {
-                            folder_labels.push(ALL_MAIL.to_owned());
-                        }
-                        match repo::set_message_labels(
-                            tx,
-                            account,
-                            id,
-                            &folder_labels,
-                            !has("UNREAD"),
-                            has("STARRED"),
-                            &folders,
-                        )? {
-                            Some(thread) => {
-                                threads.insert(thread);
-                            }
-                            // Not cached (outside the window): download it.
-                            None => missing.push(id.clone()),
-                        }
-                    }
-                    repo::refresh_threads(tx, &threads)?;
-                    Ok(missing)
+                    repo::refresh_threads(tx, &threads)
                 })
                 .await?;
-            added.extend(missing);
         }
+        // Messages the backfill has not reached yet are downloaded now.
+        added.extend(self.apply_labels(relabeled.into_iter().collect()).await?);
         if !added.is_empty() {
-            self.download(added.into_iter().collect()).await?;
+            let added: Vec<String> = added.into_iter().collect();
+            let ids = added.clone();
+            let cached = self
+                .store
+                .read(move |c| repo::cached_ids(c, account, &ids))
+                .await?;
+            self.download(
+                added
+                    .into_iter()
+                    .filter(|id| !cached.contains(id))
+                    .collect(),
+            )
+            .await?;
         }
         if changed {
             self.refresh_labels().await?;
@@ -443,6 +496,15 @@ impl GmailSync {
             self.emit(SyncEvent::Changed { account });
         }
         Ok(changed)
+    }
+
+    /// The same sync for something the user is waiting for.
+    #[must_use]
+    pub fn interactive(&self) -> Self {
+        Self {
+            client: self.client.interactive(),
+            ..self.clone()
+        }
     }
 
     /// Downloads, sanitizes and stores the body of a cached message.
@@ -481,15 +543,7 @@ impl GmailSync {
         payload: &Part,
         mime: &str,
     ) -> Result<Option<String>, SyncError> {
-        let Some(part) = payload.walk().into_iter().find(|p| {
-            p.mime() == mime
-                && p.filename.as_deref().unwrap_or_default().is_empty()
-                && !p
-                    .header("Content-Disposition")
-                    .unwrap_or_default()
-                    .to_lowercase()
-                    .starts_with("attachment")
-        }) else {
+        let Some(part) = text_part(payload, mime) else {
             return Ok(None);
         };
         let body = part.body.clone().unwrap_or_default();
@@ -502,8 +556,9 @@ impl GmailSync {
         let content_type = part
             .header("Content-Type")
             .map_or_else(|| mime.to_owned(), str::to_owned);
-        Ok(Some(decode_charset(
+        Ok(Some(decode_part(
             &content_type,
+            "8bit",
             &bytes,
             mime == "text/html",
         )))
@@ -562,11 +617,26 @@ impl GmailSync {
     }
 }
 
-/// Decodes a body part in its declared charset (latin-1, windows-1252, ISO-2022-JP…) by letting
-/// `mail-parser` read it as a one-part message.
-fn decode_charset(content_type: &str, bytes: &[u8], html: bool) -> String {
+/// The first body part of type `mime` that is not an attachment.
+pub(super) fn text_part<'a>(payload: &'a Part, mime: &str) -> Option<&'a Part> {
+    payload.walk().into_iter().find(|p| {
+        p.mime() == mime
+            && p.filename.as_deref().unwrap_or_default().is_empty()
+            && !p
+                .header("Content-Disposition")
+                .unwrap_or_default()
+                .to_lowercase()
+                .starts_with("attachment")
+    })
+}
+
+/// Decodes a body part from its transfer encoding and charset (latin-1, windows-1252,
+/// ISO-2022-JP…) by letting `mail-parser` read it as a one-part message.
+pub(super) fn decode_part(content_type: &str, encoding: &str, bytes: &[u8], html: bool) -> String {
+    let content_type = content_type.replace(['\r', '\n'], " ");
+    let encoding = encoding.replace(['\r', '\n'], " ");
     let mut raw =
-        format!("Content-Type: {content_type}\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
+        format!("Content-Type: {content_type}\r\nContent-Transfer-Encoding: {encoding}\r\n\r\n")
             .into_bytes();
     raw.extend_from_slice(bytes);
     let parsed = mail_parser::MessageParser::default().parse(&raw);
@@ -578,6 +648,16 @@ fn decode_charset(content_type: &str, bytes: &[u8], html: bool) -> String {
         }
     });
     text.unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned())
+}
+
+/// The readable text of an HTML body.
+pub(super) fn html_to_text(html: &str) -> String {
+    let mut raw = b"Content-Type: text/html; charset=utf-8\r\n\r\n".to_vec();
+    raw.extend_from_slice(html.as_bytes());
+    mail_parser::MessageParser::default()
+        .parse(&raw)
+        .and_then(|m| m.body_text(0).map(std::borrow::Cow::into_owned))
+        .unwrap_or_default()
 }
 
 /// Sanitized HTML and plain text for the store. Without a text part, the text (for search and
@@ -592,16 +672,7 @@ pub fn build_body(message: i64, html: Option<&str>, plain: Option<&str>) -> Body
         (None, Some(text)) => (sanitize::text_to_html(text), Vec::new(), 0),
         (None, None) => (String::new(), Vec::new(), 0),
     };
-    let text_plain = plain.map(str::to_owned).or_else(|| {
-        html.map(|h| {
-            let mut raw = b"Content-Type: text/html; charset=utf-8\r\n\r\n".to_vec();
-            raw.extend_from_slice(h.as_bytes());
-            mail_parser::MessageParser::default()
-                .parse(&raw)
-                .and_then(|m| m.body_text(0).map(std::borrow::Cow::into_owned))
-                .unwrap_or_default()
-        })
-    });
+    let text_plain = plain.map(str::to_owned).or_else(|| html.map(html_to_text));
     BodyRecord {
         text_plain,
         html_safe: Some(html_safe),

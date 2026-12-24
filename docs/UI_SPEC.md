@@ -354,7 +354,7 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 | Schermata | Contenuto | Componenti shadcn |
 |---|---|---|
 | **Benvenuto** | tema, "Aggiungi il primo account" | Button, Card |
-| **Aggiungi account** | 1. provider (Google, iCloud, TimMail, PoliTo studenti, Altro IMAP) · 2. credenziali · 3. **test di connessione** con controlli che si spuntano in diretta (DNS → TCP → TLS → login IMAP → login SMTP → CalDAV/CardDAV), errori spiegati e, se il problema è TLS, "Prova la modalità compatibilità legacy" · 4. **nome e colore** dell'account, firma | Dialog, RadioGroup, Input, Form, Progress, Alert |
+| **Aggiungi account** | 1. provider (Google, iCloud, IMAP: senza nomi di singoli gestori; i profili noti, come TimMail o PoliTo studenti, si applicano da soli in base all'indirizzo) · 2. credenziali · 3. **test di connessione** con controlli che si spuntano in diretta (DNS → TCP → TLS → login IMAP → login SMTP → CalDAV/CardDAV), errori spiegati e, se il problema è TLS, "Prova la modalità compatibilità legacy" · 4. **nome e colore** dell'account, firma | Dialog, RadioGroup, Input, Form, Progress, Alert |
 | **Ricerca** | campo con suggerimenti di operatori e contatti; i filtri riconosciuti diventano chip | Command, Badge |
 | **Account → Connessione** | server, sicurezza, autenticazione, interruttore **Modalità compatibilità legacy** con avviso di due righe e opzioni | Switch, Select, Input, Alert |
 | **Account → Diagnostica** | ultimo report TLS (protocollo, cifrario, scambio chiavi, certificati e impronte), **Esegui sonda** con tabella dei tentativi e configurazione suggerita | Table, Badge, Collapsible |

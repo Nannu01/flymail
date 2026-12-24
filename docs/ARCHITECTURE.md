@@ -189,9 +189,14 @@ Idle → Connecting → InitialSync → Incremental ⇄ Waiting(IDLE | timer) �
 ```
 
 **Gmail (API):**
-1. *Sync iniziale*: `labels.list`; poi `messages.list` per gli ultimi 90 giorni (configurabile), `messages.get?format=metadata` con al massimo 8 richieste in parallelo, salvataggio dello `historyId` più alto. Poi *backfill* dei messaggi più vecchi a bassa priorità.
-2. *Incrementale*: `history.list(startHistoryId)` → applica `messagesAdded/Deleted`, `labelsAdded/Removed`. Se Google risponde `404` (historyId troppo vecchio) → risincronizzazione completa senza perdere le operazioni locali in coda.
-3. *Corpi*: scaricati alla prima apertura (`format=full`) e in prefetch per i messaggi recenti/non letti, compressi `zstd` nel DB e indicizzati in FTS.
+1. *Avvio*: `getProfile` (si salva subito lo `historyId`), etichette con i conteggi. Da qui in poi le novità arrivano dal passo 2, tutto il resto dal passo 3.
+2. *Incrementale* (ogni 60 s): `history.list(startHistoryId)` → applica `messagesAdded/Deleted`, `labelsAdded/Removed`. Se Google risponde `404` (historyId troppo vecchio) si riparte dal passo 1, si tolgono i messaggi spariti e si rileggono le etichette degli altri.
+3. *Storico* (`gmail/bulk.rs`): **tutta la casella**, dal messaggio più recente al più vecchio, via **IMAP** di Gmail (`XOAUTH2`, stesso token e stesso ambito). Due passate: prima intestazioni, etichette, struttura e anteprima di tutti i messaggi (lotti da 250), poi i testi per leggere e cercare offline (gli allegati si scaricano quando servono). Il punto raggiunto si salva dopo ogni lotto. Se IMAP non è raggiungibile la prima passata usa le API, più lentamente.
+4. *Corpi*: quelli non ancora scaricati arrivano alla prima apertura (`format=full`).
+
+**Quota delle API Gmail**: 6.000 unità al minuto per utente; `messages.get` costa 20 unità con `metadata` e 60 con `full` ([documentazione](https://developers.google.com/workspace/gmail/api/reference/quota)). `gmail/quota.rs` distribuisce le richieste entro il limite, lascia passare per prime quelle che l'utente sta aspettando e ferma tutto l'account per qualche secondo quando Google risponde con un errore di quota (429, oppure 403 con vari motivi).
+
+**Errori mostrati**: una sync fallita si ritenta da sola; l'avviso compare dopo 3 tentativi falliti di fila, mai per i limiti di frequenza né per le interruzioni dello storico.
 
 **IMAP:**
 1. `LIST` con `SPECIAL-USE` (o euristiche sui nomi: "Sent", "Posta inviata", "Cestino"…) per assegnare i ruoli.

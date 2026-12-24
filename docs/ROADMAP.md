@@ -68,7 +68,7 @@
 
 **Criteri di accettazione**
 1. Seguendo `SETUP_GOOGLE.md` collego il mio account Gmail dalla procedura guidata; il refresh token è nel portachiavi e **non** appare in nessun file della cartella dati (`grep -r` sul contenuto decifrato del DB e sui log).
-2. Sync iniziale degli ultimi 90 giorni completata con barra di avanzamento; la UI resta reattiva durante la sync (si può scorrere e aprire messaggi).
+2. Sync iniziale di tutta la casella, dai messaggi più recenti, con barra di avanzamento; la UI resta reattiva durante la sync (si può scorrere e aprire messaggi).
 3. Un messaggio inviato dal telefono compare in Flymail entro 90 s con l'app in primo piano; un messaggio letto/archiviato dal web si aggiorna entro lo stesso tempo.
 4. Le etichette Gmail compaiono nella sidebar con conteggi corretti (confronto a campione con il web).
 5. Un'email HTML con script, `onerror`, CSS `url()` remoto e pixel di tracciamento si visualizza senza eseguire nulla e senza richieste di rete (verificato con un test automatico sul sanitizzatore + ispezione delle richieste del WebView).
@@ -84,7 +84,7 @@
 **Stato al 2026-12-24**: il codice è completo e i controlli automatici sono verdi. La fase si chiude (☑) dopo le prove con un account Gmail vero, che richiedono il client OAuth creato dall'utente con `SETUP_GOOGLE.md`.
 
 1. ◐ OAuth con PKCE, `state` e redirect locale provato contro un finto Google (12 test nel crate `auth`); segreti solo nel portachiavi. Manca il collegamento vero e il controllo della cartella dati.
-2. ◐ Sync iniziale, incrementale e risincronizzazione provate contro una finta API di Gmail; avanzamento e backfill implementati. Manca la prova su una casella vera.
+2. ◐ Nella 0.2.0 lo scaricamento dei messaggi oltre i 90 giorni **non c'era**, benché qui fosse dichiarato, e le quote di Gmail causavano errori continui: segnalato dall'uso su una casella vera. Rifatto nella versione successiva: tutta la casella via IMAP, con ripresa. Provato contro una finta API e un finto server IMAP; manca la conferma su una casella vera.
 3. ◐ Controllo ogni 60 s. Da misurare con un messaggio vero.
 4. ◐ Conteggi per etichetta provati nei test. Manca il confronto con il web.
 5. ◐ Test del sanitizzatore su un'email ostile (script, `onerror`, `url()` remoti, pixel, SVG animati) verde; iframe senza `allow-scripts`. Manca l'ispezione delle richieste nel WebView dell'app.

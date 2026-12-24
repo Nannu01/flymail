@@ -578,6 +578,8 @@ export type Settings_Serialize = {
 /**  Event payloads (frontend: `listen("mail-changed", …)`). */
 export type SyncProgress = {
 	accountId: number,
+	/**  Downloading message texts, after the list of all messages is complete. */
+	bodies: boolean,
 	done: number,
 	total: number,
 };

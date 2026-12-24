@@ -256,15 +256,18 @@ export function useMailEvents() {
     if (!isTauri) return;
     let disposed = false;
     const unlisten: (() => void)[] = [];
-    // Batches arrive every few hundred milliseconds during the first sync: reload at most
-    // twice a second.
+    // Batches keep arriving while the whole mailbox is downloaded: show the first at once,
+    // then reload every few seconds.
     let pending: ReturnType<typeof setTimeout> | null = null;
+    let last = 0;
     const changed = () => {
       if (pending) return;
+      const wait = Date.now() - last > 3000 ? 200 : 3000;
       pending = setTimeout(() => {
         pending = null;
+        last = Date.now();
         invalidateMail(client);
-      }, 500);
+      }, wait);
     };
     void import("@tauri-apps/api/event").then(async ({ listen }) => {
       const subs = await Promise.all([
@@ -275,7 +278,7 @@ export function useMailEvents() {
         listen<SyncProgress>("sync-progress", ({ payload }) => {
           client.setQueryData<SyncProgress[]>(mailKeys.sync, (old = []) => {
             const rest = old.filter((p) => p.accountId !== payload.accountId);
-            return payload.done >= payload.total ? rest : [...rest, payload];
+            return payload.total === 0 ? rest : [...rest, payload];
           });
         }),
       ]);

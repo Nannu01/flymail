@@ -109,13 +109,14 @@ async fn fixture() -> Fixture {
         client,
         account,
         account_email: "me@gmail.com".into(),
-        window_days: 90,
+        imap: None,
         events: Arc::new(move |e| sink.lock().unwrap().push(e)),
     };
     mount_json(
         &server,
         "/gmail/v1/users/me/profile",
-        json!({"emailAddress": "me@gmail.com", "historyId": "100", "threadsTotal": 3}),
+        json!({"emailAddress": "me@gmail.com", "historyId": "100", "threadsTotal": 3,
+               "messagesTotal": 3}),
     )
     .await;
     mount_json(
@@ -135,7 +136,8 @@ async fn fixture() -> Fixture {
         mount_json(
             &server,
             &format!("/gmail/v1/users/me/labels/{id}"),
-            json!({"id": id, "name": id, "threadsTotal": total, "threadsUnread": unread}),
+            json!({"id": id, "name": if id == "Label_7" { "Università" } else { id },
+                   "threadsTotal": total, "threadsUnread": unread}),
         )
         .await;
     }
@@ -174,7 +176,6 @@ async fn initial_then_incremental_then_resync() {
     let f = fixture().await;
     Mock::given(method("GET"))
         .and(path("/gmail/v1/users/me/messages"))
-        .and(query_param("q", "newer_than:90d"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "messages": [{"id": "m1", "threadId": "t1"}, {"id": "m2", "threadId": "t2"},
                          {"id": "m3", "threadId": "t1"}]
@@ -218,6 +219,7 @@ async fn initial_then_incremental_then_resync() {
     }
 
     assert!(f.sync.run_once().await.unwrap());
+    f.sync.backfill(false).await.unwrap();
     assert_eq!(inbox_subjects(&f).await, ["Saldi", "Esame"]);
 
     let account = f.sync.account;
@@ -247,23 +249,10 @@ async fn initial_then_incremental_then_resync() {
     // The promotion is a newsletter; the thread with my reply stays with People.
     assert!(counts.contains(&(flymail_core::mail::Category::Newsletters, 1, 0)));
     assert!(counts.contains(&(flymail_core::mail::Category::People, 1, 1)));
-    let progress = f
-        .events
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|e| {
-            matches!(
-                e,
-                SyncEvent::Progress {
-                    done: 3,
-                    total: 3,
-                    ..
-                }
-            )
-        })
-        .count();
-    assert_eq!(progress, 1);
+    assert_eq!(
+        *f.events.lock().unwrap().last().unwrap(),
+        SyncEvent::Idle { account }
+    );
 
     // --- Incremental: m4 arrives, m1 is read and archived, m2 is deleted.
     Mock::given(method("GET"))
@@ -365,7 +354,7 @@ async fn initial_then_incremental_then_resync() {
         .read(move |c| Ok(repo::message_remote_ids(c, account)?.into_iter().collect()))
         .await
         .unwrap();
-    // m1 and m3 are inside the window but no longer listed: removed.
+    // m1 and m3 are no longer listed: removed.
     assert_eq!(left, ["m4"]);
     let history: Option<String> = f
         .store
@@ -387,7 +376,7 @@ async fn bodies_are_decoded_sanitized_and_indexed() {
         .await;
     Mock::given(method("GET"))
         .and(path("/gmail/v1/users/me/messages/m1"))
-        .and(query_param("fields", "id,threadId,labelIds,snippet,historyId,internalDate,sizeEstimate,payload(partId,mimeType,filename,headers,body(size,attachmentId),parts(partId,mimeType,filename,headers,body(size,attachmentId),parts(partId,mimeType,filename,headers,body(size,attachmentId),parts(partId,mimeType,filename,headers,body(size,attachmentId),parts(partId,mimeType,filename,body(size,attachmentId))))))"))
+        .and(query_param("format", "metadata"))
         .respond_with(ResponseTemplate::new(200).set_body_json(meta(
             "m1",
             "t1",
@@ -432,6 +421,7 @@ async fn bodies_are_decoded_sanitized_and_indexed() {
         .mount(&f.server)
         .await;
     f.sync.run_once().await.unwrap();
+    f.sync.backfill(false).await.unwrap();
     let id: i64 = f
         .store
         .read(|c| {
@@ -468,4 +458,248 @@ async fn bodies_are_decoded_sanitized_and_indexed() {
         .await
         .unwrap();
     assert_eq!(hits, 1);
+}
+
+/// A minimal Gmail IMAP server: one connection at a time, fixed answers chosen by a closure.
+/// Returns its port and the commands received.
+async fn imap_server(
+    answer: impl Fn(&str) -> Vec<u8> + Send + Sync + 'static,
+) -> (u16, Arc<Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let log: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = log.clone();
+    tokio::spawn(async move {
+        loop {
+            let (socket, _) = listener.accept().await.unwrap();
+            let (read, mut write) = socket.into_split();
+            write.write_all(b"* OK Gimap ready\r\n").await.unwrap();
+            let mut lines = BufReader::new(read).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let (tag, command) = line.split_once(' ').unwrap();
+                seen.lock().unwrap().push(command.to_owned());
+                let body = answer(command);
+                if body == b"DROP" {
+                    break;
+                }
+                write.write_all(&body).await.unwrap();
+                write
+                    .write_all(format!("{tag} OK done\r\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+        }
+    });
+    (port, log)
+}
+
+/// UIDs named by a `UID FETCH` command among `all`.
+fn requested(command: &str, all: &[u32]) -> Vec<u32> {
+    let set = command.split(' ').nth(2).unwrap();
+    all.iter()
+        .copied()
+        .filter(|uid| {
+            set.split(',').any(|range| {
+                let (a, b) = range.split_once(':').unwrap_or((range, range));
+                (a.parse::<u32>().unwrap()..=b.parse::<u32>().unwrap()).contains(uid)
+            })
+        })
+        .collect()
+}
+
+/// All Mail with 100 messages: UID n has Gmail id 0x1000 + n. Trash with one.
+fn gmail_mailbox(command: &str) -> Vec<u8> {
+    let mut out = String::new();
+    if command.starts_with("LIST") {
+        out.push_str("* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n");
+        out.push_str("* LIST (\\All \\HasNoChildren) \"/\" \"[Gmail]/Tutti i messaggi\"\r\n");
+        out.push_str("* LIST (\\HasNoChildren \\Trash) \"/\" \"[Gmail]/Cestino\"\r\n");
+    } else if command.starts_with("EXAMINE") {
+        out.push_str("* 100 EXISTS\r\n* OK [UIDVALIDITY 7] UIDs valid.\r\n");
+    } else if command == "UID SEARCH ALL" {
+        let uids: Vec<String> = (1..=100).map(|n: u32| n.to_string()).collect();
+        out = format!("* SEARCH {}\r\n", uids.join(" "));
+    } else if command == "UID SEARCH X-GM-RAW \"category:promotions\"" {
+        out.push_str("* SEARCH 99\r\n");
+    } else if command.starts_with("UID FETCH") {
+        let all: Vec<u32> = (1..=100).collect();
+        for uid in requested(command, &all) {
+            use std::fmt::Write as _;
+            let gm = 0x1000 + uid;
+            write!(out, "* {uid} FETCH (UID {uid} X-GM-MSGID {gm}").unwrap();
+            if command.contains("X-GM-THRID") {
+                let headers = format!(
+                    "From: Anna <anna@polito.it>\r\nSubject: Messaggio\r\n {uid}\r\nTo: me@gmail.com\r\n\r\n"
+                );
+                write!(
+                    out,
+                    " X-GM-THRID {gm} INTERNALDATE \"01-Jan-2020 10:{:02}:{:02} +0000\" \
+                     RFC822.SIZE 900 BODY[HEADER.FIELDS (FROM)] {{{}}}\r\n{headers}",
+                    uid / 60,
+                    uid % 60,
+                    headers.len()
+                )
+                .unwrap();
+            }
+            if command.contains("X-GM-LABELS") {
+                let flags = if uid % 2 == 0 { "\\Seen" } else { "" };
+                write!(
+                    out,
+                    " FLAGS ({flags}) X-GM-LABELS (\"\\\\Inbox\" \"Universit&AOA-\")"
+                )
+                .unwrap();
+            }
+            if command.contains("BODYSTRUCTURE") {
+                out.push_str(
+                    " BODYSTRUCTURE ((\"TEXT\" \"HTML\" (\"CHARSET\" \"iso-8859-1\") NIL NIL \
+                     \"QUOTED-PRINTABLE\" 60 1 NIL NIL NIL)(\"APPLICATION\" \"PDF\" \
+                     (\"NAME\" \"dispense.pdf\") NIL NIL \"BASE64\" 4000 NIL (\"ATTACHMENT\" \
+                     (\"FILENAME\" \"dispense.pdf\")) NIL) \"MIXED\" (\"BOUNDARY\" \"b\") NIL NIL)",
+                );
+            }
+            let body = "<p>Luned=EC lezione</p><script>x()</script>";
+            if command.contains("BODY.PEEK[1]<0.") {
+                write!(out, " BODY[1]<0> {{{}}}\r\n{body}", body.len()).unwrap();
+            } else if command.contains("BODY.PEEK[1]") {
+                write!(out, " BODY[1] {{{}}}\r\n{body}", body.len()).unwrap();
+            }
+            out.push_str(")\r\n");
+        }
+    }
+    out.into_bytes()
+}
+
+#[tokio::test]
+async fn the_history_comes_through_imap_and_resumes_after_a_drop() {
+    let mut f = fixture().await;
+    let account = f.sync.account;
+    // The connection drops once, at the second batch of headers.
+    let batches = std::sync::atomic::AtomicU32::new(0);
+    let (port, log) = imap_server(move |command| {
+        if command.contains("X-GM-THRID")
+            && batches.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1
+        {
+            return b"DROP".to_vec();
+        }
+        if command.starts_with("EXAMINE") && command.contains("Cestino") {
+            return b"* 0 EXISTS\r\n* OK [UIDVALIDITY 3] ok\r\n".to_vec();
+        }
+        gmail_mailbox(command)
+    })
+    .await;
+    f.sync.imap = Some(flymail_mail::imap::Target::local_test_server(port));
+    f.sync.run_once().await.unwrap();
+
+    let error = f.sync.backfill(false).await.unwrap_err();
+    assert!(error.is_transient());
+    // The newest messages are already there.
+    let subjects = inbox_subjects(&f).await;
+    assert_eq!(subjects[0], "Messaggio 100");
+    let count = |f: &Fixture| {
+        let store = f.store.clone();
+        async move {
+            store
+                .read(move |c| repo::count_messages(c, account))
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(count(&f).await, 60);
+
+    log.lock().unwrap().clear();
+    f.sync.backfill(false).await.unwrap();
+    assert_eq!(count(&f).await, 100);
+    // It resumed below UID 41 instead of starting again.
+    let first_fetch = log
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|c| c.starts_with("UID FETCH"))
+        .cloned()
+        .unwrap();
+    assert!(first_fetch.starts_with("UID FETCH 1:40 "), "{first_fetch}");
+
+    let (labels, message, body, bodies) = f
+        .store
+        .read(move |c| {
+            let id: i64 = c.query_row(
+                "SELECT id FROM messages WHERE remote_id = '1063'",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok((
+                repo::message_labels(c, account, "1063")?.unwrap(),
+                repo::get_message(c, id)?.unwrap(),
+                repo::get_body(c, id)?.unwrap(),
+                c.query_row(
+                    "SELECT COUNT(*) FROM messages WHERE body_state = 'full'",
+                    [],
+                    |r| r.get::<_, i64>(0),
+                )?,
+            ))
+        })
+        .await
+        .unwrap();
+    for label in ["INBOX", "Label_7", "CATEGORY_PROMOTIONS", "__ALL__"] {
+        assert!(labels.iter().any(|l| l == label), "{label} in {labels:?}");
+    }
+    assert_eq!(message.subject, "Messaggio 99");
+    assert!(!message.is_read);
+    assert_eq!(message.snippet, "Lunedì lezione");
+    assert_eq!(
+        message.attachments[0].filename.as_deref(),
+        Some("dispense.pdf")
+    );
+    let html = body.html_safe.unwrap();
+    assert!(
+        html.contains("Lunedì") && !html.contains("script"),
+        "{html}"
+    );
+    assert_eq!(bodies, 100);
+
+    // Nothing left to do: no further connection.
+    log.lock().unwrap().clear();
+    f.sync.backfill(false).await.unwrap();
+    assert!(log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn quota_errors_are_retried_and_one_bad_message_does_not_stop_the_sync() {
+    let f = fixture().await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "messages": [{"id": "bad", "threadId": "t0"}, {"id": "ok", "threadId": "t1"}]
+        })))
+        .mount(&f.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/bad"))
+        .respond_with(
+            ResponseTemplate::new(400).set_body_json(json!({"error": {"message": "Invalid id"}})),
+        )
+        .mount(&f.server)
+        .await;
+    // What Google answers when the per-minute quota is over.
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/ok"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({"error": {
+            "code": 403, "status": "PERMISSION_DENIED",
+            "message": "Quota exceeded for quota metric 'Queries' and limit 'Queries per minute per user'",
+            "errors": [{"domain": "usageLimits", "reason": "rateLimitExceeded"}]
+        }})))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&f.server)
+        .await;
+    mount_json(
+        &f.server,
+        "/gmail/v1/users/me/messages/ok",
+        meta("ok", "t1", &["INBOX"], "a@b.it", "Arrivato", t(1)),
+    )
+    .await;
+    f.sync.run_once().await.unwrap();
+    f.sync.backfill(false).await.unwrap();
+    assert_eq!(inbox_subjects(&f).await, ["Arrivato"]);
 }

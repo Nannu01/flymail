@@ -1,7 +1,8 @@
 //! Gmail REST API client (`users/me`): profile, labels, messages, history, attachments.
 //!
 //! Every call carries a fresh access token from the account's [`TokenManager`]; a 401 renews it
-//! once, 429 and 5xx are retried with backoff (honouring `Retry-After`).
+//! once, rate limits and 5xx are retried with backoff (honouring `Retry-After`). Requests are
+//! paced within Google's per-user quota (`quota.rs`).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,9 +10,13 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use flymail_auth::google::{AuthError, TokenManager};
+use reqwest::Method;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use url::Url;
+
+use super::quota::{Quota, cost};
+use crate::headers;
 
 /// Parts of a message needed for lists, threads and attachment tiles, without any body data.
 /// Nested five levels deep, which covers real-world multipart layouts.
@@ -23,6 +28,9 @@ parts(partId,mimeType,filename,headers,body(size,attachmentId),\
 parts(partId,mimeType,filename,headers,body(size,attachmentId))))))";
 
 const MAX_ATTEMPTS: u32 = 5;
+/// Fields of a message without its body, for [`GmailClient::message_metadata`].
+const LIGHT_FIELDS: &str =
+    "id,threadId,labelIds,snippet,historyId,internalDate,sizeEstimate,payload(mimeType,headers)";
 
 #[derive(Debug, thiserror::Error)]
 pub enum GmailError {
@@ -33,6 +41,9 @@ pub enum GmailError {
     HistoryExpired,
     #[error("not found")]
     NotFound,
+    /// Too many requests: the per-minute quota, or too many at the same time.
+    #[error("Gmail asks to slow down: {0}")]
+    RateLimited(String),
     #[error("Gmail API {status}: {message}")]
     Api { status: u16, message: String },
     #[error("network error: {0}")]
@@ -46,8 +57,8 @@ impl GmailError {
     #[must_use]
     pub fn is_transient(&self) -> bool {
         match self {
-            Self::Network(_) | Self::Auth(AuthError::Network(_)) => true,
-            Self::Api { status, .. } => *status == 429 || *status >= 500,
+            Self::Network(_) | Self::RateLimited(_) | Self::Auth(AuthError::Network(_)) => true,
+            Self::Api { status, .. } => *status >= 500,
             _ => false,
         }
     }
@@ -213,7 +224,40 @@ struct ApiErrorBody {
 
 #[derive(Debug, Deserialize)]
 struct ApiErrorInner {
+    #[serde(default)]
     message: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    errors: Vec<ApiErrorDetail>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ApiErrorDetail {
+    #[serde(default)]
+    reason: String,
+}
+
+impl ApiErrorInner {
+    /// Gmail reports exceeded quotas as 429 or 403, with several reasons and wordings.
+    fn is_rate_limit(&self, status: u16) -> bool {
+        let message = self.message.to_lowercase();
+        status == 429
+            || (status == 403
+                && (self.status == "RESOURCE_EXHAUSTED"
+                    || self.errors.iter().any(|e| {
+                        matches!(
+                            e.reason.as_str(),
+                            "rateLimitExceeded"
+                                | "userRateLimitExceeded"
+                                | "quotaExceeded"
+                                | "dailyLimitExceeded"
+                        )
+                    })
+                    || ["rate limit", "quota exceeded", "too many concurrent"]
+                        .iter()
+                        .any(|w| message.contains(w))))
+    }
 }
 
 /// Decodes Gmail's base64url (with or without padding).
@@ -225,23 +269,55 @@ pub fn decode_base64url(data: &str) -> Result<Vec<u8>, GmailError> {
         .map_err(|e| GmailError::Decode(format!("base64: {e}")))
 }
 
+/// A request to retry safely, or not: sending twice would deliver the message twice.
+#[derive(Clone)]
+enum Payload {
+    None,
+    Json(serde_json::Value),
+    /// `multipart/related` upload: content type and body.
+    Upload(String, bytes::Bytes),
+}
+
 #[derive(Debug, Clone)]
 pub struct GmailClient {
     http: reqwest::Client,
     base: Url,
     tokens: Arc<TokenManager>,
+    quota: Quota,
+    interactive: bool,
 }
 
 impl GmailClient {
     /// `base` is `https://gmail.googleapis.com/gmail/v1/users/me/` (tests use a mock server).
     #[must_use]
     pub fn new(http: reqwest::Client, base: Url, tokens: Arc<TokenManager>) -> Self {
-        Self { http, base, tokens }
+        Self {
+            http,
+            base,
+            tokens,
+            quota: Quota::default(),
+            interactive: false,
+        }
     }
 
     #[must_use]
     pub fn default_base() -> Url {
         Url::parse("https://gmail.googleapis.com/gmail/v1/users/me/").expect("static URL")
+    }
+
+    /// The same client for something the user is waiting for: it goes ahead of background work.
+    #[must_use]
+    pub fn interactive(&self) -> Self {
+        Self {
+            interactive: true,
+            ..self.clone()
+        }
+    }
+
+    /// The account's tokens, shared with the IMAP connection.
+    #[must_use]
+    pub fn tokens(&self) -> &TokenManager {
+        &self.tokens
     }
 
     fn url(&self, path: &str) -> Url {
@@ -250,70 +326,98 @@ impl GmailClient {
             .expect("API paths are relative and valid")
     }
 
-    async fn get<T: DeserializeOwned>(&self, url: Url) -> Result<T, GmailError> {
+    async fn get<T: DeserializeOwned>(&self, url: Url, units: u32) -> Result<T, GmailError> {
+        let body = self
+            .request(Method::GET, url, Payload::None, units, true)
+            .await?;
+        decode(&body)
+    }
+
+    /// Runs a request, retrying what is worth retrying. With `repeatable = false`, a request
+    /// that may have reached Google is never sent again.
+    async fn request(
+        &self,
+        method: Method,
+        url: Url,
+        payload: Payload,
+        units: u32,
+        repeatable: bool,
+    ) -> Result<bytes::Bytes, GmailError> {
         let mut attempt = 0;
         let mut renewed = false;
         loop {
             attempt += 1;
             let token = self.tokens.access_token().await?;
-            let response = self
+            self.quota.acquire(units, self.interactive).await;
+            let mut request = self
                 .http
-                .get(url.clone())
-                .bearer_auth(token.secret())
-                .send()
-                .await;
-            let response = match response {
-                Ok(r) => r,
-                Err(e) if attempt < MAX_ATTEMPTS => {
+                .request(method.clone(), url.clone())
+                .bearer_auth(token.secret());
+            request = match payload.clone() {
+                Payload::None if method == Method::POST => request.header("Content-Length", "0"),
+                Payload::None => request,
+                Payload::Json(json) => request.json(&json),
+                Payload::Upload(kind, body) => request
+                    .header(reqwest::header::CONTENT_TYPE, kind)
+                    .body(body),
+            };
+            // The connection may also drop while the answer is being read.
+            let (status, retry_after, body) = match exchange(request).await {
+                Ok(answer) => answer,
+                Err(e) if attempt < MAX_ATTEMPTS && (repeatable || e.is_connect()) => {
                     tracing::debug!(error = %e.without_url(), attempt, "Gmail request failed, retrying");
                     tokio::time::sleep(backoff(attempt, None)).await;
                     continue;
                 }
                 Err(e) => return Err(e.into()),
             };
-            let status = response.status().as_u16();
-            if response.status().is_success() {
-                return response
-                    .json()
-                    .await
-                    .map_err(|e| GmailError::Decode(e.without_url().to_string()));
+            if (200..300).contains(&status) {
+                return Ok(body);
             }
             if status == 401 && !renewed {
                 renewed = true;
                 self.tokens.invalidate().await;
                 continue;
             }
-            let retry_after = response
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse::<u64>().ok())
-                .map(Duration::from_secs);
-            let message = response
-                .json::<ApiErrorBody>()
-                .await
-                .map(|b| b.error.message)
-                .unwrap_or_default();
-            // Gmail reports per-user rate limits as 403 "rateLimitExceeded" too.
-            let rate_limited =
-                status == 429 || (status == 403 && message.to_lowercase().contains("rate limit"));
-            if (rate_limited || status >= 500) && attempt < MAX_ATTEMPTS {
-                tokio::time::sleep(backoff(attempt, retry_after)).await;
+            let error = serde_json::from_slice::<ApiErrorBody>(&body)
+                .ok()
+                .map_or_else(
+                    || ApiErrorInner {
+                        message: String::new(),
+                        status: String::new(),
+                        errors: Vec::new(),
+                    },
+                    |b| b.error,
+                );
+            let limited = error.is_rate_limit(status);
+            if limited {
+                let wait = backoff(attempt + 1, retry_after);
+                tracing::debug!(status, ?wait, "Gmail rate limit");
+                self.quota.pause(wait).await;
+            }
+            if attempt < MAX_ATTEMPTS && (limited || (status >= 500 && repeatable)) {
+                if !limited {
+                    tokio::time::sleep(backoff(attempt, retry_after)).await;
+                }
                 continue;
             }
             return Err(match status {
+                _ if limited => GmailError::RateLimited(error.message),
                 404 => GmailError::NotFound,
-                _ => GmailError::Api { status, message },
+                _ => GmailError::Api {
+                    status,
+                    message: error.message,
+                },
             });
         }
     }
 
     pub async fn profile(&self) -> Result<Profile, GmailError> {
-        self.get(self.url("profile")).await
+        self.get(self.url("profile"), cost::PROFILE).await
     }
 
     pub async fn labels(&self) -> Result<Vec<Label>, GmailError> {
-        let list: LabelList = self.get(self.url("labels")).await?;
+        let list: LabelList = self.get(self.url("labels"), cost::LABEL).await?;
         Ok(list.labels.unwrap_or_default())
     }
 
@@ -324,7 +428,7 @@ impl GmailClient {
             .expect("base URL")
             .pop_if_empty()
             .push(id);
-        self.get(url).await
+        self.get(url, cost::LABEL).await
     }
 
     /// One page of message ids matching a Gmail search query, newest first.
@@ -337,7 +441,10 @@ impl GmailClient {
         let mut url = self.url("messages");
         {
             let mut q = url.query_pairs_mut();
-            q.append_pair("q", query).append_pair("maxResults", "500");
+            q.append_pair("maxResults", "500");
+            if !query.is_empty() {
+                q.append_pair("q", query);
+            }
             if include_spam_trash {
                 q.append_pair("includeSpamTrash", "true");
             }
@@ -345,7 +452,7 @@ impl GmailClient {
                 q.append_pair("pageToken", token);
             }
         }
-        self.get(url).await
+        self.get(url, cost::LIST).await
     }
 
     fn message_url(&self, id: &str) -> Url {
@@ -357,20 +464,45 @@ impl GmailClient {
         url
     }
 
-    /// Headers, labels and the part structure (filenames, sizes, attachment ids), no bodies.
+    /// Headers and labels, plus the part structure (filenames, sizes, attachment ids) of the
+    /// messages that can have attachments: asking for it costs three times as much.
     pub async fn message_metadata(&self, id: &str) -> Result<Message, GmailError> {
+        let mut url = self.message_url(id);
+        {
+            let mut q = url.query_pairs_mut();
+            q.append_pair("format", "metadata")
+                .append_pair("fields", LIGHT_FIELDS);
+            for name in headers::WANTED {
+                q.append_pair("metadataHeaders", name);
+            }
+        }
+        let light: Message = self.get(url, cost::GET).await?;
+        let mime = light.payload.as_ref().map(Part::mime).unwrap_or_default();
+        // Without a type, look: better a request too many than a lost attachment.
+        if mime.starts_with("text/") || mime == "multipart/alternative" {
+            return Ok(light);
+        }
         let mut url = self.message_url(id);
         url.query_pairs_mut()
             .append_pair("format", "full")
             .append_pair("fields", META_FIELDS);
-        self.get(url).await
+        self.get(url, cost::GET_FULL).await
+    }
+
+    /// Only the labels.
+    pub async fn message_labels(&self, id: &str) -> Result<Message, GmailError> {
+        let mut url = self.message_url(id);
+        url.query_pairs_mut()
+            .append_pair("format", "minimal")
+            .append_pair("fields", "id,threadId,labelIds");
+        self.get(url, cost::GET).await
     }
 
     /// The whole message with the data of its text parts (attachments stay by reference).
     pub async fn message_full(&self, id: &str) -> Result<Message, GmailError> {
         let mut url = self.message_url(id);
         url.query_pairs_mut().append_pair("format", "full");
-        self.get(url).await
+        self.get(url, cost::GET_FULL).await
     }
 
     pub async fn attachment(&self, message: &str, attachment: &str) -> Result<Vec<u8>, GmailError> {
@@ -379,7 +511,7 @@ impl GmailClient {
             .expect("base URL")
             .push("attachments")
             .push(attachment);
-        let data: AttachmentData = self.get(url).await?;
+        let data: AttachmentData = self.get(url, cost::ATTACHMENT).await?;
         decode_base64url(&data.data)
     }
 
@@ -406,11 +538,29 @@ impl GmailClient {
                 q.append_pair("pageToken", token);
             }
         }
-        match self.get(url).await {
+        match self.get(url, cost::HISTORY).await {
             Err(GmailError::NotFound) => Err(GmailError::HistoryExpired),
             other => other,
         }
     }
+}
+
+type Answer = (u16, Option<Duration>, bytes::Bytes);
+
+async fn exchange(request: reqwest::RequestBuilder) -> Result<Answer, reqwest::Error> {
+    let response = request.send().await?;
+    let status = response.status().as_u16();
+    let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .map(Duration::from_secs);
+    Ok((status, retry_after, response.bytes().await?))
+}
+
+fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T, GmailError> {
+    serde_json::from_slice(body).map_err(|e| GmailError::Decode(e.to_string()))
 }
 
 /// Exponential backoff with a little jitter: 1 s, 2 s, 4 s, 8 s (or what the server asked).

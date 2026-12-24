@@ -1328,17 +1328,74 @@ pub fn is_my_message(conn: &Connection, account: i64, message_id_hdr: &str) -> R
     )?)
 }
 
-/// Remote ids of the account's messages received after `since` (resync within the window).
-pub fn message_remote_ids_since(
+/// Which of `ids` are cached.
+pub fn cached_ids(conn: &Connection, account: i64, ids: &[String]) -> Result<BTreeSet<String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT remote_id FROM messages
+         WHERE account_id = ?1 AND remote_id IN (SELECT value FROM json_each(?2))",
+    )?;
+    let rows = stmt.query_map(params![account, serde_json::to_string(ids)?], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Among `ids`, the cached messages whose body is missing: remote id → message id.
+pub fn cached_without_body(
     conn: &Connection,
     account: i64,
-    since: i64,
-) -> Result<BTreeSet<String>> {
-    let mut stmt = conn.prepare(
-        "SELECT remote_id FROM messages WHERE account_id = ?1 AND received_at >= ?2 AND remote_id IS NOT NULL",
+    ids: &[String],
+) -> Result<HashMap<String, i64>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT remote_id, id FROM messages
+         WHERE account_id = ?1 AND body_state <> 'full'
+           AND remote_id IN (SELECT value FROM json_each(?2))",
     )?;
-    let rows = stmt.query_map(params![account, since], |r| r.get(0))?;
+    let rows = stmt.query_map(params![account, serde_json::to_string(ids)?], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// When the oldest of `ids` was received.
+pub fn oldest_received(conn: &Connection, account: i64, ids: &[String]) -> Result<Option<i64>> {
+    Ok(conn.query_row(
+        "SELECT MIN(received_at) FROM messages
+         WHERE account_id = ?1 AND remote_id IN (SELECT value FROM json_each(?2))",
+        params![account, serde_json::to_string(ids)?],
+        |r| r.get(0),
+    )?)
+}
+
+pub fn count_messages(conn: &Connection, account: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM messages WHERE account_id = ?1",
+        [account],
+        |r| r.get(0),
+    )?)
+}
+
+/// The labels created by the user: name → remote id.
+pub fn user_labels(conn: &Connection, account: i64) -> Result<HashMap<String, String>> {
+    let mut stmt = conn.prepare(
+        "SELECT name, remote_id FROM folders
+         WHERE account_id = ?1 AND role = 'custom' AND remote_id NOT LIKE 'CATEGORY_%'",
+    )?;
+    let rows = stmt.query_map([account], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Gives a message without a preview the first words of its text. Returns the thread to
+/// refresh if anything changed.
+pub fn fill_snippet(tx: &Transaction<'_>, message: i64, snippet: &str) -> Result<Option<i64>> {
+    if snippet.is_empty() {
+        return Ok(None);
+    }
+    Ok(tx
+        .query_row(
+            "UPDATE messages SET snippet = ?2 WHERE id = ?1 AND snippet = '' RETURNING thread_id",
+            params![message, snippet],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 /// Remote id of a message and of its account (to download its body or attachments).

@@ -36,9 +36,7 @@ type Step = "provider" | "client" | "signin" | "appearance";
 const PROVIDERS = [
   { id: "google", label: "Google", detail: "Gmail, Calendar e Contatti", ready: true },
   { id: "icloud", label: "iCloud", detail: "Posta, calendari e contatti", ready: false },
-  { id: "tim", label: "TimMail", detail: "IMAP con compatibilità legacy", ready: false },
-  { id: "polito", label: "PoliTo studenti", detail: "@studenti.polito.it", ready: false },
-  { id: "imap", label: "Altro IMAP", detail: "Qualsiasi server IMAP/SMTP", ready: false },
+  { id: "imap", label: "IMAP", detail: "Qualsiasi altro indirizzo", ready: false },
 ] as const;
 
 export function AccountWizard() {
@@ -138,7 +136,9 @@ function ProviderStep({ onGoogle, loading }: { onGoogle: () => void; loading: bo
             <span className="block text-xs text-muted-foreground">{p.detail}</span>
           </span>
           {!p.ready && (
-            <span className="rounded-full border px-2 text-2xs text-muted-foreground">fase 4</span>
+            <span className="rounded-full border px-2 text-2xs text-muted-foreground">
+              in arrivo
+            </span>
           )}
         </button>
       ))}
@@ -302,7 +302,7 @@ function AppearanceStep({ account, onDone }: { account: Account; onDone: () => v
       await api.accounts.update(account.id, label, color);
       refreshAccounts(client);
       toast.success(`${label.trim()} collegato`, {
-        description: "Sto scaricando gli ultimi 90 giorni di posta.",
+        description: "Sto scaricando tutta la posta, a partire dai messaggi recenti.",
       });
       onDone();
     } catch {

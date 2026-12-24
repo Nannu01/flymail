@@ -88,6 +88,24 @@ fn ids(value: &HeaderValue<'_>) -> Vec<String> {
     }
 }
 
+/// Splits a raw header block (as IMAP returns it) into unfolded `(name, value)` pairs.
+#[must_use]
+pub fn split(block: &[u8]) -> Vec<(String, String)> {
+    let text = String::from_utf8_lossy(block);
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in text.lines() {
+        if line.starts_with([' ', '\t']) {
+            if let Some((_, value)) = out.last_mut() {
+                value.push(' ');
+                value.push_str(line.trim());
+            }
+        } else if let Some((name, value)) = line.split_once(':') {
+            out.push((name.trim().to_owned(), value.trim().to_owned()));
+        }
+    }
+    out
+}
+
 /// Parses `(name, value)` pairs as they came from the provider.
 #[must_use]
 pub fn parse<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Headers {

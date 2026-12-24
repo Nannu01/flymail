@@ -3,6 +3,7 @@
 //! Each task runs a sync step, then waits for the next poll (60 s) or a wake-up (new account,
 //! "sync now", reconnect). Network errors back off exponentially up to 5 minutes; a revoked
 //! grant puts the account in `auth_required` and the task waits until it is reconnected.
+//! A second task per account downloads the history (backfill) without delaying new mail.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -10,7 +11,8 @@ use std::time::Duration;
 
 use flymail_auth::google::{ClientCredentials, Endpoints, TokenManager};
 use flymail_core::{SecretKey, SecretStore};
-use flymail_mail::gmail::{GmailClient, GmailSync, SyncEvent};
+use flymail_mail::gmail::{GmailClient, GmailError, GmailSync, Stage, SyncError, SyncEvent};
+use flymail_mail::imap::Target;
 use flymail_store::Store;
 use flymail_store::mail::{self as repo, AccountRow};
 use serde::Serialize;
@@ -26,7 +28,12 @@ use crate::state;
 const POLL: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
 /// Recent messages whose bodies are downloaded ahead of time after each sync.
-const PREFETCH: u32 = 40;
+const PREFETCH: u32 = 20;
+/// Failures in a row before the user hears about it: a dropped connection or a computer that
+/// just woke up fixes itself in seconds.
+const QUIET_FAILURES: u32 = 3;
+/// Interrupted history downloads in a row before giving up on IMAP for this run.
+const IMAP_ATTEMPTS: u32 = 4;
 
 /// Event payloads (frontend: `listen("mail-changed", …)`).
 #[derive(Debug, Clone, Serialize, Type)]
@@ -34,6 +41,8 @@ const PREFETCH: u32 = 40;
 pub struct SyncProgress {
     #[specta(type = specta_typescript::Number)]
     pub account_id: i64,
+    /// Downloading message texts, after the list of all messages is complete.
+    pub bodies: bool,
     pub done: u32,
     pub total: u32,
 }
@@ -47,7 +56,7 @@ struct AccountEvent {
 struct Worker {
     sync: GmailSync,
     wake: Arc<Notify>,
-    task: tauri::async_runtime::JoinHandle<()>,
+    tasks: [tauri::async_runtime::JoinHandle<()>; 2],
 }
 
 pub struct Supervisor {
@@ -144,22 +153,32 @@ impl Supervisor {
         let events = Arc::new(move |event: SyncEvent| match event {
             SyncEvent::Progress {
                 account,
+                stage,
                 done,
                 total,
             } => {
                 let p = SyncProgress {
                     account_id: account,
+                    bodies: stage == Stage::Bodies,
                     done: u32::try_from(done).unwrap_or(u32::MAX),
                     total: u32::try_from(total).unwrap_or(u32::MAX),
                 };
                 if let Ok(mut map) = progress.lock() {
-                    if done >= total {
-                        map.remove(&account);
-                    } else {
-                        map.insert(account, p.clone());
-                    }
+                    map.insert(account, p.clone());
                 }
                 let _ = app.emit("sync-progress", p);
+            }
+            SyncEvent::Idle { account } => {
+                if let Ok(mut map) = progress.lock() {
+                    map.remove(&account);
+                }
+                let idle = SyncProgress {
+                    account_id: account,
+                    bodies: false,
+                    done: 0,
+                    total: 0,
+                };
+                let _ = app.emit("sync-progress", idle);
             }
             SyncEvent::Changed { account } => {
                 let _ = app.emit(
@@ -175,7 +194,7 @@ impl Supervisor {
             client: GmailClient::new(http, GmailClient::default_base(), Arc::new(tokens)),
             account: account.id,
             account_email: account.email.clone(),
-            window_days: 90,
+            imap: Some(Target::tls("imap.gmail.com", 993)),
             events,
         }))
     }
@@ -197,9 +216,15 @@ impl Supervisor {
         };
         let wake = Arc::new(Notify::new());
         let me = Arc::clone(self);
-        let task = tauri::async_runtime::spawn(me.clone().run(sync.clone(), wake.clone()));
+        // The backfill needs the labels, which the first sync step downloads.
+        let ready = Arc::new(Notify::new());
+        let healthy = account.status == "ok";
+        let tasks = [
+            tauri::async_runtime::spawn(me.run(sync.clone(), wake.clone(), ready.clone(), healthy)),
+            tauri::async_runtime::spawn(run_backfill(sync.clone(), ready)),
+        ];
         if let Ok(mut workers) = self.workers.lock() {
-            workers.insert(account.id, Worker { sync, wake, task });
+            workers.insert(account.id, Worker { sync, wake, tasks });
         }
         Ok(())
     }
@@ -211,7 +236,9 @@ impl Supervisor {
             .ok()
             .and_then(|mut m| m.remove(&account))
         {
-            w.task.abort();
+            for task in w.tasks {
+                task.abort();
+            }
         }
         if let Ok(mut p) = self.progress.lock() {
             p.remove(&account);
@@ -243,16 +270,24 @@ impl Supervisor {
             .unwrap_or_default()
     }
 
-    async fn run(self: Arc<Self>, sync: GmailSync, wake: Arc<Notify>) {
+    async fn run(
+        self: Arc<Self>,
+        sync: GmailSync,
+        wake: Arc<Notify>,
+        ready: Arc<Notify>,
+        mut healthy: bool,
+    ) {
         let account = sync.account;
         let mut failures: u32 = 0;
         loop {
             let delay = match sync.run_once().await {
                 Ok(_) => {
-                    if failures > 0 {
+                    if !healthy {
                         self.set_status(account, "ok", None).await;
+                        healthy = true;
                     }
                     failures = 0;
+                    ready.notify_one();
                     if let Err(e) = sync.prefetch_bodies(PREFETCH).await {
                         tracing::debug!(account, error = %e, "prefetch failed");
                     }
@@ -269,9 +304,14 @@ impl Supervisor {
                     failures += 1;
                     let wait =
                         (Duration::from_secs(2) * 2u32.pow(failures.min(8))).min(MAX_BACKOFF);
-                    let status = if e.is_transient() { "offline" } else { "error" };
-                    tracing::warn!(account, error = %e, retry_in = ?wait, "sync failed");
-                    self.set_status(account, status, Some(e.to_string())).await;
+                    tracing::warn!(account, error = %e, failures, retry_in = ?wait, "sync failed");
+                    // Being asked to slow down is not a problem the user can solve.
+                    let limited = matches!(e, SyncError::Gmail(GmailError::RateLimited(_)));
+                    if failures >= QUIET_FAILURES && !limited {
+                        let status = if e.is_transient() { "offline" } else { "error" };
+                        self.set_status(account, status, Some(e.to_string())).await;
+                        healthy = false;
+                    }
                     Some(wait)
                 }
             };
@@ -284,6 +324,25 @@ impl Supervisor {
                 }
                 None => wake.notified().await,
             }
+        }
+    }
+}
+
+/// Downloads the history whenever the sync says it is `ready`, resuming after interruptions.
+/// Its errors are not shown: new mail keeps arriving, and the download goes on by itself.
+async fn run_backfill(sync: GmailSync, ready: Arc<Notify>) {
+    let account = sync.account;
+    loop {
+        ready.notified().await;
+        let mut failures: u32 = 0;
+        while let Err(e) = sync.backfill(failures >= IMAP_ATTEMPTS).await {
+            if e.needs_reconnect() {
+                break;
+            }
+            failures += 1;
+            let wait = (Duration::from_secs(5) * 2u32.pow(failures.min(6))).min(MAX_BACKOFF);
+            tracing::warn!(account, error = %e, failures, retry_in = ?wait, "history download interrupted");
+            tokio::time::sleep(wait).await;
         }
     }
 }

@@ -231,7 +231,9 @@ function SyncStatus() {
   let text = accounts.length === 0 ? "Nessun account" : "Aggiornato";
   if (total > 0) {
     dot = "bg-primary animate-pulse";
-    text = `Sincronizzazione ${done.toLocaleString("it-IT")} di ${total.toLocaleString("it-IT")}`;
+    // First every message, then their texts (reading and searching offline).
+    const what = running.every((p) => p.bodies) ? "Testi" : "Posta";
+    text = `${what}: ${done.toLocaleString("it-IT")} di ${total.toLocaleString("it-IT")}`;
   } else if (accounts.some((a) => a.status === "syncing")) {
     dot = "bg-primary animate-pulse";
     text = "Sincronizzazione…";

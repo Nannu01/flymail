@@ -1,10 +1,12 @@
-//! Transport: the shared HTTPS client now; TCP connections with modern (rustls) or legacy
-//! (OpenSSL) TLS and their diagnostics in phase 4 (`docs/ROADMAP.md`).
+//! Transport: the shared HTTPS client and TLS connections with modern settings (rustls);
+//! legacy (OpenSSL) TLS and connection diagnostics come in phase 4 (`docs/ROADMAP.md`).
 
+mod tls;
 mod untrusted;
 
 use std::time::Duration;
 
+pub use tls::{TlsStream, connect_tls};
 pub use untrusted::{Fetched, Untrusted, is_public};
 
 /// Installs the `ring` rustls provider once per process. reqwest is built without a default

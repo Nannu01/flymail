@@ -417,7 +417,7 @@ pub async fn get_message_body(state: State<'_, AppState>, id: Id) -> CommandResu
             .mail()?
             .gmail(message.account_id)
             .ok_or_else(|| CommandError::new(ErrorKind::AccountUnavailable, "account offline"))?;
-        gmail.load_body(id.0).await?;
+        gmail.interactive().load_body(id.0).await?;
         body = store.read(move |c| repo::get_body(c, id.0)).await?;
     }
     let body = body.ok_or_else(|| CommandError::new(ErrorKind::NotFound, "body not found"))?;
