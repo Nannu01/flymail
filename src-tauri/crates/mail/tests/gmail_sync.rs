@@ -1029,3 +1029,65 @@ async fn drafts_follow_gmail_in_both_directions() {
     assert!(row.quote_html.contains("vecchio"));
     assert_eq!(row.remote_message_id.as_deref(), Some("d2"));
 }
+
+#[tokio::test]
+async fn a_trashed_draft_is_found_even_after_gmail_gave_it_a_new_message() {
+    use flymail_store::{compose, ops};
+    let f = fixture().await;
+    with_inbox(&f).await;
+    let account = f.sync.account;
+    let draft = new_draft(&f, None).await;
+    let thread = f
+        .store
+        .write(move |tx| {
+            compose::set_draft_remote(tx, draft, Some("r1"), Some("old"))?;
+            tx.execute(
+                "INSERT INTO threads (account_id, remote_thread_id, subject, last_message_at)
+                 VALUES (?1, 't9', 'Bozza', 1)",
+                [account],
+            )?;
+            let thread = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO messages (account_id, thread_id, remote_id, received_at, is_draft)
+                 VALUES (?1, ?2, 'old', 1, 1)",
+                [account, thread],
+            )?;
+            Ok(thread)
+        })
+        .await
+        .unwrap();
+    // Saved again meanwhile: the draft is the same, its message is another one.
+    mount_json(
+        &f.server,
+        "/gmail/v1/users/me/drafts/r1",
+        json!({"id": "r1", "message": {"id": "new", "threadId": "t9"}}),
+    )
+    .await;
+    // Gmail does not take it into the trash: it is deleted, like on its website.
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/new/modify"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+            "error": {"code": 400, "message": "Invalid label: TRASH"}
+        })))
+        .expect(1)
+        .mount(&f.server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/gmail/v1/users/me/drafts/r1"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&f.server)
+        .await;
+    f.store
+        .write(move |tx| ops::act(tx, &[thread], &ops::Action::Trash))
+        .await
+        .unwrap();
+    f.sync.drain().await.unwrap();
+    assert!(
+        !f.events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, SyncEvent::Refused { .. }))
+    );
+}

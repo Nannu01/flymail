@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-snoozed"
+description = "Enables the list_snoozed command without any pre-configured scope."
+commands.allow = ["list_snoozed"]
+
+[[permission]]
+identifier = "deny-list-snoozed"
+description = "Denies the list_snoozed command without any pre-configured scope."
+commands.deny = ["list_snoozed"]

@@ -30,6 +30,8 @@ pub enum Action {
     Unread,
     Star,
     Unstar,
+    /// The time of "Ricorda dopo" has come: unread again, and in the inbox wherever it was.
+    Remind,
     /// Adds the label and leaves the inbox.
     MoveTo(String),
     AddLabel(String),
@@ -43,6 +45,10 @@ pub struct Change {
     pub id: String,
     pub add: Vec<String>,
     pub remove: Vec<String>,
+    /// Gmail draft id, for drafts known here: their message id changes at every save, so it may
+    /// be out of date when the operation runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
 }
 
 impl Change {
@@ -51,6 +57,7 @@ impl Change {
             id: self.id.clone(),
             add: self.remove.clone(),
             remove: self.add.clone(),
+            draft: self.draft.clone(),
         }
     }
 
@@ -329,14 +336,18 @@ struct Cached {
     labels: Vec<String>,
     is_draft: bool,
     mine: bool,
+    /// The copy in the editor: its id here and Gmail's.
+    local: Option<(i64, Option<String>)>,
 }
 
 /// The messages of a thread with their labels, `UNREAD` included and [`ALL_MAIL`] left out.
 fn messages_of(conn: &Connection, thread: i64) -> Result<Vec<Cached>> {
     let mut stmt = conn.prepare_cached(
         "SELECT m.remote_id, m.is_read, m.is_draft, COALESCE(json_group_array(f.remote_id)
-                FILTER (WHERE f.remote_id IS NOT NULL), '[]')
+                FILTER (WHERE f.remote_id IS NOT NULL), '[]'), d.id, d.remote_draft_id
          FROM messages m
+         LEFT JOIN drafts d ON m.is_draft AND d.account_id = m.account_id
+                           AND d.remote_message_id = m.remote_id
          LEFT JOIN message_folders mf ON mf.message_id = m.id
          LEFT JOIN folders f ON f.id = mf.folder_id
          WHERE m.thread_id = ?1 AND m.remote_id IS NOT NULL
@@ -349,11 +360,13 @@ fn messages_of(conn: &Connection, thread: i64) -> Result<Vec<Cached>> {
                 r.get::<_, bool>(1)?,
                 r.get::<_, bool>(2)?,
                 r.get::<_, String>(3)?,
+                r.get::<_, Option<i64>>(4)?,
+                r.get::<_, Option<String>>(5)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     rows.into_iter()
-        .map(|(remote, is_read, is_draft, labels)| {
+        .map(|(remote, is_read, is_draft, labels, local, remote_draft)| {
             let mut labels: Vec<String> = serde_json::from_str(&labels)?;
             labels.retain(|l| l != ALL_MAIL);
             if !is_read {
@@ -364,6 +377,7 @@ fn messages_of(conn: &Connection, thread: i64) -> Result<Vec<Cached>> {
                 mine: labels.iter().any(|l| l == "SENT"),
                 labels,
                 is_draft,
+                local: local.map(|id| (id, remote_draft)),
             })
         })
         .collect()
@@ -390,7 +404,8 @@ fn changes_for(messages: &[Cached], action: &Action) -> Vec<Change> {
                 Action::Read => (vec![], labels(&["UNREAD"])),
                 Action::Unread if Some(i) == latest => (labels(&["UNREAD"]), vec![]),
                 Action::Star if Some(i) == latest => (labels(&["STARRED"]), vec![]),
-                Action::Unread | Action::Star => return None,
+                Action::Remind if Some(i) == latest => (labels(&["INBOX", "UNREAD"]), vec![]),
+                Action::Unread | Action::Star | Action::Remind => return None,
                 Action::Unstar => (vec![], labels(&["STARRED"])),
                 Action::MoveTo(label) => (vec![label.clone()], labels(&["INBOX", "TRASH", "SPAM"])),
                 Action::AddLabel(label) => (vec![label.clone()], vec![]),
@@ -404,6 +419,7 @@ fn changes_for(messages: &[Cached], action: &Action) -> Vec<Change> {
                     .into_iter()
                     .filter(|l| has(l) && !(m.is_draft && l == "DRAFT"))
                     .collect(),
+                draft: m.local.as_ref().and_then(|(_, remote)| remote.clone()),
             };
             (!change.add.is_empty() || !change.remove.is_empty()).then_some(change)
         })
@@ -484,10 +500,27 @@ pub fn act(tx: &Transaction<'_>, threads: &[i64], action: &Action) -> Result<Vec
         {
             continue;
         }
+        // Dealing with a conversation ends its reminder.
+        if matches!(
+            action,
+            Action::Archive | Action::Trash | Action::Spam | Action::ToInbox | Action::MoveTo(_)
+        ) {
+            crate::snooze::unsnooze(tx, &[thread])?;
+        }
+        let messages = messages_of(tx, thread)?;
+        if matches!(action, Action::Trash | Action::Spam) {
+            // An upload still waiting would bring the draft back.
+            for (draft, _) in messages.iter().filter_map(|m| m.local.as_ref()) {
+                cancel_draft_upload(tx, *draft)?;
+                if cancel_send(tx, *draft)? {
+                    crate::compose::set_draft_state(tx, *draft, "editing", None, None)?;
+                }
+            }
+        }
         by_account
             .entry(account)
             .or_default()
-            .extend(changes_for(&messages_of(tx, thread)?, action));
+            .extend(changes_for(&messages, action));
     }
     let mut ops = Vec::new();
     for (account, changes) in by_account {

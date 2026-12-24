@@ -103,6 +103,10 @@ pub struct Thread {
     pub attachment_count: u32,
     pub attachments: Vec<AttachmentPreview>,
     pub category: Category,
+    /// "Ricorda dopo": when it comes back to the inbox, or came back if `reminded`.
+    #[specta(type = Option<Number>)]
+    pub snoozed_until: Option<i64>,
+    pub reminded: bool,
 }
 
 fn count(n: i64) -> u32 {
@@ -133,6 +137,8 @@ impl From<ThreadRow> for Thread {
                 })
                 .collect(),
             category: t.category,
+            snoozed_until: t.snoozed_until,
+            reminded: t.snooze_returned,
         }
     }
 }

@@ -72,7 +72,7 @@ export function useGlobalShortcuts() {
       void actions.run(ids, action);
       return true;
     };
-    const pick = (kind: "move" | "label") => {
+    const pick = (kind: "move" | "label" | "snooze") => {
       const threads = targets();
       if (threads.length === 0) return false;
       useMail.getState().setPicker({ kind, threads });
@@ -163,6 +163,7 @@ export function useGlobalShortcuts() {
         }
         case "move":
         case "label":
+        case "snooze":
           return pick(id);
         case "nextSection":
           return list?.moveSection(1) ?? false;

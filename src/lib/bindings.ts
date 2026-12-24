@@ -61,6 +61,11 @@ export const commands = {
 	/**  Applies an action to conversations. Returns the operations, for `undo_actions`. */
 	actOnThreads: (threads: Id[], action: ThreadAction, options?: InvokeOptions) => __TAURI_INVOKE<Id[]>("act_on_threads", { threads, action }, options),
 	undoActions: (operations: Id[], options?: InvokeOptions) => __TAURI_INVOKE<null>("undo_actions", { operations }, options),
+	/**  "Ricorda dopo": the conversations leave the inbox until `until`. */
+	snoozeThreads: (threads: Id[], until: Millis, options?: InvokeOptions) => __TAURI_INVOKE<null>("snooze_threads", { threads, until }, options),
+	unsnoozeThreads: (threads: Id[], options?: InvokeOptions) => __TAURI_INVOKE<null>("unsnooze_threads", { threads }, options),
+	/**  The conversations put off, the first to come back on top. */
+	listSnoozed: (options?: InvokeOptions) => __TAURI_INVOKE<Thread_Serialize[]>("list_snoozed", undefined, options),
 	labelsOfThreads: (threads: Id[], options?: InvokeOptions) => __TAURI_INVOKE<LabelUse[]>("labels_of_threads", { threads }, options),
 	/**  Starts a message: new, or from another one (`source`). */
 	createDraft: (mode: DraftMode, source: Id | null, account: Id | null, to: Address_Deserialize[], when: string, options?: InvokeOptions) => __TAURI_INVOKE<Draft_Serialize>("create_draft", { mode, source, account, to, when }, options),
@@ -825,7 +830,7 @@ export type Signature = {
 };
 
 /**  What a swipe on a message does (`docs/UI_SPEC.md` §4.3). */
-export type SwipeAction = "none" | "toggleRead" | "archive" | "trash" | "toggleStar" | "move" | "label" | "spam" | "category";
+export type SwipeAction = "none" | "toggleRead" | "archive" | "trash" | "toggleStar" | "move" | "label" | "spam" | "category" | "snooze";
 
 /**  Event payloads (frontend: `listen("mail-changed", …)`). */
 export type SyncProgress = {
@@ -921,6 +926,9 @@ export type Thread_Deserialize = {
 	attachmentCount: number,
 	attachments: AttachmentPreview[],
 	category: Category,
+	/**  "Ricorda dopo": when it comes back to the inbox, or came back if `reminded`. */
+	snoozedUntil?: number | null,
+	reminded: boolean,
 };
 
 export type Thread_Serialize = {
@@ -938,6 +946,9 @@ export type Thread_Serialize = {
 	attachmentCount: number,
 	attachments: AttachmentPreview[],
 	category: Category,
+	/**  "Ricorda dopo": when it comes back to the inbox, or came back if `reminded`. */
+	snoozedUntil: number | null,
+	reminded: boolean,
 };
 
 export type UpdateCheck = UpdateCheck_Serialize | UpdateCheck_Deserialize;

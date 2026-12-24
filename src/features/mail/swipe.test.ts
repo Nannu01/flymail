@@ -10,9 +10,30 @@ describe("swipe", () => {
     expect(t.move(20, 1).stage).toBe("none");
     expect(t.move(60, 0).stage).toBe("short");
     expect(t.move(140, 0).stage).toBe("long");
-    // Going back changes one's mind.
-    expect(t.move(-120, 0).stage).toBe("short");
+  });
+
+  it("going back disarms the action until a new deliberate movement", () => {
+    const t = new SwipeTracker(380, 1);
+    t.move(20, 1);
+    expect(t.move(240, 0).stage).toBe("long");
+    // A tremble is not a change of mind.
+    expect(t.move(-8, 0).stage).toBe("long");
+    // Still far beyond both distances, but on the way back.
+    expect(t.move(-20, 0).stage).toBe("none");
     expect(t.move(-60, 0).stage).toBe("none");
+    // A light movement forward does not confirm.
+    expect(t.move(15, 0).stage).toBe("none");
+    expect(t.move(15, 0).stage).toBe("none");
+    // A deliberate one does.
+    expect(t.move(20, 0).stage).toBe("long");
+  });
+
+  it("starting again from the beginning takes the whole distance", () => {
+    const t = new SwipeTracker(380, 1);
+    t.move(90, 0);
+    expect(t.move(-85, 0).stage).toBe("none");
+    expect(t.move(60, 0).stage).toBe("none");
+    expect(t.move(15, 0).stage).toBe("short");
   });
 
   it("never starts from a vertical scroll, even when it drifts sideways later", () => {

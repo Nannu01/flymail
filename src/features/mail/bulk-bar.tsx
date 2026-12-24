@@ -1,5 +1,6 @@
 /** Replaces the list header while conversations are selected (docs/UI_SPEC.md §4.1). */
 import {
+  AlarmClock,
   Archive,
   FolderInput,
   Inbox,
@@ -16,9 +17,10 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ThreadAction } from "@/lib/bindings";
 
-import { useMailActions } from "./actions";
+import { offered, useMailActions } from "./actions";
 import { listController } from "./list-controller";
 import { useMail } from "./store";
+import { TONE, type Tone } from "./tones";
 import type { FolderRole } from "./types";
 
 export function BulkBar({ role }: { role: FolderRole }) {
@@ -33,31 +35,70 @@ export function BulkBar({ role }: { role: FolderRole }) {
   const anyUnread = picked.some((t) => t?.unread);
   const allStarred = picked.every((t) => t?.starred);
 
-  const buttons: { label: string; icon: LucideIcon; onClick: () => void }[] = [
-    away
-      ? { label: "Riporta in arrivo", icon: Inbox, onClick: run({ kind: "toInbox" }) }
-      : { label: "Archivia", icon: Archive, onClick: run({ kind: "archive" }) },
+  const can = offered(role);
+  const buttons: { label: string; icon: LucideIcon; tone: Tone; onClick: () => void }[] = [
+    ...(away
+      ? [
+          {
+            label: "Riporta in arrivo",
+            icon: Inbox,
+            tone: "primary" as const,
+            onClick: run({ kind: "toInbox" }),
+          },
+        ]
+      : []),
+    ...(can.archive
+      ? [
+          {
+            label: "Archivia",
+            icon: Archive,
+            tone: "success" as const,
+            onClick: run({ kind: "archive" }),
+          },
+        ]
+      : []),
     ...(role === "trash"
       ? []
-      : [{ label: "Cestina", icon: Trash2, onClick: run({ kind: "trash" }) }]),
+      : [
+          {
+            label: "Cestina",
+            icon: Trash2,
+            tone: "destructive" as const,
+            onClick: run({ kind: "trash" }),
+          },
+        ]),
+    ...(can.snooze
+      ? [
+          {
+            label: "Ricorda dopo…",
+            icon: AlarmClock,
+            tone: "primary" as const,
+            onClick: () => setPicker({ kind: "snooze", threads: ids }),
+          },
+        ]
+      : []),
     {
       label: anyUnread ? "Segna come lette" : "Segna come non lette",
       icon: anyUnread ? MailOpen : Mail,
+      tone: "primary",
       onClick: run({ kind: anyUnread ? "read" : "unread" }),
     },
     {
       label: allStarred ? "Togli speciale" : "Speciale",
       icon: Star,
+      tone: "warning",
       onClick: run({ kind: allStarred ? "unstar" : "star" }),
     },
     {
       label: "Sposta in…",
       icon: FolderInput,
+      tone: "primary",
       onClick: () => setPicker({ kind: "move", threads: ids }),
     },
     {
       label: "Etichetta…",
       icon: Tag,
+      tone: "primary",
       onClick: () => setPicker({ kind: "label", threads: ids }),
     },
   ];
@@ -90,10 +131,16 @@ export function BulkBar({ role }: { role: FolderRole }) {
         </Button>
       </div>
       <div className="flex items-center gap-1">
-        {buttons.map(({ label, icon: Icon, onClick }) => (
+        {buttons.map(({ label, icon: Icon, tone, onClick }) => (
           <Tooltip key={label}>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={label}
+                onClick={onClick}
+                className={TONE[tone]}
+              >
                 <Icon className="size-[18px]" strokeWidth={1.75} />
               </Button>
             </TooltipTrigger>

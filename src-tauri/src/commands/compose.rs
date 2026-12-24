@@ -11,12 +11,13 @@ use flymail_mail::sanitize::text_to_html;
 use flymail_store::compose::{self as repo, DraftRow, File, SignatureRow, TemplateRow};
 use flymail_store::mail::{self, MessageRow, now_ms};
 use flymail_store::ops::{self, Action};
+use flymail_store::snooze;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use specta_typescript::Number;
 use tauri::State;
 
-use super::mail::{Id, display_filename, rewrite_sources, stored_body};
+use super::mail::{Id, Thread, display_filename, rewrite_sources, stored_body};
 use crate::error::{CommandError, CommandResult, ErrorKind};
 use crate::state::AppState;
 
@@ -301,6 +302,44 @@ pub async fn undo_actions(state: State<'_, AppState>, operations: Vec<Id>) -> Co
     state.store()?.write(move |tx| ops::undo(tx, &ids)).await?;
     flush(&state);
     Ok(())
+}
+
+/// "Ricorda dopo": the conversations leave the inbox until `until`.
+#[tauri::command]
+#[specta::specta]
+pub async fn snooze_threads(
+    state: State<'_, AppState>,
+    threads: Vec<Id>,
+    until: Millis,
+) -> CommandResult<()> {
+    if until.0 <= now_ms() {
+        return Err(invalid("the time to come back is in the past"));
+    }
+    let ids: Vec<i64> = threads.iter().map(|t| t.0).collect();
+    state
+        .store()?
+        .write(move |tx| snooze::snooze(tx, &ids, until.0))
+        .await?;
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn unsnooze_threads(state: State<'_, AppState>, threads: Vec<Id>) -> CommandResult<()> {
+    let ids: Vec<i64> = threads.iter().map(|t| t.0).collect();
+    state
+        .store()?
+        .write(move |tx| snooze::unsnooze(tx, &ids))
+        .await?;
+    Ok(())
+}
+
+/// The conversations put off, the first to come back on top.
+#[tauri::command]
+#[specta::specta]
+pub async fn list_snoozed(state: State<'_, AppState>) -> CommandResult<Vec<Thread>> {
+    let rows = state.store()?.read(snooze::list).await?;
+    Ok(rows.into_iter().map(Into::into).collect())
 }
 
 // ---------------------------------------------------------------------------------------------

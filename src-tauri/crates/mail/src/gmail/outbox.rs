@@ -130,11 +130,21 @@ impl GmailSync {
 
     async fn set_labels(&self, op: &Op, changes: &[Change]) -> Result<(), SyncError> {
         let mut groups: BTreeMap<(&[String], &[String]), Vec<&str>> = BTreeMap::new();
-        for c in changes {
-            groups.entry((&c.add, &c.remove)).or_default().push(&c.id);
-        }
         let mut refused: Vec<Change> = Vec::new();
         let mut reason = None;
+        for c in changes {
+            let Some(draft) = &c.draft else {
+                groups.entry((&c.add, &c.remove)).or_default().push(&c.id);
+                continue;
+            };
+            if let Err(e) = self.change_draft(draft, c).await {
+                if e.is_transient() || matches!(e, GmailError::Auth(_)) {
+                    return Err(e.into());
+                }
+                reason = Some(readable(&e.into()));
+                refused.push(c.clone());
+            }
+        }
         for ((add, remove), ids) in groups {
             for chunk in ids.chunks(1000) {
                 match self.client.batch_modify(chunk, add, remove).await {
@@ -152,11 +162,18 @@ impl GmailSync {
                                     return Err(e.into());
                                 }
                                 Err(e) => {
+                                    if add.iter().any(|l| l == "TRASH")
+                                        && let Some(d) = self.client.find_draft(id).await?
+                                    {
+                                        self.throw_away(&d.id).await?;
+                                        continue;
+                                    }
                                     reason = Some(readable(&e.into()));
                                     refused.push(Change {
                                         id: (*id).to_owned(),
                                         add: add.to_vec(),
                                         remove: remove.to_vec(),
+                                        draft: None,
                                     });
                                 }
                             }
@@ -170,6 +187,31 @@ impl GmailSync {
         let mut partial = op.clone();
         partial.payload = Payload::SetLabels { changes: refused };
         self.give_up(partial, detail).await
+    }
+
+    /// Changes the labels of a draft, on whatever message it is now: Gmail gives it a new one
+    /// at every save.
+    async fn change_draft(&self, draft: &str, c: &Change) -> Result<(), GmailError> {
+        let current = match self.client.draft(draft).await {
+            Ok(d) => d.message.id,
+            // No longer a draft: thrown away, or sent.
+            Err(GmailError::NotFound) => c.id.clone(),
+            Err(e) => return Err(e),
+        };
+        match self.client.modify(&current, &c.add, &c.remove).await {
+            Ok(()) | Err(GmailError::NotFound) => Ok(()),
+            Err(e) if e.is_transient() || matches!(e, GmailError::Auth(_)) => Err(e),
+            Err(_) if c.add.iter().any(|l| l == "TRASH") => self.throw_away(draft).await,
+            Err(e) => Err(e),
+        }
+    }
+
+    /// For a draft Gmail does not want in the trash: it deletes them, like its own website.
+    async fn throw_away(&self, draft: &str) -> Result<(), GmailError> {
+        match self.client.delete_draft(draft).await {
+            Ok(()) | Err(GmailError::NotFound) => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 
     // -----------------------------------------------------------------------------------------

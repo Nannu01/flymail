@@ -301,9 +301,19 @@ pub fn folder_ids(conn: &Connection, account: i64) -> Result<HashMap<String, i64
 
 pub fn list_folders(conn: &Connection) -> Result<Vec<FolderRow>> {
     let mut stmt = conn.prepare(
+        // The server counts what is put off here as still in the inbox.
         "SELECT f.id, f.account_id, f.remote_id, f.name, f.role, f.color, f.hidden,
-                f.total_count, f.unread_count
+                MAX(0, f.total_count - COALESCE(z.total, 0)),
+                MAX(0, f.unread_count - COALESCE(z.unread, 0))
          FROM folders f JOIN accounts a ON a.id = f.account_id
+         LEFT JOIN (
+           SELECT folder_id, COUNT(*) AS total, SUM(unread) AS unread FROM (
+             SELECT mf.folder_id, m.thread_id, MAX(1 - m.is_read) AS unread
+             FROM snoozes s JOIN messages m ON m.thread_id = s.thread_id
+             JOIN message_folders mf ON mf.message_id = m.id
+             JOIN folders i ON i.id = mf.folder_id AND i.role = 'inbox'
+             WHERE s.returned = 0 GROUP BY mf.folder_id, m.thread_id)
+           GROUP BY folder_id) z ON z.folder_id = f.id
          WHERE a.enabled = 1
          ORDER BY a.sort_order, a.id, f.name COLLATE NOCASE",
     )?;
@@ -788,19 +798,42 @@ fn refresh_thread(tx: &Transaction<'_>, thread: i64) -> Result<()> {
             last_sender,
         ],
     )?;
+    let mut snooze = crate::snooze::get(tx, thread)?;
+    if let Some(s) = snooze
+        && messages
+            .iter()
+            .any(|(_, m)| m.received_at > s.last_message_at && !m.sent_by_me && !m.is_draft)
+    {
+        // Someone wrote again: there is nothing left to wait for.
+        tx.execute("DELETE FROM snoozes WHERE thread_id = ?1", [thread])?;
+        snooze = None;
+    }
+    let hidden = snooze.is_some_and(|s| !s.returned);
+    // A reminder comes back on top of the list.
+    let listed_at = snooze
+        .filter(|s| s.returned)
+        .map_or(last.received_at, |s| s.until.max(last.received_at));
     tx.execute("DELETE FROM thread_folders WHERE thread_id = ?1", [thread])?;
+    // A message in the trash (or spam) is nowhere else, whatever other labels it keeps: Gmail
+    // leaves SENT and DRAFT on what is thrown away.
     tx.execute(
         &format!(
             "INSERT OR IGNORE INTO thread_folders (thread_id, folder_id, last_message_at, unread, category)
-             SELECT DISTINCT ?, mf.folder_id, ?, ?, ? FROM message_folders mf
-             WHERE mf.message_id IN ({placeholders})"
+             SELECT DISTINCT ?, mf.folder_id, ?, ?, ?
+             FROM message_folders mf JOIN folders f ON f.id = mf.folder_id
+             WHERE NOT (? AND COALESCE(f.role, '') = 'inbox')
+               AND (COALESCE(f.role, '') IN ('trash', 'spam') OR NOT EXISTS (
+                 SELECT 1 FROM message_folders o JOIN folders g ON g.id = o.folder_id
+                 WHERE o.message_id = mf.message_id AND g.role IN ('trash', 'spam')))
+               AND mf.message_id IN ({placeholders})"
         ),
         rusqlite::params_from_iter(
             [
                 rusqlite::types::Value::from(thread),
-                rusqlite::types::Value::from(last.received_at),
+                rusqlite::types::Value::from(listed_at),
                 rusqlite::types::Value::from(i64::from(unread > 0)),
                 rusqlite::types::Value::from(category),
+                rusqlite::types::Value::from(i64::from(hidden)),
             ]
             .into_iter()
             .chain(ids.iter().map(|&i| rusqlite::types::Value::from(i))),
@@ -954,12 +987,17 @@ pub struct ThreadRow {
     pub attachment_preview: Vec<AttachmentPreview>,
     pub category: Category,
     pub last_sender: Option<String>,
+    /// "Ricorda dopo": when it comes (or came) back to the inbox.
+    pub snoozed_until: Option<i64>,
+    pub snooze_returned: bool,
 }
 
 const THREAD_COLUMNS: &str = "t.id, t.account_id, t.subject, t.snippet, t.participants,
     t.last_message_at, t.message_count, t.unread_count, t.starred, t.has_attachments,
     EXISTS(SELECT 1 FROM messages mi WHERE mi.thread_id = t.id AND mi.has_calendar_invite = 1),
-    t.attachment_count, t.attachment_preview, t.category, t.last_sender_addr";
+    t.attachment_count, t.attachment_preview, t.category, t.last_sender_addr,
+    (SELECT s.until FROM snoozes s WHERE s.thread_id = t.id),
+    COALESCE((SELECT s.returned FROM snoozes s WHERE s.thread_id = t.id), 0)";
 
 fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadRow> {
     let participants: String = r.get(4)?;
@@ -981,6 +1019,8 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadRow> {
         attachment_preview: serde_json::from_str(&preview).unwrap_or_default(),
         category: Category::parse(&category).unwrap_or(Category::People),
         last_sender: r.get(14)?,
+        snoozed_until: r.get(15)?,
+        snooze_returned: r.get(16)?,
     })
 }
 

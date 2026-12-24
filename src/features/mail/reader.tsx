@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  AlarmClock,
   Archive,
   ArrowLeft,
   Download,
@@ -59,13 +60,15 @@ import { api, isTauri, protocolUrl } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
 import { mailKeys, useAccounts, useFolders, useMessageBody, useThreadDetail } from "./data";
-import { useMailActions } from "./actions";
+import { offered, useMailActions } from "./actions";
 import { CATEGORY_INFO } from "./categories";
 import { canPreview, FilePreviewDialog } from "./file-preview";
 import { readerController } from "./list-controller";
 import { MessageFrame } from "./message-frame";
 import { recipientsLine } from "./people";
+import { snoozeWhen } from "./snooze";
 import { useMail } from "./store";
+import { TONE, type Tone } from "./tones";
 import {
   personOf,
   toSummary,
@@ -160,9 +163,11 @@ function ToolButton({
   icon: Icon,
   onClick,
   active,
+  tone = "primary",
 }: {
   label: string;
   icon: typeof Archive;
+  tone?: Tone;
   onClick?: () => void;
   active?: boolean;
 }) {
@@ -174,9 +179,9 @@ function ToolButton({
           size="icon-sm"
           aria-label={label}
           onClick={onClick}
-          className={cn("text-muted-foreground", active && "text-warning")}
+          className={cn("text-muted-foreground", active && "text-warning", TONE[tone])}
         >
-          <Icon className="size-[18px]" strokeWidth={1.75} />
+          <Icon className={cn("size-[18px]", active && "fill-current")} strokeWidth={1.75} />
         </Button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
@@ -210,6 +215,7 @@ function Toolbar({
   const folderId = useMail((s) => s.folderId);
   const role = folders.find((f) => f.key === folderId)?.role ?? "custom";
   const away = role === "trash" || role === "spam";
+  const can = offered(role);
   const ids = [thread.id];
   const run = (action: ThreadAction) => () => void actions.run(ids, action);
   const name = (label: string, id: ShortcutId) => {
@@ -224,17 +230,28 @@ function Toolbar({
       {away ? (
         <ToolButton label="Riporta in arrivo" icon={Inbox} onClick={run({ kind: "toInbox" })} />
       ) : (
-        <ToolButton
-          label={name("Archivia", "archive")}
-          icon={Archive}
-          onClick={run({ kind: "archive" })}
-        />
+        can.archive && (
+          <ToolButton
+            label={name("Archivia", "archive")}
+            icon={Archive}
+            tone="success"
+            onClick={run({ kind: "archive" })}
+          />
+        )
       )}
       {role !== "trash" && (
         <ToolButton
           label={name("Cestina", "trash")}
           icon={Trash2}
+          tone="destructive"
           onClick={run({ kind: "trash" })}
+        />
+      )}
+      {can.snooze && (
+        <ToolButton
+          label={name("Ricorda dopo…", "snooze")}
+          icon={AlarmClock}
+          onClick={() => setPicker({ kind: "snooze", threads: ids })}
         />
       )}
       <Separator orientation="vertical" className="mx-1 !h-5" />
@@ -258,6 +275,7 @@ function Toolbar({
       <ToolButton
         label={name(thread.starred ? "Togli speciale" : "Speciale", "star")}
         icon={Star}
+        tone="warning"
         active={thread.starred}
         onClick={() => void actions.toggleStar(thread)}
       />
@@ -291,7 +309,7 @@ function Toolbar({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {role !== "spam" && (
+          {can.spam && (
             <DropdownMenuItem onSelect={run({ kind: "spam" })}>
               <OctagonAlert /> Segnala come spam
             </DropdownMenuItem>
@@ -359,6 +377,12 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
           >
             {CATEGORY_INFO[thread.category].label}
           </Badge>
+          {thread.snoozedUntil !== null && (
+            <Badge variant="secondary" className="gap-1 rounded-full font-normal text-primary">
+              <AlarmClock className="size-3" />
+              {thread.reminded ? "Promemoria" : `Torna ${snoozeWhen(thread.snoozedUntil)}`}
+            </Badge>
+          )}
         </div>
       </header>
 

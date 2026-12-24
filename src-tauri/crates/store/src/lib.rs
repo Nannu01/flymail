@@ -14,6 +14,7 @@ pub mod ops;
 mod pool;
 pub mod search;
 pub mod settings;
+pub mod snooze;
 #[cfg(feature = "synthetic")]
 pub mod synthetic;
 

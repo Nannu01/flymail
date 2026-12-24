@@ -86,6 +86,7 @@ export function ThreadList() {
   );
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const readIds = useRef<number[]>([]);
   // The app does not use the React Compiler, so the virtualizer's unmemoizable API is fine.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
@@ -161,9 +162,12 @@ export function ThreadList() {
       moveSection,
       ids: () =>
         sections
-          ? [...(scrollRef.current?.querySelectorAll<HTMLElement>("[data-thread-id]") ?? [])].map(
-              (el) => Number(el.dataset.threadId),
-            )
+          ? [
+              ...[...(scrollRef.current?.querySelectorAll<HTMLElement>("[data-thread-id]") ?? [])]
+                .map((el) => Number(el.dataset.threadId))
+                .filter((id) => !readIds.current.includes(id)),
+              ...readIds.current,
+            ]
           : threads.map((t) => t.id),
       thread: (id) => threads.find((t) => t.id === id) ?? findThread(client, id),
       role: () => role,
@@ -199,7 +203,7 @@ export function ThreadList() {
               ? "in tutti gli account"
               : unreadCount > 0
                 ? `${unreadCount.toLocaleString("it-IT")} da leggere`
-                : `${total.toLocaleString("it-IT")} conversazioni`}
+                : `${total.toLocaleString("it-IT")} ${total === 1 ? "conversazione" : "conversazioni"}`}
           </span>
           {search === null && (
             <Button
@@ -269,7 +273,11 @@ export function ThreadList() {
         aria-activedescendant={selectedId !== null ? `thread-${selectedId}` : undefined}
         data-thread-list
         aria-multiselectable
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 py-1.5 outline-none"
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 py-1.5 outline-none",
+          // Room for the section title, which stays on top.
+          sections && "scroll-pt-9",
+        )}
       >
         {accounts.length === 0 && !accountsLoading ? (
           <Welcome />
@@ -281,6 +289,8 @@ export function ThreadList() {
             gestures={gestures}
             accountById={accountById}
             multiAccount={multiAccount}
+            scrollRef={scrollRef}
+            readIds={readIds}
           />
         ) : isLoading ? (
           <div className="flex h-full items-center justify-center text-muted-foreground">

@@ -31,6 +31,7 @@ export type Account = Omit<Account_Serialize, "color" | "status"> & {
 
 export type FolderRole =
   | "inbox"
+  | "snoozed"
   | "starred"
   | "important"
   | "drafts"
@@ -73,6 +74,11 @@ export type ThreadSummary = {
   category: Category;
   attachmentCount: number;
   attachments: AttachmentPreview[];
+  /** "Ricorda dopo": when it comes back to the inbox, or came back if `reminded`. */
+  snoozedUntil: number | null;
+  reminded: boolean;
+  /** Place in the lists: a reminder counts as new when it comes back. */
+  listedAt: number;
 };
 
 /** A display name for an address: its name, or the part before `@`. */
@@ -80,6 +86,10 @@ export function personOf(a: Address | null | undefined, brand = false): Person {
   if (!a) return { name: "(sconosciuto)", email: "" };
   const name = a.name?.trim() || a.email.split("@")[0] || a.email;
   return { name, email: a.email, brand };
+}
+
+export function listedAt(t: BackendThread): number {
+  return t.reminded ? Math.max(t.lastMessageAt, t.snoozedUntil ?? 0) : t.lastMessageAt;
 }
 
 export function toSummary(t: BackendThread): ThreadSummary {
@@ -101,5 +111,8 @@ export function toSummary(t: BackendThread): ThreadSummary {
     category: t.category,
     attachmentCount: t.attachmentCount,
     attachments: t.attachments,
+    snoozedUntil: t.snoozedUntil,
+    reminded: t.reminded,
+    listedAt: listedAt(t),
   };
 }

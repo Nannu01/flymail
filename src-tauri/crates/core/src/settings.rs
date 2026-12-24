@@ -52,6 +52,7 @@ pub enum SwipeAction {
     Label,
     Spam,
     Category,
+    Snooze,
 }
 
 /// Settings → Gestures.

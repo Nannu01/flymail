@@ -16,6 +16,7 @@ use flymail_mail::imap::Target;
 use flymail_store::Store;
 use flymail_store::mail::{self as repo, AccountRow};
 use flymail_store::ops;
+use flymail_store::snooze;
 use serde::Serialize;
 use specta::Type;
 use tauri::{AppHandle, Emitter, Manager};
@@ -40,6 +41,8 @@ const CLOSE_WAIT: Duration = Duration::from_secs(15);
 const QUIET_FAILURES: u32 = 3;
 /// Interrupted history downloads in a row before giving up on IMAP for this run.
 const IMAP_ATTEMPTS: u32 = 4;
+/// Longest pause between two looks at the reminders: the computer may sleep, and new ones come.
+const REMINDER_CHECK: Duration = Duration::from_secs(20);
 
 /// Event payloads (frontend: `listen("mail-changed", …)`).
 #[derive(Debug, Clone, Serialize, Type)]
@@ -374,6 +377,35 @@ impl Supervisor {
             }
         }
         tracing::info!("closing with messages still to send");
+    }
+
+    /// Brings the conversations put off with "Ricorda dopo" back to the inbox at their time.
+    pub async fn run_reminders(self: Arc<Self>) {
+        loop {
+            let woken = self
+                .store
+                .write(|tx| {
+                    let threads = snooze::wake_due(tx)?;
+                    // Among the read ones a reminder would go unnoticed.
+                    ops::act(tx, &threads, &ops::Action::Remind)?;
+                    Ok(threads)
+                })
+                .await;
+            match woken {
+                Ok(threads) if !threads.is_empty() => {
+                    self.flush();
+                    let _ = self.app.emit("reminders", threads);
+                }
+                Ok(_) => {}
+                Err(e) => tracing::warn!(error = %e, "cannot check the reminders"),
+            }
+            let next = self.store.read(snooze::next_due).await.ok().flatten();
+            let wait = next.map_or(REMINDER_CHECK, |at| {
+                Duration::from_millis(u64::try_from(at - repo::now_ms()).unwrap_or(0))
+                    .clamp(Duration::from_secs(1), REMINDER_CHECK)
+            });
+            tokio::time::sleep(wait).await;
+        }
     }
 
     fn window_active(&self) -> bool {

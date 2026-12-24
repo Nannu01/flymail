@@ -1,20 +1,21 @@
 /**
  * Smart Inbox "sections" layout (docs/UI_SPEC.md §4.2): the categories one under the other,
- * a few recent threads each, then the read ones gathered at the bottom.
+ * a few recent threads each, then all the read ones gathered at the bottom.
  */
-import { ChevronDown, MailOpen } from "lucide-react";
-import { useState } from "react";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
+import { ChevronDown, MailOpen, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { Appearance, Gestures, Inbox } from "@/lib/settings-model";
 import { cn } from "@/lib/utils";
 
 import { CATEGORY_INFO, CATEGORY_ORDER } from "./categories";
-import { useCategoryCounts, useSectionThreads } from "./data";
+import { useCategoryCounts, useSectionThreads, useThreads } from "./data";
 import { useSticky } from "./sticky";
 import { rowHeight } from "./row-height";
 import { useMail } from "./store";
 import { ThreadRow } from "./thread-row";
-import type { Account, Category, Folder } from "./types";
+import type { Account, Category, Folder, ThreadSummary } from "./types";
 
 type Props = {
   folder: Folder | undefined;
@@ -23,6 +24,9 @@ type Props = {
   gestures: Gestures;
   accountById: Map<number, Account>;
   multiAccount: boolean;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+  /** Every loaded thread of "Lette", also those not rendered. */
+  readIds: React.RefObject<number[]>;
 };
 
 export function SectionsView(props: Props) {
@@ -42,7 +46,7 @@ export function SectionsView(props: Props) {
     );
   }
   return (
-    <div className="flex flex-col gap-1">
+    <div data-inbox-sections className="flex flex-col gap-1">
       {visible.map((c) => (
         <Section
           key={c}
@@ -53,94 +57,208 @@ export function SectionsView(props: Props) {
           unread={counts.get(c)?.unread ?? 0}
         />
       ))}
-      {readGroup && anyRead && (
-        <Section
-          {...props}
-          category={null}
-          filter="read"
-          count={[...counts.values()].reduce((s, n) => s + n.total - n.unread, 0)}
-          unread={0}
-        />
-      )}
+      {readGroup && anyRead && <ReadSection {...props} />}
     </div>
   );
 }
 
 function Section({
-  folder,
-  appearance,
-  inbox,
-  gestures,
-  accountById,
-  multiAccount,
   category,
   filter,
   count,
   unread,
+  ...props
 }: Props & {
-  category: Category | null;
-  filter: "all" | "unread" | "read";
+  category: Category;
+  filter: "all" | "unread";
   count: number;
   unread: number;
 }) {
   const [collapsed, setCollapsed] = useState(false);
-  const [limit, setLimit] = useState(inbox.perSection);
-  const selectedId = useMail((s) => s.selectedId);
   const setCategory = useMail((s) => s.setCategory);
   // Opening a message marks it as read: it stays where it is while it is open.
   const threads = useSticky(
-    useSectionThreads(folder, category, filter, limit),
-    filter === "all" ? "off" : category ? "keep" : "hide",
+    useSectionThreads(props.folder, category, filter, props.inbox.perSection),
+    filter === "all" ? "off" : "keep",
   );
-  const info = category ? CATEGORY_INFO[category] : { label: "Lette", icon: MailOpen };
-  const Icon = info.icon;
-  const more = count - threads.length;
+  const { label, icon } = CATEGORY_INFO[category];
 
   return (
-    <div role="group" aria-label={info.label} data-inbox-section>
-      <div className="sticky top-0 z-10 flex h-9 items-center gap-2 bg-island px-2">
-        <button
-          onClick={() => setCollapsed((c) => !c)}
-          aria-expanded={!collapsed}
-          className="group flex min-w-0 flex-1 items-center gap-2 text-left"
-        >
-          <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
-          <span className="truncate text-sm font-semibold">{info.label}</span>
-          {unread > 0 && (
-            <span className="text-xs font-semibold text-primary tabular">{unread}</span>
-          )}
-          <ChevronDown
-            className={cn(
-              "size-3.5 text-muted-foreground opacity-0 transition group-hover:opacity-100",
-              collapsed && "-rotate-90 opacity-100",
-            )}
-          />
-        </button>
-        {more > 0 && !collapsed && (
+    <div role="group" aria-label={label} data-inbox-section>
+      <SectionHeader
+        label={label}
+        icon={icon}
+        unread={unread}
+        collapsed={collapsed}
+        onToggle={() => setCollapsed((c) => !c)}
+      >
+        {count > threads.length && !collapsed && (
           <button
-            onClick={() =>
-              category ? setCategory(category) : setLimit((l) => l + inbox.perSection * 4)
-            }
+            onClick={() => setCategory(category)}
             className="shrink-0 rounded-full px-2 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-foreground"
           >
-            {category ? `Mostra tutti (${count.toLocaleString("it-IT")})` : "Mostra altri"}
+            Mostra tutti ({count.toLocaleString("it-IT")})
           </button>
         )}
-      </div>
+      </SectionHeader>
       {!collapsed &&
         threads.map((t) => (
-          <div key={t.id} style={{ height: rowHeight(t, appearance) }}>
-            <ThreadRow
-              thread={t}
-              account={accountById.get(t.accountId)}
-              selected={t.id === selectedId}
-              showAccount={multiAccount}
-              appearance={appearance}
-              gestures={gestures}
-              role="inbox"
-            />
+          <div key={t.id} style={{ height: rowHeight(t, props.appearance) }}>
+            <SectionRow {...props} thread={t} />
           </div>
         ))}
+    </div>
+  );
+}
+
+/** "Lette": the whole read mail, loaded and rendered as it scrolls into view. */
+function ReadSection(props: Props) {
+  const { appearance, scrollRef, readIds } = props;
+  const [collapsed, setCollapsed] = useState(false);
+  const selectedId = useMail((s) => s.selectedId);
+  const list = useThreads(props.folder, "read");
+  const threads = useSticky(list.threads, "hide");
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
+
+  // Where the rows start inside the scrolling list: it moves as the sections above change.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [margin, setMargin] = useState(0);
+  const measure = useCallback(() => {
+    const [body, scroller] = [bodyRef.current, scrollRef.current];
+    if (!body || !scroller) return;
+    const top = body.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    setMargin(Math.round(top + scroller.scrollTop));
+  }, [scrollRef]);
+  useLayoutEffect(() => {
+    measure();
+    const sections = bodyRef.current?.closest("[data-inbox-sections]");
+    if (!sections) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(sections);
+    return () => observer.disconnect();
+  }, [measure, collapsed]);
+
+  // The open row, its neighbours and the first one are always there, for the keyboard.
+  const selected = threads.findIndex((t) => t.id === selectedId);
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const virtualizer = useVirtualizer({
+    count: collapsed ? 0 : threads.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (i) => rowHeight(threads[i]!, appearance),
+    getItemKey: (i) => threads[i]!.id,
+    overscan: 8,
+    scrollMargin: margin,
+    rangeExtractor: (range) => {
+      const extra = selected < 0 ? [0] : [0, selected - 1, selected, selected + 1];
+      const all = new Set([
+        ...extra.filter((i) => i >= 0 && i < range.count),
+        ...defaultRangeExtractor(range),
+      ]);
+      return [...all].sort((a, b) => a - b);
+    },
+  });
+  useEffect(() => {
+    virtualizer.measure();
+  }, [appearance.density, appearance.previewLines, appearance.showAttachmentChips, virtualizer]);
+
+  const lastVisible = virtualizer.range?.endIndex ?? 0;
+  useEffect(() => {
+    if (!collapsed && hasNextPage && !isFetchingNextPage && lastVisible >= threads.length - 40) {
+      void fetchNextPage();
+    }
+  }, [collapsed, lastVisible, threads.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  useEffect(() => {
+    readIds.current = collapsed ? [] : threads.map((t) => t.id);
+    return () => {
+      readIds.current = [];
+    };
+  }, [collapsed, threads, readIds]);
+
+  return (
+    <div role="group" aria-label="Lette" data-inbox-section>
+      <SectionHeader
+        label="Lette"
+        icon={MailOpen}
+        unread={0}
+        collapsed={collapsed}
+        onToggle={() => setCollapsed((c) => !c)}
+      />
+      <div ref={bodyRef} style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+        {virtualizer.getVirtualItems().map((item) => (
+          <div
+            key={item.key}
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: item.size,
+              transform: `translateY(${item.start - margin}px)`,
+            }}
+          >
+            <SectionRow {...props} thread={threads[item.index]!} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SectionRow({
+  thread,
+  accountById,
+  multiAccount,
+  appearance,
+  gestures,
+}: Props & { thread: ThreadSummary }) {
+  const selected = useMail((s) => s.selectedId === thread.id);
+  return (
+    <ThreadRow
+      thread={thread}
+      account={accountById.get(thread.accountId)}
+      selected={selected}
+      showAccount={multiAccount}
+      appearance={appearance}
+      gestures={gestures}
+      role="inbox"
+    />
+  );
+}
+
+function SectionHeader({
+  label,
+  icon: Icon,
+  unread,
+  collapsed,
+  onToggle,
+  children,
+}: {
+  label: string;
+  icon: LucideIcon;
+  unread: number;
+  collapsed: boolean;
+  onToggle: () => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="sticky -top-1.5 z-10 flex h-9 items-center gap-2 bg-island px-2">
+      <button
+        onClick={onToggle}
+        aria-expanded={!collapsed}
+        className="group flex min-w-0 flex-1 items-center gap-2 text-left"
+      >
+        <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+        <span className="truncate text-sm font-semibold">{label}</span>
+        {unread > 0 && <span className="text-xs font-semibold text-primary tabular">{unread}</span>}
+        <ChevronDown
+          className={cn(
+            "size-3.5 text-muted-foreground opacity-0 transition group-hover:opacity-100",
+            collapsed && "-rotate-90 opacity-100",
+          )}
+        />
+      </button>
+      {children}
     </div>
   );
 }

@@ -6,13 +6,18 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   CalendarClock,
   ChevronDown,
+  Clock,
   LayoutTemplate,
   Maximize2,
   Minimize2,
   Minus,
+  Moon,
   MoreHorizontal,
   Paperclip,
+  Send,
   Signature as SignatureIcon,
+  Sun,
+  Sunrise,
   Trash2,
   X,
 } from "lucide-react";
@@ -674,7 +679,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
               title={`Invia${hint("send")}`}
               onClick={() => void send(null)}
             >
-              Invia
+              <Send /> Invia
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -682,9 +687,9 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
                   aria-label="Invia più tardi"
                   title="Invia più tardi"
                   disabled={busy}
-                  className="rounded-l-none border-l border-primary-foreground/25 px-2 has-[>svg]:px-2"
+                  className="gap-0.5 rounded-l-none border-l border-primary-foreground/25 px-2 has-[>svg]:px-2"
                 >
-                  <ChevronDown />
+                  <Clock /> <ChevronDown className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" side="top">
@@ -693,7 +698,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
                 </DropdownMenuLabel>
                 {laterChoices().map((c) => (
                   <DropdownMenuItem key={c.label} onSelect={() => void send(c.at.getTime())}>
-                    {c.label}
+                    <LaterIcon at={c.at} /> {c.label}
                     <span className="ml-auto pl-6 text-xs text-muted-foreground tabular">
                       {c.at.toLocaleDateString("it-IT", { day: "numeric", month: "short" })}{" "}
                       {c.at.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}
@@ -817,6 +822,12 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
       />
     </div>
   );
+}
+
+/** Evening, tomorrow, another day. */
+function LaterIcon({ at }: { at: Date }) {
+  if (at.getHours() >= 18) return <Moon />;
+  return at.getHours() < 12 ? <Sunrise /> : <Sun />;
 }
 
 function TimeDialog({

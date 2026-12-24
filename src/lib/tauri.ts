@@ -196,6 +196,17 @@ export const api = {
       if (isTauri) await commands.undoActions(operations);
       else await mockMail.undo(operations);
     },
+    async snooze(threads: number[], until: number): Promise<void> {
+      if (isTauri) await commands.snoozeThreads(threads, until);
+      else await mockMail.snooze(threads, until);
+    },
+    async unsnooze(threads: number[]): Promise<void> {
+      if (isTauri) await commands.unsnoozeThreads(threads);
+      else await mockMail.unsnooze(threads);
+    },
+    async snoozed(): Promise<Thread_Serialize[]> {
+      return isTauri ? commands.listSnoozed() : mockMail.snoozed();
+    },
     async labels(threads: number[]): Promise<LabelUse[]> {
       return isTauri ? commands.labelsOfThreads(threads) : mockMail.labelsOf(threads);
     },

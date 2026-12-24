@@ -97,11 +97,15 @@ function toBackend(t: FakeThread): Thread_Serialize {
     attachmentCount: t.attachments.length,
     attachments: t.attachments.slice(0, 2),
     category: t.category,
+    snoozedUntil: putOff.get(t.id) ?? null,
+    reminded: (putOff.get(t.id) ?? Infinity) <= Date.now(),
   };
 }
 
 function inFolders(t: FakeThread, folders: Set<number>): boolean {
-  for (const f of load().folderOf.get(t.id) ?? []) if (folders.has(f)) return true;
+  const away = (putOff.get(t.id) ?? 0) > Date.now();
+  for (const f of load().folderOf.get(t.id) ?? [])
+    if (folders.has(f) && !(away && ROLES[f % 10]![0] === "inbox")) return true;
   return false;
 }
 
@@ -150,6 +154,7 @@ const MOCK_PDF = [
 
 type Snapshot = { id: number; unread: boolean; starred: boolean; folders: Set<number> };
 const history = new Map<number, Snapshot[]>();
+const putOff = new Map<number, number>();
 
 function applyAction(t: FakeThread, set: Set<number>, action: ThreadAction): void {
   const acc = accountNumber(t.accountId);
@@ -161,7 +166,8 @@ function applyAction(t: FakeThread, set: Set<number>, action: ThreadAction): voi
       return leave("inbox");
     case "trash":
     case "spam":
-      leave("inbox", "all", "trash", "spam");
+      // A thrown away message shows up in no other folder, as in the real store.
+      set.clear();
       set.add(f(action.kind));
       return;
     case "toInbox":
@@ -220,6 +226,21 @@ export const mockMail = {
     }
   },
 
+  async snooze(ids: number[], until: number): Promise<void> {
+    for (const id of ids) putOff.set(id, until);
+  },
+
+  async unsnooze(ids: number[]): Promise<void> {
+    for (const id of ids) putOff.delete(id);
+  },
+
+  async snoozed(): Promise<Thread_Serialize[]> {
+    return load()
+      .threads.filter((t) => (putOff.get(t.id) ?? 0) > Date.now())
+      .sort((a, b) => putOff.get(a.id)! - putOff.get(b.id)!)
+      .map(toBackend);
+  },
+
   async labelsOf(ids: number[]): Promise<LabelUse[]> {
     const { folderOf } = load();
     const counts = new Map<string, number>();
@@ -259,7 +280,9 @@ export const mockMail = {
     return accounts.flatMap((a) =>
       ROLES.map(([role, name]) => {
         const id = folderId(a.id, role);
-        const inFolder = threads.filter((t) => folderOf.get(t.id)?.has(id));
+        const inFolder = threads.filter(
+          (t) => folderOf.get(t.id)?.has(id) && inFolders(t, new Set([id])),
+        );
         return {
           id,
           accountId: a.id,

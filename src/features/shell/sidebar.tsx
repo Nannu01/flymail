@@ -1,5 +1,6 @@
 import { motion } from "motion/react";
 import {
+  AlarmClock,
   Archive,
   BookUser,
   CalendarDays,
@@ -8,7 +9,6 @@ import {
   Inbox,
   Mail,
   Mails,
-  Plus,
   PanelLeftClose,
   PanelLeftOpen,
   Send,
@@ -29,7 +29,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { startCompose } from "@/features/compose/store";
 import { useAccounts, useFolders, useSyncProgress } from "@/features/mail/data";
 import { useMail, type Section } from "@/features/mail/store";
-import type { Folder, FolderRole } from "@/features/mail/types";
+import type { Account, Folder, FolderRole } from "@/features/mail/types";
+import { accountColorCss } from "@/lib/colors";
 import { MOD } from "@/lib/platform";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { displayKeys, keysFor } from "@/lib/shortcuts";
@@ -47,6 +48,7 @@ export const SIDEBAR_NARROW = 88;
 
 const ROLE_ICON: Record<FolderRole, LucideIcon> = {
   inbox: Inbox,
+  snoozed: AlarmClock,
   starred: Star,
   important: Star,
   drafts: FilePen,
@@ -277,7 +279,8 @@ function SyncStatus() {
   );
 }
 
-function FolderItem({ folder, indent = false }: { folder: Folder; indent?: boolean }) {
+/** The open folder takes the accent color in the unified mailbox, the account's in its own. */
+function FolderItem({ folder, account }: { folder: Folder; account?: Account }) {
   const active = useMail((s) => s.folderId === folder.key && s.section === "mail");
   const setFolder = useMail((s) => s.setFolder);
   const Icon = ROLE_ICON[folder.role];
@@ -287,16 +290,28 @@ function FolderItem({ folder, indent = false }: { folder: Folder; indent?: boole
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm text-foreground/85 transition-colors hover:bg-hover",
-        indent && "pl-7",
+        account && "pl-7",
         active && "bg-selection font-medium text-foreground",
       )}
     >
       <Icon
-        className="size-4 shrink-0 text-muted-foreground"
-        strokeWidth={1.75}
-        style={folder.color ? { color: folder.color } : undefined}
+        className={cn(
+          "size-4 shrink-0 transition-colors",
+          active && !account ? "text-primary" : "text-muted-foreground",
+        )}
+        strokeWidth={active ? 2.25 : 1.75}
+        style={
+          active && account
+            ? { color: accountColorCss(account.color) }
+            : folder.color
+              ? { color: folder.color }
+              : undefined
+        }
       />
       <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+      {folder.role === "snoozed" && (
+        <span className="text-xs text-muted-foreground tabular">{folder.total}</span>
+      )}
       {folder.unread > 0 && (
         <span className="text-xs font-medium text-muted-foreground tabular">
           {folder.unread > 999 ? "999+" : folder.unread}
@@ -309,7 +324,6 @@ function FolderItem({ folder, indent = false }: { folder: Folder; indent?: boole
 function MailNav() {
   const folders = useFolders();
   const { accounts } = useAccounts();
-  const openWizard = useMail((s) => s.openWizard);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const unified = folders.filter((f) => f.accountId === null);
 
@@ -356,17 +370,10 @@ function MailNav() {
             {isOpen &&
               folders
                 .filter((f) => f.accountId === account.id)
-                .map((f) => <FolderItem key={f.key} folder={f} indent />)}
+                .map((f) => <FolderItem key={f.key} folder={f} account={account} />)}
           </div>
         );
       })}
-      <button
-        onClick={() => openWizard()}
-        className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
-      >
-        <Plus className="size-4 shrink-0" strokeWidth={1.75} />
-        Aggiungi account
-      </button>
     </div>
   );
 }
@@ -386,7 +393,7 @@ function CollapsedMailNav() {
           onClick={() => setFolder("all:inbox")}
           className={cn(
             "relative flex size-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-hover hover:text-foreground",
-            folderId === "all:inbox" && "bg-selection text-foreground",
+            folderId === "all:inbox" && "bg-selection text-primary hover:text-primary",
           )}
         >
           <Inbox className="size-[18px]" strokeWidth={1.75} />
@@ -401,9 +408,12 @@ function CollapsedMailNav() {
             <button
               aria-label={`Posta in arrivo di ${account.label}`}
               onClick={() => inbox && setFolder(inbox.key)}
+              style={{ "--ring-color": accountColorCss(account.color) } as React.CSSProperties}
               className={cn(
                 "relative flex size-10 items-center justify-center rounded-lg hover:bg-hover",
-                inbox && folderId === inbox.key && "bg-selection",
+                inbox &&
+                  folderId === inbox.key &&
+                  "bg-selection shadow-[inset_0_0_0_2px_var(--ring-color)]",
               )}
             >
               <AccountBubble account={account} />

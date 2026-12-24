@@ -12,7 +12,8 @@ import { api } from "@/lib/tauri";
 
 import { invalidateMail } from "./data";
 import { listController } from "./list-controller";
-import { useMail } from "./store";
+import { snoozeWhen } from "./snooze";
+import { useMail, type Undoable } from "./store";
 import type { FolderRole, ThreadSummary } from "./types";
 
 const EXIT_MS = 170;
@@ -21,7 +22,7 @@ const EXIT_MS = 170;
 export function leavesView(action: ThreadAction["kind"], role: FolderRole): boolean {
   switch (action) {
     case "archive":
-      return role === "inbox";
+      return role === "inbox" || role === "snoozed";
     case "trash":
       return role !== "trash";
     case "spam":
@@ -29,7 +30,7 @@ export function leavesView(action: ThreadAction["kind"], role: FolderRole): bool
     case "toInbox":
       return role === "trash" || role === "spam";
     case "moveTo":
-      return role === "inbox" || role === "trash" || role === "spam";
+      return role === "inbox" || role === "snoozed" || role === "trash" || role === "spam";
     case "unstar":
       return role === "starred";
     default:
@@ -52,6 +53,17 @@ const DONE: Record<ThreadAction["kind"], [one: string, many: string] | null> = {
   unstar: null,
 };
 
+/** What makes sense in a folder: drafts and sent messages are not in the inbox. */
+export function offered(role: FolderRole) {
+  const mine = role === "drafts" || role === "sent";
+  const away = role === "trash" || role === "spam";
+  return {
+    archive: !mine && !away,
+    spam: !mine && role !== "spam",
+    snooze: !away && role !== "drafts",
+  };
+}
+
 export function doneMessage(kind: ThreadAction["kind"], n: number): string | null {
   const text = DONE[kind];
   return text && (n === 1 ? text[0] : `${n} ${text[1]}`);
@@ -68,23 +80,80 @@ export function nextAfter(order: number[], gone: ReadonlySet<number>): number | 
   );
 }
 
-async function undoLast(client: QueryClient, operations?: number[]) {
+async function undoLast(client: QueryClient, chosen?: Undoable) {
   const mail = useMail.getState();
-  if (operations) {
+  if (chosen) {
     // From a toast: that action may not be the last one.
-    useMail.setState((s) => ({ undo: s.undo.filter((u) => u.operations !== operations) }));
+    useMail.setState((s) => ({ undo: s.undo.filter((u) => u !== chosen) }));
   }
-  const entry = operations ? { operations, toast: null } : mail.popUndo();
+  const entry = chosen ?? mail.popUndo();
   if (!entry) {
     toast("Niente da annullare");
     return;
   }
   if (entry.toast !== null) toast.dismiss(entry.toast);
   try {
-    await api.actions.undo(entry.operations);
-    if (!operations) toast("Azione annullata", { duration: 1500 });
+    if (entry.snoozed) await api.actions.unsnooze(entry.snoozed);
+    else await api.actions.undo(entry.operations);
+    if (!chosen) toast("Azione annullata", { duration: 1500 });
   } catch {
     toast.error("Non è stato possibile annullare");
+  }
+  invalidateMail(client);
+}
+
+/** Slides the rows out and opens the next conversation. */
+function takeAway(threads: number[], animate = true) {
+  const mail = useMail.getState();
+  const gone = new Set(threads);
+  if (animate) mail.setLeaving(gone);
+  if (mail.selectedId !== null && gone.has(mail.selectedId)) {
+    mail.select(nextAfter(listController.current?.ids() ?? [], gone));
+  }
+}
+
+/** Says what was done, with a way back. */
+function offerUndo(client: QueryClient, message: string | null, what: Omit<Undoable, "toast">) {
+  const entry: Undoable = { ...what, toast: null };
+  if (message)
+    entry.toast = toast(message, {
+      action: { label: "Annulla", onClick: () => void undoLast(client, entry) },
+    });
+  useMail.getState().pushUndo(entry);
+}
+
+/** "Ricorda dopo": out of the inbox until `until`. */
+async function snooze(client: QueryClient, threads: number[], until: number) {
+  if (threads.length === 0) return;
+  const mail = useMail.getState();
+  const leaves = listController.current?.role() === "inbox" && mail.search === null;
+  if (leaves) takeAway(threads);
+  if (threads.every((id) => mail.checked.has(id))) mail.setChecked([], null);
+  try {
+    await Promise.all([
+      api.actions.snooze(threads, until),
+      leaves ? new Promise((r) => setTimeout(r, EXIT_MS)) : null,
+    ]);
+    const n = threads.length;
+    offerUndo(
+      client,
+      `${n === 1 ? "Te la ricordo" : `Ti ricordo ${n} conversazioni`} ${snoozeWhen(until)}`,
+      { operations: [], snoozed: threads },
+    );
+  } catch {
+    toast.error("Non è stato possibile impostare il promemoria");
+  }
+  invalidateMail(client);
+  setTimeout(() => useMail.getState().setLeaving([]), 250);
+}
+
+/** Back in the inbox before its time. */
+async function unsnooze(client: QueryClient, threads: number[]) {
+  try {
+    await api.actions.unsnooze(threads);
+    toast(threads.length === 1 ? "Promemoria tolto" : "Promemoria tolti", { duration: 2000 });
+  } catch {
+    toast.error("Non è stato possibile togliere il promemoria");
   }
   invalidateMail(client);
 }
@@ -98,14 +167,8 @@ async function run(
   if (threads.length === 0) return;
   const mail = useMail.getState();
   const role = options.role ?? listController.current?.role() ?? "custom";
-  const gone = new Set(threads);
   const leaves = leavesView(action.kind, role) && mail.search === null;
-  if (leaves) {
-    if (options.animate !== false) mail.setLeaving(gone);
-    if (mail.selectedId !== null && gone.has(mail.selectedId)) {
-      mail.select(nextAfter(listController.current?.ids() ?? [], gone));
-    }
-  }
+  if (leaves) takeAway(threads, options.animate !== false);
   // Marking as read what is being opened, or a button on another row, keeps the selection.
   if (!options.quiet && threads.every((id) => mail.checked.has(id))) mail.setChecked([], null);
   try {
@@ -116,13 +179,7 @@ async function run(
         : Promise.resolve(),
     ]);
     if (operations.length > 0 && !options.quiet) {
-      const message = doneMessage(action.kind, threads.length);
-      const id = message
-        ? toast(message, {
-            action: { label: "Annulla", onClick: () => void undoLast(client, operations) },
-          })
-        : null;
-      useMail.getState().pushUndo({ operations, toast: id });
+      offerUndo(client, doneMessage(action.kind, threads.length), { operations });
     }
   } catch {
     toast.error("Azione non riuscita");
@@ -139,6 +196,8 @@ export function useMailActions() {
       run: (threads: number[], action: ThreadAction, options?: Parameters<typeof run>[3]) =>
         run(client, threads, action, options),
       undo: () => undoLast(client),
+      snooze: (threads: number[], until: number) => snooze(client, threads, until),
+      unsnooze: (threads: number[]) => unsnooze(client, threads),
       toggleRead: (t: ThreadSummary) => run(client, [t.id], { kind: t.unread ? "read" : "unread" }),
       toggleStar: (t: ThreadSummary) =>
         run(client, [t.id], { kind: t.starred ? "unstar" : "star" }),
@@ -160,6 +219,7 @@ export function useMailActions() {
           case "move":
           case "label":
           case "category":
+          case "snooze":
             setPicker({ kind: action, threads: one });
             return;
           case "none":

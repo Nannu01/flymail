@@ -1459,6 +1459,7 @@ dependencies = [
  "flymail-mail",
  "flymail-net",
  "flymail-store",
+ "flymail-trackpad",
  "minisign",
  "percent-encoding",
  "reqwest",
@@ -1614,6 +1615,15 @@ dependencies = [
 [[package]]
 name = "flymail-tls-legacy"
 version = "0.3.0"
+
+[[package]]
+name = "flymail-trackpad"
+version = "0.3.0"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-app-kit",
+]
 
 [[package]]
 name = "fnv"

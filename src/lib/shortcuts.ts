@@ -30,6 +30,7 @@ export const SHORTCUTS = {
   trash: { scope: "Lista", label: "Cestina", keys: ["#", "delete", "backspace"] },
   move: { scope: "Lista", label: "Sposta in…", keys: ["v"] },
   label: { scope: "Lista", label: "Etichetta…", keys: ["l"] },
+  snooze: { scope: "Lista", label: "Ricorda dopo…", keys: ["b"] },
   star: { scope: "Lista", label: "Speciale", keys: ["s"] },
   unread: { scope: "Lista", label: "Segna come non letto", keys: ["shift+u"] },
   read: { scope: "Lista", label: "Segna come letto", keys: ["shift+i"] },

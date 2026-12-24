@@ -32,6 +32,7 @@ flymail-auth = { path = "crates/auth" }
 flymail-net = { path = "crates/net" }
 flymail-mail = { path = "crates/mail" }
 flymail-contacts = { path = "crates/contacts" }
+flymail-trackpad = { path = "crates/trackpad" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -79,6 +80,7 @@ flymail-store.workspace = true
 flymail-auth.workspace = true
 flymail-mail.workspace = true
 flymail-contacts.workspace = true
+flymail-trackpad.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"

@@ -9,6 +9,10 @@ export type SwipeState = { offset: number; stage: SwipeStage };
 const DECIDE = 10;
 /** A swipe must be clearly more horizontal than vertical. */
 const RATIO = 1.6;
+/** Going back this far from the farthest point is a change of mind: nothing will run. */
+const RETREAT = 16;
+/** After a change of mind the action needs a new, deliberate movement this long. */
+const REARM = 40;
 
 /** Distances in px for a row of this width; `distance` is the user's sensitivity. */
 export function thresholds(width: number, distance: number): { short: number; long: number } {
@@ -24,6 +28,10 @@ export class SwipeTracker {
   private peak = 0;
   private slowing = 0;
   private stage: SwipeStage = "none";
+  private side = 0;
+  private farthest = 0;
+  /** Set after a change of mind: the nearest point to the start since then. */
+  private nearest: number | null = null;
   private readonly limits: { short: number; long: number };
 
   constructor(width: number, distance: number) {
@@ -62,14 +70,35 @@ export class SwipeTracker {
     this.lastDelta = dx;
     this.peak = Math.max(this.peak, size);
     const reached = Math.abs(this.x);
-    const stage: SwipeStage =
-      reached >= this.limits.long ? "long" : reached >= this.limits.short ? "short" : "none";
+    const stage = this.reach(reached);
     const coasting = momentum && this.slowing >= 3;
     if (!(coasting && stage === "long" && this.stage !== "long")) this.stage = stage;
     return { offset: this.x, stage: this.stage };
   }
 
-  /** The fingers have left the trackpad: only momentum is still arriving. */
+  /** The action within reach, unless the movement is going back towards the start. */
+  private reach(reached: number): SwipeStage {
+    const side = Math.sign(this.x);
+    if (side !== this.side) {
+      this.side = side;
+      this.farthest = 0;
+      this.nearest = null;
+    }
+    if (this.nearest === null) {
+      if (this.farthest - reached >= RETREAT) this.nearest = reached;
+      else this.farthest = Math.max(this.farthest, reached);
+    } else {
+      this.nearest = Math.min(this.nearest, reached);
+      if (reached - this.nearest >= Math.max(REARM, this.limits.short / 2)) {
+        this.nearest = null;
+        this.farthest = reached;
+      }
+    }
+    if (this.nearest !== null) return "none";
+    return reached >= this.limits.long ? "long" : reached >= this.limits.short ? "short" : "none";
+  }
+
+  /** Only momentum seems to be arriving (a guess, where the system does not tell). */
   get coasted(): boolean {
     return this.slowing >= 6 && Math.abs(this.lastDelta) < this.peak * 0.35;
   }

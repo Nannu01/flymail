@@ -912,3 +912,224 @@ async fn drafts_files_signatures_and_suggestions() {
         .await
         .unwrap();
 }
+
+async fn subjects(store: &Store, account: i64, folder: &'static str) -> Vec<String> {
+    store
+        .read(move |c| {
+            Ok(mail::list_threads(
+                c,
+                &ThreadQuery {
+                    folders: vec![mail::folder_ids(c, account)?[folder]],
+                    limit: 50,
+                    ..ThreadQuery::default()
+                },
+            )?
+            .into_iter()
+            .map(|t| t.subject)
+            .collect())
+        })
+        .await
+        .unwrap()
+}
+
+async fn thread_of(store: &Store, remote: &'static str) -> i64 {
+    store
+        .read(move |c| {
+            Ok(c.query_row(
+                "SELECT thread_id FROM messages WHERE remote_id = ?1",
+                [remote],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap()
+}
+
+async fn with_trash(store: &Store, acc: i64) {
+    store
+        .write(move |tx| {
+            mail::sync_labels(
+                tx,
+                acc,
+                &[
+                    label("INBOX", Some("inbox")),
+                    label("SENT", Some("sent")),
+                    label("DRAFT", Some("drafts")),
+                    label("STARRED", Some("starred")),
+                    label("Label_1", None),
+                    label("TRASH", Some("trash")),
+                ],
+            )
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn trashed_drafts_and_sent_messages_leave_their_folders() {
+    use flymail_store::compose::{self, DraftRow};
+    use flymail_store::ops::{self, Action, Payload};
+    let (_dir, store) = open();
+    let acc = account(&store).await;
+    with_trash(&store, acc).await;
+    let mut draft = message("d1", "t2", 2_000, "me@gmail.com", &["DRAFT"]);
+    draft.is_draft = true;
+    write(
+        &store,
+        acc,
+        vec![
+            message("s1", "t1", 1_000, "me@gmail.com", &["SENT", "Label_1"]),
+            draft,
+        ],
+    )
+    .await;
+    // The draft is open in the editor too, with a change still to upload.
+    let local = store
+        .write(move |tx| {
+            let id = compose::insert_draft(
+                tx,
+                &DraftRow {
+                    account_id: acc,
+                    mode: "new".into(),
+                    ..DraftRow::default()
+                },
+            )?;
+            compose::set_draft_remote(tx, id, Some("r1"), Some("d1"))?;
+            ops::enqueue_draft_upload(tx, acc, id, 0)?;
+            Ok(id)
+        })
+        .await
+        .unwrap();
+    let threads = vec![thread_of(&store, "s1").await, thread_of(&store, "d1").await];
+    let ids = threads.clone();
+    let done = store
+        .write(move |tx| ops::act(tx, &ids, &Action::Trash))
+        .await
+        .unwrap();
+    for folder in ["SENT", "DRAFT", "Label_1"] {
+        assert!(subjects(&store, acc, folder).await.is_empty(), "{folder}");
+    }
+    assert_eq!(subjects(&store, acc, "TRASH").await.len(), 2);
+    // The upload is gone, and the server is told which draft it is.
+    assert!(
+        !store
+            .read(move |c| ops::draft_upload_pending(c, local))
+            .await
+            .unwrap()
+    );
+    let op = store
+        .write(move |tx| ops::take_next(tx, acc))
+        .await
+        .unwrap()
+        .unwrap();
+    let Payload::SetLabels { changes } = op.payload else {
+        panic!("labels");
+    };
+    let change = changes.iter().find(|c| c.id == "d1").unwrap();
+    assert_eq!(change.draft.as_deref(), Some("r1"));
+    store.write(move |tx| ops::undo(tx, &done)).await.unwrap();
+    assert_eq!(subjects(&store, acc, "SENT").await.len(), 1);
+    assert_eq!(subjects(&store, acc, "DRAFT").await.len(), 1);
+    assert!(subjects(&store, acc, "TRASH").await.is_empty());
+}
+
+#[tokio::test]
+async fn snoozed_conversations_leave_the_inbox_and_come_back_on_top() {
+    use flymail_store::ops::{self, Action};
+    use flymail_store::snooze;
+    let (_dir, store) = open();
+    let acc = account(&store).await;
+    with_trash(&store, acc).await;
+    write(
+        &store,
+        acc,
+        vec![
+            message("a", "t1", 1_000, "anna@x.it", &["INBOX", "Label_1"]),
+            message("b", "t2", 2_000, "luca@x.it", &["INBOX"]),
+        ],
+    )
+    .await;
+    let a = thread_of(&store, "a").await;
+    let later = mail::now_ms() + 60_000;
+    store
+        .write(move |tx| snooze::snooze(tx, &[a], later))
+        .await
+        .unwrap();
+    assert_eq!(subjects(&store, acc, "INBOX").await, ["Oggetto t2"]);
+    // Only the inbox lets it go.
+    assert_eq!(subjects(&store, acc, "Label_1").await, ["Oggetto t1"]);
+    let put_off = store.read(snooze::list).await.unwrap();
+    assert_eq!(put_off[0].snoozed_until, Some(later));
+    assert!(store.write(snooze::wake_due).await.unwrap().is_empty());
+
+    // The moment comes: first of the list, above newer messages.
+    let now = mail::now_ms() - 1;
+    let woken = store
+        .write(move |tx| {
+            snooze::snooze(tx, &[a], now)?;
+            snooze::wake_due(tx)
+        })
+        .await
+        .unwrap();
+    assert_eq!(woken, [a]);
+    assert_eq!(
+        subjects(&store, acc, "INBOX").await,
+        ["Oggetto t1", "Oggetto t2"]
+    );
+    assert!(store.read(snooze::list).await.unwrap().is_empty());
+
+    // The reminder makes it unread, so that it is not lost among the read ones.
+    store
+        .write(move |tx| ops::act(tx, &[a], &Action::Remind))
+        .await
+        .unwrap();
+    let op = store
+        .write(move |tx| ops::take_next(tx, acc))
+        .await
+        .unwrap()
+        .unwrap();
+    let ops::Payload::SetLabels { changes } = op.payload else {
+        panic!("labels");
+    };
+    assert_eq!(changes[0].add, ["UNREAD"]);
+
+    // A new message ends the wait; one's own reply does not.
+    store
+        .write(move |tx| snooze::snooze(tx, &[a], later))
+        .await
+        .unwrap();
+    write(
+        &store,
+        acc,
+        vec![message("a2", "t1", 3_000, "me@gmail.com", &["SENT"])],
+    )
+    .await;
+    assert_eq!(subjects(&store, acc, "INBOX").await, ["Oggetto t2"]);
+    write(
+        &store,
+        acc,
+        vec![message(
+            "a3",
+            "t1",
+            4_000,
+            "anna@x.it",
+            &["INBOX", "UNREAD"],
+        )],
+    )
+    .await;
+    assert_eq!(
+        subjects(&store, acc, "INBOX").await,
+        ["Oggetto t1", "Oggetto t2"]
+    );
+
+    // Archiving while it is put off ends the reminder too.
+    store
+        .write(move |tx| {
+            snooze::snooze(tx, &[a], later)?;
+            ops::act(tx, &[a], &Action::Archive)
+        })
+        .await
+        .unwrap();
+    assert!(store.read(snooze::list).await.unwrap().is_empty());
+    assert_eq!(subjects(&store, acc, "INBOX").await, ["Oggetto t2"]);
+}

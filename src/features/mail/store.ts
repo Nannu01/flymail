@@ -5,9 +5,14 @@ import type { Category } from "./types";
 
 export type Section = "mail" | "calendar" | "contacts";
 /** What the picker window chooses for some conversations. */
-export type Picker = { kind: "move" | "label" | "category"; threads: number[] };
+export type Picker = { kind: "move" | "label" | "category" | "snooze"; threads: number[] };
 /** An action that can be taken back. */
-export type Undoable = { operations: number[]; toast: string | number | null };
+export type Undoable = {
+  operations: number[];
+  toast: string | number | null;
+  /** Conversations put off with "Ricorda dopo". */
+  snoozed?: number[];
+};
 export type QuickFilter = "all" | "unread" | "attachments";
 
 type MailState = {

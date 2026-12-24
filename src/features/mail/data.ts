@@ -17,8 +17,9 @@ import type { AccountColor } from "@/lib/colors";
 import { api, isTauri } from "@/lib/tauri";
 import { composeMailto, openDraft, useCompose } from "@/features/compose/store";
 
-import type { QuickFilter } from "./store";
+import { useMail, type QuickFilter } from "./store";
 import {
+  listedAt,
   toSummary,
   type BackendThread,
   type ThreadSummary,
@@ -44,6 +45,7 @@ export const mailKeys = {
   search: (query: string) => ["mail", "threads", "search", query] as const,
   rules: ["mail", "rules"] as const,
   imagesAllowed: ["mail", "images-allowed"] as const,
+  snoozed: ["mail", "threads", "snoozed"] as const,
   thread: (id: number) => ["mail", "thread", id] as const,
   body: (id: number) => ["mail", "body", id] as const,
   labels: (ids: number[]) => ["mail", "thread", "labels", ids] as const,
@@ -80,7 +82,12 @@ const UNIFIED_NAMES: Partial<Record<FolderRole, string>> = {
 /** Unread counts that matter: elsewhere (sent, trash…) they are noise. */
 const COUNT_UNREAD: FolderRole[] = ["inbox", "spam", "custom"];
 
-export function buildFolders(accounts: Account[], rows: Folder_Serialize[]): Folder[] {
+export function buildFolders(
+  accounts: Account[],
+  rows: Folder_Serialize[],
+  /** Conversations put off with "Ricorda dopo". */
+  snoozed = 0,
+): Folder[] {
   const visible = rows.filter((f) => !f.hidden);
   const role = (f: Folder_Serialize) =>
     (ROLE_ORDER.includes(f.role as FolderRole) ? f.role : "custom") as FolderRole;
@@ -100,6 +107,18 @@ export function buildFolders(accounts: Account[], rows: Folder_Serialize[]): Fol
       },
     ];
   });
+  // Only when there are some, right after the inbox.
+  if (snoozed > 0)
+    unified.splice(1, 0, {
+      key: "all:snoozed",
+      accountId: null,
+      role: "snoozed",
+      name: "Da ricordare",
+      color: null,
+      unread: 0,
+      total: snoozed,
+      folderIds: [],
+    });
   const perAccount = accounts.flatMap((a) => {
     const mine = visible.filter((f) => f.accountId === a.id);
     const system = ROLE_ORDER.flatMap((r) => mine.filter((f) => role(f) === r));
@@ -123,7 +142,15 @@ export function buildFolders(accounts: Account[], rows: Folder_Serialize[]): Fol
 export function useFolders(): Folder[] {
   const { accounts } = useAccounts();
   const q = useQuery({ queryKey: mailKeys.folders, queryFn: api.mail.folders });
-  return useMemo(() => buildFolders(accounts, q.data ?? []), [accounts, q.data]);
+  const snoozed = useSnoozed().length;
+  return useMemo(() => buildFolders(accounts, q.data ?? [], snoozed), [accounts, q.data, snoozed]);
+}
+
+const NO_THREADS: BackendThread[] = [];
+
+/** The conversations put off, the first to come back on top. */
+export function useSnoozed(): BackendThread[] {
+  return useQuery({ queryKey: mailKeys.snoozed, queryFn: api.actions.snoozed }).data ?? NO_THREADS;
 }
 
 /** The labels the user made in an account (Gmail's own folders are not among them). */
@@ -141,11 +168,13 @@ export function useUserLabels(accountId: number | null) {
 /** Threads of a folder, newest first, loaded in pages as the list scrolls. */
 export function useThreads(
   folder: Folder | undefined,
-  filter: QuickFilter,
+  filter: QuickFilter | "read",
   category: Category | null = null,
   enabled = true,
 ) {
   const folderIds = folder?.folderIds ?? [];
+  const isSnoozed = folder?.role === "snoozed";
+  const snoozed = useSnoozed();
   const q = useInfiniteQuery({
     queryKey: mailKeys.threads(folderIds, filter, category),
     enabled: enabled && folderIds.length > 0,
@@ -161,15 +190,27 @@ export function useThreads(
     getNextPageParam: (last) => {
       if (last.length < PAGE_SIZE) return undefined;
       const t = last[last.length - 1]!;
-      return { at: t.lastMessageAt, id: t.id };
+      return { at: listedAt(t), id: t.id };
     },
     placeholderData: keepPreviousData,
   });
-  const threads = useMemo(() => (q.data?.pages ?? []).flat().map(toSummary), [q.data]);
+  const threads = useMemo(
+    () =>
+      isSnoozed
+        ? snoozed
+            .filter((t) =>
+              filter === "unread"
+                ? t.unreadCount > 0
+                : filter !== "attachments" || t.attachmentCount > 0,
+            )
+            .map(toSummary)
+        : (q.data?.pages ?? []).flat().map(toSummary),
+    [q.data, isSnoozed, snoozed, filter],
+  );
   return {
     threads,
     isLoading: q.isLoading,
-    hasNextPage: q.hasNextPage,
+    hasNextPage: q.hasNextPage && !isSnoozed,
     isFetchingNextPage: q.isFetchingNextPage,
     fetchNextPage: q.fetchNextPage,
   };
@@ -271,13 +312,36 @@ export function findThread(client: QueryClient, id: number): ThreadSummary | und
   const detail = client.getQueryData<{ thread: BackendThread }>(mailKeys.thread(id));
   if (detail) return toSummary(detail.thread);
   for (const [, data] of client.getQueriesData<unknown>({ queryKey: ["mail", "threads"] })) {
-    // Section previews are plain arrays of threads.
-    const row = Array.isArray(data)
-      ? (data as Partial<BackendThread>[]).find((t) => t.id === id && t.subject !== undefined)
-      : undefined;
+    // Section previews are plain arrays of threads, longer lists come in pages.
+    const pages = (data as { pages?: unknown[] } | undefined)?.pages;
+    const rows = (Array.isArray(data) ? data : (pages ?? []).flat()) as Partial<BackendThread>[];
+    const row = rows.find((t) => t.id === id && t.subject !== undefined);
     if (row) return toSummary(row as BackendThread);
   }
   return undefined;
+}
+
+async function announceReminders(threads: number[]) {
+  const [first] = threads;
+  if (first === undefined) return;
+  let text = `${threads.length} conversazioni da ricordare`;
+  if (threads.length === 1) {
+    const detail = await api.mail.thread(first).catch(() => null);
+    if (!detail) return;
+    text = detail.thread.subject || "(nessun oggetto)";
+  }
+  toast(text, {
+    description: "Mi avevi chiesto di ricordartelo ora.",
+    duration: 15_000,
+    action: {
+      label: "Apri",
+      onClick: () => {
+        const mail = useMail.getState();
+        mail.setFolder("all:inbox");
+        if (threads.length === 1) mail.select(first);
+      },
+    },
+  });
 }
 
 /** Subscribes to the backend's events; mounted once by the app shell. */
@@ -308,6 +372,10 @@ export function useMailEvents() {
         }),
         // A `mailto:` link in a message (src-tauri/src/navigation.rs).
         listen<string>("compose-mailto", ({ payload }) => void composeMailto(payload)),
+        listen<number[]>("reminders", ({ payload }) => {
+          invalidateMail(client);
+          void announceReminders(payload);
+        }),
         listen("drafts-changed", () => useCompose.getState().changed()),
         listen("message-sent", () => {
           useCompose.getState().changed();

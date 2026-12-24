@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 
 import { SwipeTracker, type SwipeStage } from "./swipe";
 import { actionFor, SWIPE_INFO } from "./swipe-actions";
+import { trackpad } from "./trackpad";
 import type { ThreadSummary } from "./types";
 
 /** Actions after which the row slides out instead of coming back. */
@@ -20,6 +21,10 @@ function describe(action: SwipeAction, t: ThreadSummary) {
   if (action === "toggleStar" && t.starred) return { ...info, label: "Togli speciale" };
   return info;
 }
+
+/** Where the system does not say when the fingers leave the trackpad: this long without a
+ * movement counts as letting go. */
+const HELD_MS = 450;
 
 /** Last vertical scroll of any list: its tail must not start a swipe on the row that slid
  * under the pointer. */
@@ -54,8 +59,7 @@ export function SwipeRow({
     let tracker: SwipeTracker | null = null;
     let state = { offset: 0, stage: "none" as SwipeStage };
     let idle: ReturnType<typeof setTimeout> | null = null;
-    /** Wheel events still arriving after the action ran. */
-    let spent = false;
+    let pointer: { id: number; x: number; y: number } | null = null;
 
     const show = (s: typeof state) => {
       if (s.offset !== 0 && state.offset === 0) fg.style.transition = "none";
@@ -91,18 +95,39 @@ export function SwipeRow({
       tracker = null;
     };
 
+    const stopWaiting = () => {
+      if (idle) clearTimeout(idle);
+      idle = null;
+    };
+    const letGo = () => {
+      stopWaiting();
+      if (pointer) return;
+      if (tracker?.isSwipe) release();
+      tracker = null;
+    };
+    // Nothing runs while the fingers are still there, however long they rest.
+    const unsubscribe = trackpad.subscribe((fingers) => {
+      if (fingers === "down") {
+        stopWaiting();
+        // A new gesture is not the tail of the last scroll.
+        scrolledAt = 0;
+        return;
+      }
+      if (fingers === "cancelled") state = { ...state, stage: "none" };
+      letGo();
+    });
+
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey) return;
-      if (idle) clearTimeout(idle);
-      idle = setTimeout(() => {
-        idle = null;
-        spent = false;
-        if (tracker?.isSwipe) release();
-        tracker = null;
-      }, 120);
-      if (spent) {
-        e.preventDefault();
+      if (trackpad.fingers === "up" || trackpad.fingers === "cancelled") {
+        // Momentum: it moves the list, never a row.
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.preventDefault();
+        else scrolledAt = e.timeStamp;
         return;
+      }
+      if (trackpad.fingers === "unknown") {
+        stopWaiting();
+        idle = setTimeout(letGo, HELD_MS);
       }
       if (!tracker) {
         if (e.timeStamp - scrolledAt < 180) {
@@ -112,21 +137,19 @@ export function SwipeRow({
         tracker = new SwipeTracker(el.clientWidth, latest.current.gestures.distance);
       }
       // The content follows the fingers.
-      const next = tracker.move(-e.deltaX, -e.deltaY, true);
+      const guessing = trackpad.fingers === "unknown";
+      const before = state;
+      const next = tracker.move(-e.deltaX, -e.deltaY, guessing);
       if (tracker.isScroll) {
         scrolledAt = e.timeStamp;
         return;
       }
       if (!tracker.isSwipe) return;
       e.preventDefault();
-      show(next);
-      if (tracker.coasted) {
-        spent = true;
-        release();
-      }
+      // What looks like momentum does not push the row any further.
+      show(guessing && tracker.coasted ? { ...before, stage: next.stage } : next);
     };
 
-    let pointer: { id: number; x: number; y: number } | null = null;
     const onDown = (e: PointerEvent) => {
       const allowed =
         e.pointerType === "touch" || (e.pointerType === "mouse" && latest.current.gestures.mouse);
@@ -166,7 +189,8 @@ export function SwipeRow({
     el.addEventListener("pointerup", onUp);
     el.addEventListener("pointercancel", onUp);
     return () => {
-      if (idle) clearTimeout(idle);
+      stopWaiting();
+      unsubscribe();
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointermove", onMove);

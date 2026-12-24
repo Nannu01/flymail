@@ -1,5 +1,6 @@
 /** The actions a swipe can run: names, icons, colors (docs/UI_SPEC.md §4.3). */
 import {
+  AlarmClock,
   Archive,
   FolderInput,
   Layers,
@@ -27,6 +28,7 @@ export const SWIPE_INFO: Record<
   toggleStar: { label: "Speciale", icon: Star, color: "var(--warning)" },
   move: { label: "Sposta in…", icon: FolderInput, color: "var(--primary)" },
   label: { label: "Etichetta…", icon: Tag, color: "var(--primary)" },
+  snooze: { label: "Ricorda dopo…", icon: AlarmClock, color: "var(--primary)" },
   spam: { label: "Spam", icon: OctagonAlert, color: "var(--destructive)" },
   category: { label: "Cambia categoria…", icon: Layers, color: "var(--primary)" },
 };

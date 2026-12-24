@@ -1,4 +1,6 @@
 import {
+  AlarmClock,
+  AlarmClockOff,
   Archive,
   CalendarCheck,
   Check,
@@ -11,6 +13,7 @@ import {
   Star,
   Tag,
   Trash2,
+  type LucideIcon,
 } from "lucide-react";
 import { memo } from "react";
 import { toast } from "sonner";
@@ -40,12 +43,14 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { openDraftMessage } from "@/features/compose/store";
 
-import { useMailActions } from "./actions";
+import { offered, useMailActions } from "./actions";
 import { invalidateMail, mailKeys } from "./data";
 import { listController } from "./list-controller";
+import { snoozeWhen } from "./snooze";
 import { useMail } from "./store";
 import { CATEGORY_INFO, CATEGORY_ORDER } from "./categories";
 import { SwipeRow } from "./swipe-row";
+import { TONE, type Tone } from "./tones";
 import type { Account, Category, FolderRole, ThreadSummary } from "./types";
 
 /** In the Drafts folder a click goes on writing. */
@@ -117,7 +122,7 @@ export const ThreadRow = memo(function ThreadRow({
     <SwipeRow
       thread={t}
       gestures={gestures}
-      leavesOnArchive={role === "inbox"}
+      leavesOnArchive={role === "inbox" || role === "snoozed"}
       onSwipe={(thread, a) => void actions.swipe(thread, a)}
     >
       <CategoryMenu thread={t} role={role}>
@@ -155,7 +160,7 @@ export const ThreadRow = memo(function ThreadRow({
           {indicator === "stripe" && (
             <span
               aria-hidden
-              className="absolute top-2.5 bottom-2.5 left-0.5 w-[3px] rounded-full"
+              className="absolute top-2 bottom-2 left-0.5 w-1 rounded-full"
               style={{ background: accountColor }}
             />
           )}
@@ -231,7 +236,12 @@ export const ThreadRow = memo(function ThreadRow({
                 {indicator === "dot" && account && (
                   <AccountDot account={account} className="size-2" />
                 )}
-                {listDate(t.lastMessageAt)}
+                {t.snoozedUntil !== null && (
+                  <AlarmClock aria-label="Promemoria" className="size-3.5 text-primary" />
+                )}
+                {t.snoozedUntil !== null && !t.reminded
+                  ? snoozeWhen(t.snoozedUntil)
+                  : listDate(t.lastMessageAt)}
               </span>
             </div>
 
@@ -320,6 +330,7 @@ function CategoryMenu({
     return checked.has(thread.id) ? [...checked] : [thread.id];
   };
   const away = role === "trash" || role === "spam";
+  const can = offered(role);
   const move = async (category: Category, scope: CategoryScope) => {
     try {
       const n = await api.mail.setThreadCategory(thread.id, category, scope);
@@ -364,13 +375,25 @@ function CategoryMenu({
             {role === "spam" ? "Non è spam" : "Riporta in arrivo"}
           </ContextMenuItem>
         ) : (
-          <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "archive" })}>
-            <Archive className="size-4" strokeWidth={1.75} /> Archivia
-          </ContextMenuItem>
+          can.archive && (
+            <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "archive" })}>
+              <Archive className="size-4" strokeWidth={1.75} /> Archivia
+            </ContextMenuItem>
+          )
         )}
         {role !== "trash" && (
           <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "trash" })}>
             <Trash2 className="size-4" strokeWidth={1.75} /> Cestina
+          </ContextMenuItem>
+        )}
+        {can.snooze && (
+          <ContextMenuItem onSelect={() => setPicker({ kind: "snooze", threads: targets() })}>
+            <AlarmClock className="size-4" strokeWidth={1.75} /> Ricorda dopo…
+          </ContextMenuItem>
+        )}
+        {thread.snoozedUntil !== null && (
+          <ContextMenuItem onSelect={() => void actions.unsnooze([thread.id])}>
+            <AlarmClockOff className="size-4" strokeWidth={1.75} /> Togli il promemoria
           </ContextMenuItem>
         )}
         <ContextMenuItem
@@ -396,7 +419,7 @@ function CategoryMenu({
         <ContextMenuItem onSelect={() => setPicker({ kind: "label", threads: targets() })}>
           <Tag className="size-4" strokeWidth={1.75} /> Etichetta…
         </ContextMenuItem>
-        {role !== "spam" && (
+        {can.spam && (
           <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "spam" })}>
             <OctagonAlert className="size-4" strokeWidth={1.75} /> Segnala come spam
           </ContextMenuItem>
@@ -417,29 +440,47 @@ function RowActions({
   role: FolderRole;
 }) {
   const mail = useMailActions();
+  const setPicker = useMail((s) => s.setPicker);
   const away = role === "trash" || role === "spam";
-  const actions = [
-    away
-      ? {
-          label: "Riporta in arrivo",
-          icon: Inbox,
-          run: () => void mail.run([t.id], { kind: "toInbox" }),
-        }
-      : { label: "Archivia", icon: Archive, run: () => void mail.run([t.id], { kind: "archive" }) },
-    ...(role === "trash"
-      ? []
-      : [{ label: "Cestina", icon: Trash2, run: () => void mail.run([t.id], { kind: "trash" }) }]),
+  const can = offered(role);
+  const actions: { label: string; icon: LucideIcon; tone: Tone; run: () => void }[] = [
+    away && {
+      label: "Riporta in arrivo",
+      icon: Inbox,
+      tone: "primary" as const,
+      run: () => void mail.run([t.id], { kind: "toInbox" }),
+    },
+    can.archive && {
+      label: "Archivia",
+      icon: Archive,
+      tone: "success" as const,
+      run: () => void mail.run([t.id], { kind: "archive" }),
+    },
+    role !== "trash" && {
+      label: "Cestina",
+      icon: Trash2,
+      tone: "destructive" as const,
+      run: () => void mail.run([t.id], { kind: "trash" }),
+    },
+    can.snooze && {
+      label: "Ricorda dopo…",
+      icon: AlarmClock,
+      tone: "primary" as const,
+      run: () => setPicker({ kind: "snooze", threads: [t.id] }),
+    },
     {
       label: t.unread ? "Segna come letto" : "Segna come non letto",
       icon: t.unread ? MailOpen : Mail,
+      tone: "primary" as const,
       run: () => void mail.toggleRead(t),
     },
     {
       label: t.starred ? "Togli speciale" : "Speciale",
       icon: Star,
+      tone: "warning" as const,
       run: () => void mail.toggleStar(t),
     },
-  ];
+  ].filter((a) => a !== false);
   return (
     <div
       className={cn(
@@ -447,7 +488,7 @@ function RowActions({
         compact ? "top-1/2 -translate-y-1/2" : "top-2",
       )}
     >
-      {actions.map(({ label, icon: Icon, run }) => (
+      {actions.map(({ label, icon: Icon, tone, run }) => (
         <Tooltip key={label}>
           <TooltipTrigger asChild>
             <button
@@ -456,7 +497,10 @@ function RowActions({
                 e.stopPropagation();
                 run();
               }}
-              className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
+              className={cn(
+                "flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors",
+                TONE[tone],
+              )}
             >
               <Icon className="size-4" strokeWidth={1.75} />
             </button>

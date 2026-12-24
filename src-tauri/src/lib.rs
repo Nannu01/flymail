@@ -13,7 +13,7 @@ mod updates;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri_specta::{Builder, collect_commands};
 
 use crate::state::AppState;
@@ -56,6 +56,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::mail::remove_images_allowed,
         commands::compose::act_on_threads,
         commands::compose::undo_actions,
+        commands::compose::snooze_threads,
+        commands::compose::unsnooze_threads,
+        commands::compose::list_snoozed,
         commands::compose::labels_of_threads,
         commands::compose::create_draft,
         commands::compose::open_draft_message,
@@ -95,6 +98,18 @@ pub fn export_bindings(builder: &Builder<tauri::Wry>) -> Result<(), String> {
             BINDINGS_PATH,
         )
         .map_err(|e| e.to_string())
+}
+
+/// Tells the frontend when the fingers touch and leave the trackpad: swipes need it.
+fn watch_trackpad(app: tauri::AppHandle) {
+    flymail_trackpad::watch(move |fingers| {
+        let name = match fingers {
+            flymail_trackpad::Fingers::Down => "down",
+            flymail_trackpad::Fingers::Up => "up",
+            flymail_trackpad::Fingers::Cancelled => "cancelled",
+        };
+        let _ = app.emit("trackpad", name);
+    });
 }
 
 pub fn run() {
@@ -151,9 +166,11 @@ pub fn run() {
             if let (Ok(store), false) = (&state.db, smoke_test) {
                 let supervisor = sync::Supervisor::new(app.handle().clone(), store.clone());
                 let _ = state.mail.set(supervisor.clone());
+                tauri::async_runtime::spawn(supervisor.clone().run_reminders());
                 tauri::async_runtime::spawn(async move { supervisor.start_all().await });
             }
             let handle = app.handle().clone();
+            watch_trackpad(handle.clone());
             if smoke_test {
                 std::thread::spawn(move || {
                     std::thread::sleep(SMOKE_TEST_TIMEOUT);
