@@ -3,8 +3,12 @@
 
 use std::sync::Arc;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use flymail_core::mail::{Address, AttachmentKind, Category, CategorySource};
+use flymail_core::settings::RemoteImages;
 use flymail_store::mail::{self as repo, AttachmentRow, MessageRow, ThreadQuery, ThreadRow};
+use flymail_store::search::Search;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use specta_typescript::Number;
@@ -425,7 +429,11 @@ pub async fn get_message_body(state: State<'_, AppState>, id: Id) -> CommandResu
         .unwrap_or(false);
     let allowed = allowed_once
         || store
-            .read(move |c| repo::remote_content_allowed(c, &sender))
+            .read(move |c| {
+                let always =
+                    flymail_store::settings::load(c)?.privacy.remote_images == RemoteImages::Allow;
+                Ok(always || repo::remote_content_allowed(c, &sender)?)
+            })
             .await?;
     let plain = body
         .html_safe
@@ -574,6 +582,247 @@ pub async fn save_all_attachments(
         saved,
         skipped,
     })
+}
+
+/// An operator recognized in a search (`from:mario`), shown as a chip.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchFilter {
+    /// As typed, so the UI can remove it from the text.
+    pub raw: String,
+    pub operator: String,
+    pub value: String,
+    pub negated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResults {
+    /// Most recent match first.
+    pub threads: Vec<Thread>,
+    pub next: Option<PageCursor>,
+    pub filters: Vec<SearchFilter>,
+    /// Operators with a value that makes no sense, left out of the search.
+    pub ignored: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PageCursor {
+    #[specta(type = Number)]
+    pub at: i64,
+    pub id: Id,
+}
+
+/// Searches the local mail of every account (`docs/DATA_MODEL.md` §3.3).
+#[tauri::command]
+#[specta::specta]
+pub async fn search_mail(
+    state: State<'_, AppState>,
+    query: String,
+    after: Option<Cursor>,
+    limit: u32,
+) -> CommandResult<SearchResults> {
+    let store = state.store()?.clone();
+    let mut search = Search::parse(&query, repo::now_ms());
+    let filters = std::mem::take(&mut search.filters);
+    let ignored = std::mem::take(&mut search.ignored);
+    let page = store
+        .read(move |c| search.run(c, after.map(|a| (a.at, a.id.0)), limit))
+        .await?;
+    Ok(SearchResults {
+        threads: page.threads.into_iter().map(Into::into).collect(),
+        next: page.next.map(|(at, id)| PageCursor { at, id: Id(id) }),
+        filters: filters
+            .into_iter()
+            .map(|f| SearchFilter {
+                raw: f.raw,
+                operator: f.operator,
+                value: f.value,
+                negated: f.negated,
+            })
+            .collect(),
+        ignored,
+    })
+}
+
+/// What the reader can show of an attachment that is not an image.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "kind"
+)]
+pub enum FilePreview {
+    /// The whole PDF, base64: pdf.js draws it in the app.
+    Pdf {
+        base64: String,
+    },
+    Text {
+        text: String,
+        truncated: bool,
+    },
+    /// The content is a program, whatever the name says.
+    Suspicious {
+        reason: String,
+    },
+    /// Too large, or not a type the app can show.
+    Unsupported,
+}
+
+/// Larger PDFs are saved and opened elsewhere.
+const MAX_PDF_PREVIEW: usize = 40 * 1024 * 1024;
+const MAX_TEXT_PREVIEW: usize = 256 * 1024;
+
+#[tauri::command]
+#[specta::specta]
+pub async fn preview_attachment(state: State<'_, AppState>, id: Id) -> CommandResult<FilePreview> {
+    let store = state.store()?.clone();
+    let att = store
+        .read(move |c| repo::get_attachment(c, id.0))
+        .await?
+        .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "attachment not found"))?;
+    let bytes = attachment_bytes(&state, &att).await?;
+    Ok(file_preview(&att, &bytes))
+}
+
+fn file_preview(att: &AttachmentRow, bytes: &[u8]) -> FilePreview {
+    if let Some(reason) = executable_reason(att, bytes) {
+        return FilePreview::Suspicious { reason };
+    }
+    match att.kind {
+        // The specification allows some bytes before the header.
+        AttachmentKind::Pdf
+            if bytes.len() <= MAX_PDF_PREVIEW
+                && bytes[..bytes.len().min(1024)]
+                    .windows(5)
+                    .any(|w| w == b"%PDF-") =>
+        {
+            FilePreview::Pdf {
+                base64: BASE64.encode(bytes),
+            }
+        }
+        AttachmentKind::Text | AttachmentKind::Code | AttachmentKind::Calendar
+            if !bytes[..bytes.len().min(8192)].contains(&0) =>
+        {
+            let truncated = bytes.len() > MAX_TEXT_PREVIEW;
+            FilePreview::Text {
+                text: String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_TEXT_PREVIEW)])
+                    .into_owned(),
+                truncated,
+            }
+        }
+        _ => FilePreview::Unsupported,
+    }
+}
+
+/// A sender or domain whose remote images always load.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ImagesAllowed {
+    pub id: Id,
+    /// `sender` or `domain`.
+    pub scope: String,
+    pub value: String,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_images_allowed(state: State<'_, AppState>) -> CommandResult<Vec<ImagesAllowed>> {
+    let store = state.store()?.clone();
+    Ok(store
+        .read(repo::list_remote_allowed)
+        .await?
+        .into_iter()
+        .map(|r| ImagesAllowed {
+            id: Id(r.id),
+            scope: r.scope,
+            value: r.value,
+        })
+        .collect())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn remove_images_allowed(state: State<'_, AppState>, id: Id) -> CommandResult<()> {
+    let store = state.store()?.clone();
+    store
+        .write(move |tx| repo::remove_remote_allowed(tx, id.0))
+        .await?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CategoryScope {
+    /// Only the latest message of the thread.
+    Message,
+    /// Always for its sender, older messages included.
+    Sender,
+    /// Always for the sender's domain.
+    Domain,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryRule {
+    pub id: Id,
+    /// `sender`, `domain` or `listId`.
+    pub scope: String,
+    pub value: String,
+    pub category: Category,
+}
+
+/// Moves a thread to another Smart Inbox category (`docs/UI_SPEC.md` §4.2). Local only:
+/// nothing changes on the server. Returns how many threads moved.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_thread_category(
+    state: State<'_, AppState>,
+    thread: Id,
+    category: Category,
+    scope: CategoryScope,
+) -> CommandResult<u32> {
+    let store = state.store()?.clone();
+    let scope = match scope {
+        CategoryScope::Message => "message",
+        CategoryScope::Sender => "sender",
+        CategoryScope::Domain => "domain",
+    };
+    let n = store
+        .write(move |tx| repo::set_thread_category(tx, thread.0, category, scope))
+        .await?;
+    Ok(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_category_rules(state: State<'_, AppState>) -> CommandResult<Vec<CategoryRule>> {
+    let store = state.store()?.clone();
+    let rules = store.read(repo::list_category_rules).await?;
+    Ok(rules
+        .into_iter()
+        .map(|r| CategoryRule {
+            id: Id(r.id),
+            scope: if r.scope == "list_id" {
+                "listId".into()
+            } else {
+                r.scope
+            },
+            value: r.value,
+            category: r.category,
+        })
+        .collect())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_category_rule(state: State<'_, AppState>, id: Id) -> CommandResult<()> {
+    let store = state.store()?.clone();
+    store
+        .write(move |tx| repo::delete_category_rule(tx, id.0))
+        .await?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -730,6 +979,45 @@ mod tests {
             Some("programma macOS")
         );
         assert_eq!(executable_magic(b"%PDF-1.7"), None);
+    }
+
+    #[test]
+    fn previews_check_the_content_not_the_name() {
+        let att = |kind| AttachmentRow {
+            id: 1,
+            message_id: 1,
+            part_id: "2".into(),
+            remote_id: None,
+            filename: Some("fattura.pdf".into()),
+            mime_type: "application/pdf".into(),
+            size_bytes: None,
+            content_id: None,
+            is_inline: false,
+            kind,
+            has_thumbnail: false,
+        };
+        let pdf = att(AttachmentKind::Pdf);
+        assert!(matches!(
+            file_preview(&pdf, b"%PDF-1.7 ..."),
+            FilePreview::Pdf { .. }
+        ));
+        assert!(matches!(
+            file_preview(&pdf, b"MZ\x90\x00"),
+            FilePreview::Suspicious { .. }
+        ));
+        assert!(matches!(
+            file_preview(&pdf, b"<html>"),
+            FilePreview::Unsupported
+        ));
+        let text = att(AttachmentKind::Text);
+        assert!(matches!(
+            file_preview(&text, "però".as_bytes()),
+            FilePreview::Text { text, truncated: false } if text == "però"
+        ));
+        assert!(matches!(
+            file_preview(&text, &[1, 0, 2]),
+            FilePreview::Unsupported
+        ));
     }
 
     #[test]

@@ -27,6 +27,7 @@ pub struct AppState {
     pub images_once: Mutex<HashSet<i64>>,
     /// Recently downloaded attachments, so previews and saves do not download twice.
     pub attachments: Mutex<AttachmentCache>,
+    pub avatars: crate::avatars::AvatarService,
 }
 
 /// Bytes of recently used attachments, in memory only (never written to disk in clear).

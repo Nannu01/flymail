@@ -3,15 +3,19 @@
 //! - `flymail-img://localhost/<message>/<n>`: the n-th remote image of a message, fetched by
 //!   the backend (no cookies, no referrer) and only if the user allowed it;
 //! - `flymail-cid://localhost/<message>/<content-id>`: an inline image of the message;
-//! - `flymail-att://localhost/<attachment>`: an image attachment, for previews.
+//! - `flymail-att://localhost/<attachment>`: an image attachment, for previews;
+//! - `flymail-avatar://localhost/<address>`: the picture of a sender, from the cache or from
+//!   the services enabled in the settings.
 //!
 //! The WebView never contacts a remote server itself.
 
 use std::borrow::Cow;
+use std::sync::LazyLock;
 
 use flymail_core::mail::AttachmentKind;
+use flymail_core::settings::RemoteImages;
+use flymail_net::{Fetched, Untrusted};
 use flymail_store::mail as repo;
-use futures_util::StreamExt;
 use tauri::http::{Request, Response, StatusCode, header};
 use tauri::{AppHandle, Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
@@ -137,6 +141,9 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         .register_asynchronous_uri_scheme_protocol("flymail-att", |ctx, req, responder| {
             spawn(ctx, req, responder, attachment_image);
         })
+        .register_asynchronous_uri_scheme_protocol("flymail-avatar", |ctx, req, responder| {
+            spawn(ctx, req, responder, avatar);
+        })
 }
 
 #[allow(
@@ -177,7 +184,9 @@ async fn remote_image<R: Runtime>(app: AppHandle<R>, path: String) -> Reply {
                 return Ok(None);
             };
             let sender = m.from.map(|a| a.email).unwrap_or_default();
-            let allowed = repo::remote_content_allowed(c, &sender)?;
+            let always =
+                flymail_store::settings::load(c)?.privacy.remote_images == RemoteImages::Allow;
+            let allowed = always || repo::remote_content_allowed(c, &sender)?;
             let url = repo::get_body(c, message)?.and_then(|b| b.remote_images.get(n).cloned());
             Ok(Some((allowed, url)))
         })
@@ -196,49 +205,45 @@ async fn remote_image<R: Runtime>(app: AppHandle<R>, path: String) -> Reply {
     let Ok(url) = url::Url::parse(&url) else {
         return status(StatusCode::BAD_REQUEST);
     };
-    if !matches!(url.scheme(), "http" | "https") {
-        return status(StatusCode::BAD_REQUEST);
-    }
     match fetch_remote(url).await {
         Some((bytes, mime)) => image(bytes, mime),
         None => status(StatusCode::BAD_GATEWAY),
     }
 }
 
+/// The address comes from the message, so it goes through the client that only reaches the
+/// public Internet.
 async fn fetch_remote(url: url::Url) -> Option<(Vec<u8>, &'static str)> {
-    let response = flymail_net::http_client()
-        .get(url)
-        .header(
-            header::ACCEPT,
-            "image/avif,image/webp,image/png,image/*;q=0.8",
-        )
-        .send()
-        .await
-        .ok()?
-        .error_for_status()
-        .ok()?;
-    if response
-        .content_length()
-        .is_some_and(|l| l > MAX_REMOTE_IMAGE as u64)
-    {
+    static CLIENT: LazyLock<Untrusted> = LazyLock::new(Untrusted::new);
+    let accept = "image/avif,image/webp,image/png,image/*;q=0.8";
+    let Fetched::Ok {
+        bytes,
+        content_type,
+        ..
+    } = CLIENT.get(url, accept, MAX_REMOTE_IMAGE).await
+    else {
         return None;
-    }
-    let declared = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(safe_image_type);
-    let mut stream = response.bytes_stream();
-    let mut bytes = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.ok()?;
-        if bytes.len() + chunk.len() > MAX_REMOTE_IMAGE {
-            return None;
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    let mime = sniff(&bytes).or(declared)?;
+    };
+    let mime = sniff(&bytes).or_else(|| content_type.as_deref().and_then(safe_image_type))?;
     Some((bytes, mime))
+}
+
+async fn avatar<R: Runtime>(app: AppHandle<R>, path: String) -> Reply {
+    let state = app.state::<AppState>();
+    let email = percent_encoding::percent_decode_str(path.trim_start_matches('/'))
+        .decode_utf8_lossy()
+        .into_owned();
+    let Ok(store) = state.store() else {
+        return status(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    match state.avatars.get(store, &email).await {
+        Ok(Some(webp)) => image(webp, "image/webp"),
+        Ok(None) => status(StatusCode::NOT_FOUND),
+        Err(e) => {
+            tracing::warn!(error = %e, "avatar lookup failed");
+            status(StatusCode::INTERNAL_SERVER_ERROR)
+        }
+    }
 }
 
 async fn inline_image<R: Runtime>(app: AppHandle<R>, path: String) -> Reply {

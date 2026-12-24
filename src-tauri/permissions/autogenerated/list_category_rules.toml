@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-category-rules"
+description = "Enables the list_category_rules command without any pre-configured scope."
+commands.allow = ["list_category_rules"]
+
+[[permission]]
+identifier = "deny-list-category-rules"
+description = "Denies the list_category_rules command without any pre-configured scope."
+commands.deny = ["list_category_rules"]

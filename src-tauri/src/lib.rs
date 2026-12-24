@@ -1,5 +1,6 @@
 //! Flymail desktop app: wires the crates together and exposes commands to the frontend.
 
+mod avatars;
 mod commands;
 mod error;
 mod protocols;
@@ -44,6 +45,13 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::mail::sync_now,
         commands::mail::save_attachment,
         commands::mail::save_all_attachments,
+        commands::mail::set_thread_category,
+        commands::mail::list_category_rules,
+        commands::mail::delete_category_rule,
+        commands::mail::search_mail,
+        commands::mail::preview_attachment,
+        commands::mail::list_images_allowed,
+        commands::mail::remove_images_allowed,
         commands::accounts::google_client_info,
         commands::accounts::save_google_client,
         commands::accounts::connect_google,
@@ -113,6 +121,7 @@ pub fn run() {
                 pending_auth: std::sync::Mutex::default(),
                 images_once: std::sync::Mutex::default(),
                 attachments: std::sync::Mutex::default(),
+                avatars: avatars::AvatarService::new(),
             });
             let state = app.state::<AppState>();
             if let (Ok(store), false) = (&state.db, smoke_test) {
