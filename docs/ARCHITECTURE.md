@@ -97,7 +97,7 @@ flymail/
 │   │                             # Dovecot "stile PoliTo" (DHE-1024), Postfix, Radicale
 │   └── fixtures/                 # .eml di prova, iCalendar, vCard
 ├── docs/
-└── .github/workflows/            # ci.yml (macOS + Windows + Linux per i test Docker), release.yml
+└── .github/workflows/            # release.yml (build a ogni nuova versione), ci.yml (controlli completi, avvio manuale)
 ```
 
 Rispetto alla struttura proposta ho aggiunto il crate **`net`**: incapsula "apri una connessione verso host:porta con questa politica TLS" e restituisce uno stream unico (`Box<dyn AsyncStream>`) più un report di diagnostica. Così `mail` (IMAP e SMTP) non sa se sotto c'è rustls o OpenSSL, e la diagnostica è identica per i due backend.
@@ -163,7 +163,8 @@ pub async fn connect(host, port, security, policy) -> Result<(BoxedStream, TlsRe
 
 **Componenti:**
 
-- **IMAP**: `async-imap` (generico su qualsiasi `AsyncRead + AsyncWrite`, quindi funziona sia sopra rustls che sopra OpenSSL; maturo, usato da Delta Chat su migliaia di server eterogenei). Per estensioni non coperte (es. `SELECT ... (QRESYNC ...)`, `ENABLE QRESYNC`) si usano comandi raw con parsing dedicato.
+- **IMAP di Gmail** (storico completo, `mail/src/gmail/bulk.rs`): un client minimo nostro, vedi §8.
+- **IMAP generico** (fase 4): `async-imap` (generico su qualsiasi `AsyncRead + AsyncWrite`, quindi funziona sia sopra rustls che sopra OpenSSL; maturo, usato da Delta Chat su migliaia di server eterogenei). Per estensioni non coperte (es. `SELECT ... (QRESYNC ...)`, `ENABLE QRESYNC`) si usano comandi raw con parsing dedicato.
 - **SMTP**: client `mail-send` (Stalwart), generico sullo stream; se in fase 3 risultasse troppo rigido, fallback su un client SMTP minimale nostro (~400 righe: EHLO, STARTTLS, AUTH PLAIN/LOGIN/CRAM-MD5/XOAUTH2, PIPELINING, dot-stuffing). **`lettre` scartato** per il trasporto perché lega il TLS ai propri backend (rustls/native-tls/boring) e non accetterebbe il nostro stream OpenSSL legacy.
 - **MIME**: `mail-parser` per leggere (gestisce bene charset vecchi e MIME malformato), `mail-builder` per costruire (multipart/alternative HTML + testo, allegati, inline `cid:`, header `In-Reply-To`/`References`).
 - **Sanitizzazione HTML**: `ammonia` con allowlist stretta (vedi [SECURITY.md](SECURITY.md#4-rendering-sicuro-delle-email)), più una passata che riscrive le immagini remote in segnaposto e rimuove i pixel di tracciamento noti.
@@ -386,3 +387,12 @@ Il dataset sintetico è in `crates/store/src/synthetic.rs` (feature `synthetic`,
 - 2026-12-24 — **Colore libero dell'account** limitato a una luminosità tra 0,45 e 0,75 e a una saturazione fino a 0,22, perché striscia e puntino si leggano nei due temi. Nel tema scuro si schiarisce di 0,08, come la tavolozza.
 - 2026-12-24 — **Rinviati dalla specifica della Smart Inbox**: riordino delle sezioni, spostamento con trascinamento e "speciali in alto". Non sono nei criteri della fase 2; il trascinamento va progettato insieme agli swipe (fase 3).
 - 2026-12-24 — **ammonia aggiornato a 4.2.7** per RUSTSEC-2026-0716 (XSS con il tag SVG `set`), uscito due giorni prima. La nostra allowlist non ammette `svg`, `set` né `math`; ora un test lo verifica. Quando cambia il sanitizzatore in modo visibile va alzata `SANITIZER_VERSION`, così i corpi già salvati vengono ripuliti di nuovo.
+- 2026-12-24 — **Storico di Gmail via IMAP**, con un client minimo nostro: per leggere tutta la casella le API costano 20 unità a messaggio su 6.000 al minuto, IMAP non ha quella quota. Servono pochi comandi (`XOAUTH2`, `SELECT`, `FETCH` con le estensioni `X-GM-*`), che `async-imap` non interpreta senza parsing a mano. Resta la scelta per l'IMAP generico della fase 4.
+- 2026-12-24 — **Quota di Gmail** distribuita dal client (`gmail/quota.rs`), con precedenza a ciò che l'utente sta aspettando. Gli errori di frequenza non diventano mai avvisi.
+- 2026-12-24 — **Log su file** nella cartella dati, a rotazione, senza indirizzi, oggetti né contenuti: servono a capire i problemi di sync di un'app installata.
+- 2026-12-24 — **Un'azione è un cambio di etichette per messaggio**: annullare, o tornare indietro quando il server rifiuta, è lo stesso cambio al contrario. Così ogni azione ha la stessa coda e lo stesso percorso di errore.
+- 2026-12-24 — **Nessun invio doppio**: se la risposta all'invio si perde, prima di ritentare si cerca il messaggio fra gli inviati (Gmail può cambiare il `Message-ID`: contano anche oggetto e destinatari).
+- 2026-12-24 — **Citazione separata dal testo** (`drafts.quote_html`): l'editor non la modifica e quindi non la rovina; si può solo togliere. Gli allegati di bozze e modelli stanno in `blobs`, dentro il database cifrato.
+- 2026-12-24 — **Bozze in conflitto**: vince il testo locale non ancora caricato; altrimenti vince Gmail.
+- 2026-12-24 — **Link nei messaggi aperti dal backend** (`src-tauri/src/navigation.rs`): WebKit non esegue nessun listener, nemmeno del genitore, in un iframe senza `allow-scripts`. I link chiedono quindi una nuova finestra e il backend li passa al browser o alla composizione. Dopo un clic sul messaggio il focus torna all'app, così le scorciatoie continuano a funzionare.
+- 2026-12-24 — **GitHub fa solo la build** (richiesta dell'utente): `release.yml` parte quando su `main` arriva una nuova versione, con un job per architettura e la cache di `main`, che ogni release riusa (quella di un tag non è condivisa). Profilo di release senza LTO completo e con 16 unità di codice: file un po' più grandi, build molto più rapide. Test, clippy, formattazione e audit si eseguono sul Mac prima del push; `ci.yml` li ripete su entrambi i sistemi quando lo si avvia a mano. Limite: un errore dei test solo su Windows si vede solo così; ogni release controlla comunque che l'app di Windows si avvii.

@@ -402,7 +402,7 @@ Stroke 1.75, 16 px nell'interfaccia, 18 px nelle barre azioni.
 
 | Ambito | Tasto | Azione |
 |---|---|---|
-| Globale | `Mod K` | palette dei comandi |
+| Globale | `Mod K` | palette dei comandi (fase 7) |
 | | `/` o `Mod F` | cerca |
 | | `c` | scrivi |
 | | `Mod Shift 1` / `2` / `3` | sezione Posta / Calendario / Contatti |

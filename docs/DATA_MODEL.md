@@ -336,9 +336,19 @@ CREATE TABLE drafts (
   created_by      TEXT NOT NULL DEFAULT 'user', -- 'user' | 'mcp:<profile_id>'
   state           TEXT NOT NULL DEFAULT 'editing'
                   CHECK (state IN ('editing','queued','sending','sent','failed')),
+  remote_message_id TEXT,                       -- messaggio che Gmail mostra per la bozza (migrazione 0003)
+  quote_html      TEXT NOT NULL DEFAULT '',     -- originale citato, separato dal testo (0003)
+  last_error      TEXT,                         -- perché l'ultimo invio non è riuscito (0003)
   send_at         INTEGER,                      -- invio programmato / finestra annullamento
   updated_at      INTEGER NOT NULL,
   synced_at       INTEGER                       -- ultima copia caricata sul server
+);
+
+-- File allegati a bozze e modelli, cifrati con il resto del database (0003).
+CREATE TABLE blobs (
+  key        TEXT PRIMARY KEY,
+  data       BLOB NOT NULL,
+  created_at INTEGER NOT NULL
 );
 
 -- Libreria di firme. Le predefinite per account stanno in accounts.default_signature_new_id

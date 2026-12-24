@@ -27,7 +27,7 @@ Flymail è un'app personale, per un solo utente, su un computer che l'utente con
 | **Altro processo locale** dello stesso utente | Fuori dal nostro controllo in generale (può leggere la memoria, simulare input). Riduciamo l'esposizione: socket `0600` / named pipe con ACL utente, token MCP necessario anche in locale, segreti mai su disco in chiaro. |
 | **Altro utente** dello stesso computer | Permessi dei file della cartella dati, portachiavi per utente, DB cifrato. |
 | **Furto o copia del disco/backup** | DB e cache cifrati; chiave nel portachiavi (che su macOS è legata al login, su Windows a DPAPI dell'utente). |
-| **Dipendenze compromesse** | `Cargo.lock` e `pnpm-lock.yaml` versionati; `cargo audit`, `cargo deny` (licenze e sorgenti), `pnpm audit` in CI; dipendenze minime. |
+| **Dipendenze compromesse** | `Cargo.lock` e `pnpm-lock.yaml` versionati; `cargo audit` e `pnpm audit` prima di ogni release (e in `ci.yml`, ad avvio manuale); dipendenze minime. |
 | **Agente che sbaglia** (bug, istruzioni ambigue) | Stessa rete di sicurezza della prompt injection: tutto ciò che fa è tracciato e quasi tutto è reversibile. |
 
 ### 1.3 Fuori ambito
@@ -112,9 +112,9 @@ Test di integrazione (`tests/docker/`, eseguiti in CI su Linux):
    - attributi `on*` sempre rimossi; `href` solo `http`, `https`, `mailto`, `tel`;
    - `<img src>` remoti sostituiti da segnaposto con l'URL originale spostato in `data-flymail-src`; `cid:` risolti con un protocollo interno `flymail-cid://<message>/<content-id>`.
 3. **Anti-tracking**: rimozione di immagini 1×1 o nascoste, di domini di tracciamento noti (lista inclusa e aggiornabile con l'app) e dei parametri `utm_*`, `mc_eid`, `fbclid`… dai link (opzione).
-4. **Iframe**: `<iframe sandbox="allow-same-origin allow-popups" srcdoc=…>` **senza** `allow-scripts` (nessuno script può girare; `allow-same-origin` serve solo al genitore per misurare l'altezza). Nel documento dell'iframe c'è una CSP: `default-src 'none'; style-src 'unsafe-inline'; img-src flymail-cid: data: [flymail-img: se consentito]; font-src data:`.
+4. **Iframe**: `<iframe sandbox="allow-same-origin allow-popups" srcdoc=…>` **senza** `allow-scripts` (nessuno script può girare; `allow-same-origin` serve solo al genitore per misurare l'altezza, `allow-popups` a far uscire i link: ogni richiesta di finestra o di navigazione passa da `src-tauri/src/navigation.rs`, che lascia nel WebView solo le pagine dell'app). Nel documento dell'iframe c'è una CSP: `default-src 'none'; style-src 'unsafe-inline'; img-src flymail-cid: data: [flymail-img: se consentito]; font-src data:`.
 5. **Immagini remote**: bloccate di default. "Carica una volta" o "Carica sempre per questo mittente/dominio" (`remote_content_allow`). Quando consentite, passano da un **proxy interno** (`flymail-img://`) gestito da Rust: niente cookie, niente `Referer`, user-agent generico, solo indirizzi pubblici (§4.2). L'IP dell'utente resta visibile al server delle immagini (limite noto; un proxy remoto è fuori ambito).
-6. **Link**: aperti nel browser di sistema; al passaggio del mouse si vede l'URL reale; se il testo del link è un URL con dominio diverso dall'`href`, compare un avviso prima di aprirlo.
+6. **Link**: aperti nel browser di sistema; al passaggio del mouse si vede l'URL reale, con un avviso se il testo del link mostra un dominio diverso da quello a cui porta.
 7. **Allegati**: mai aperti automaticamente; "Apri" li salva in una cartella temporanea e li apre con l'app di sistema; avviso per estensioni eseguibili (`.exe`, `.app`, `.command`, `.js`, `.scr`, `.bat`, `.ps1`, `.msi`, `.dmg`, `.pkg`). Il tipo mostrato nella tessera dell'allegato viene dal contenuto reale del file (firma dei primi byte), non solo dall'estensione: un `fattura.pdf` che in realtà è un eseguibile viene segnalato.
 8. **Anteprime**: PDF, immagini, testo e codice si visualizzano nell'app senza eseguire nulla: immagini ricodificate dal backend, PDF con **pdf.js** incluso nell'app (senza WebAssembly, senza moduli XFA, senza link e senza eseguire il JavaScript contenuto nei PDF; provato sotto la CSP dell'app), testo come testo semplice.
 
@@ -217,7 +217,7 @@ Testo breve mostrato nella schermata del livello completo: vedi §5.3.
 Decisione dell'utente (2026-12-20): gli aggiornamenti si controllano e si installano dalle Impostazioni, scaricandoli dalle release del **repository GitHub privato**; arrivano **subito, prima della fase 2**, così ogni fase successiva si installa come aggiornamento.
 
 **Come funziona**
-1. Su un tag `vX.Y.Z` la CI (`release.yml`) compila macOS (universale arm64 + x86_64) e Windows (NSIS), firma i pacchetti di aggiornamento con la **chiave minisign** di Tauri e pubblica una release GitHub con gli installer, i pacchetti, le firme `.sig` e `latest.json`.
+1. Quando su `main` arriva una nuova versione, `release.yml` compila macOS (un pacchetto per Apple Silicon e uno per Intel) e Windows (NSIS), firma i pacchetti di aggiornamento con la **chiave minisign** di Tauri e pubblica una release GitHub con gli installer, i pacchetti, le firme `.sig` e `latest.json`.
 2. L'app chiede a `api.github.com` l'ultima release del repo (`GET /repos/Nannu01/flymail/releases/latest`), scarica `latest.json` e confronta le versioni (semver: solo versioni **più recenti**, mai un downgrade).
 3. Con il consenso dell'utente scarica il pacchetto della propria piattaforma, **verifica la firma minisign** con la chiave pubblica incorporata nell'app (`tauri.conf.json`), lo installa e riavvia. Una firma mancante o errata blocca l'installazione.
 
@@ -249,5 +249,5 @@ Decisione dell'utente (2026-12-20): gli aggiornamenti si controllano e si instal
 
 ## 8. Processo
 
-- CI: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo audit`, `cargo deny check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm audit --prod`.
+- Prima di ogni release, sul Mac (e in `ci.yml`, ad avvio manuale): `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo audit`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm audit --prod`.
 - Revisione di sicurezza (`/security-review`) a fine fasi 2, 4 e 6.

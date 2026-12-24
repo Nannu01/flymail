@@ -50,7 +50,7 @@
 3. Un pacchetto con firma alterata viene rifiutato e la versione installata resta funzionante (test con il plugin vero: pacchetto alterato e chiave diversa).
 4. Token assente, sbagliato o senza permessi: messaggio chiaro, nessun crash; il token non compare in log, in IPC verso il frontend né in richieste diverse da `api.github.com` (test sul redirect).
 5. Migrazione con schema più vecchio: viene creato il backup in `backups/`, se ne tengono 3 (test).
-6. `release.yml` produce su tag `.dmg`, `.app.tar.gz` + `.sig`, installer NSIS + `.sig` e `latest.json`; su Windows l'aggiornamento è verificato dalla sola CI (⊘ prova manuale).
+6. `release.yml` produce, per ogni nuova versione, `.dmg`, `.app.tar.gz` + `.sig`, installer NSIS + `.sig` e `latest.json`; su Windows l'aggiornamento è verificato dalla sola CI (⊘ prova manuale).
 7. L'identificatore `dev.flymail.desktop` è fissato da un test.
 
 **Stato al 2026-12-20**
@@ -99,7 +99,7 @@
 
 Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni, "speciali in alto", "Cerca anche sul server".
 
-## Fase 3 — Scrittura e azioni ☐
+## Fase 3 — Scrittura e azioni ◐
 
 **Contenuto**: **popup di composizione** (riducibile, schermo intero) con Tiptap, destinatari con autocompletamento da `known_addresses`, allegati con le stesse tessere della lettura; **firme predefinite per account** (nuovi / risposte); **modelli** con variabili; **azioni di scorrimento** configurabili (4 slot); bozze con salvataggio automatico sincronizzate su Gmail, invio con annulla e invio programmato, archivia/cestina/sposta/etichetta/flag singoli e di massa, OpQueue con retry e rollback, modalità offline, scorciatoie di tastiera.
 
@@ -116,6 +116,13 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 10. Il popup di composizione si riduce a pillola, passa a schermo intero e torna indietro senza perdere il testo; con due bozze aperte entrambe restano salvate.
 11. Imposto firme diverse per due account (nuovi messaggi e risposte): cambiando "Da" nel popup la firma cambia da sola.
 12. Creo un modello con `{{nome}}` e un allegato; inserito in un nuovo messaggio a "Mario Rossi", il testo diventa "Mario" e l'allegato è presente.
+
+**Stato al 2026-12-24** (pubblicata come 0.3.0; nessun criterio è ancora stato provato con un Gmail vero)
+
+- Provato nell'interfaccia con il finto backend: criteri 8 e 10 (tranne lo spostamento fra due schermi), 11, 12, la parte visibile di 3 (annulla invio e invio programmato), le azioni singole e di massa con annulla (5) e gli swipe con eventi simulati (9). ◐
+- Coperto da test automatici sul backend con un Gmail finto: costruzione del MIME, intestazioni del thread, coda in ordine, nuovi tentativi, annullamento delle azioni rifiutate, riconciliazione delle bozze (1, 2, 4, 6, 7). ◐
+- **Da provare con l'account dell'utente**: invio e ricezione su un altro client con allegato da 5 MB e immagine inline (1), stesso thread su Gmail web (2), nulla arriva dopo "Annulla" (3), bozze nei due sensi entro 10 s (4), azioni su 1 e 50 conversazioni (5), Wi-Fi spento e riacceso (6), azione rifiutata dal server (7), swipe con il trackpad vero (9).
+- Nel messaggio aperto, link e tasti sono stati provati in un WKWebView a parte, con le stesse regole dell'app: su macOS i clic dentro il messaggio non raggiungono il codice della pagina, quindi i link passano dal backend.
 
 ## Fase 4 — Altri account e modalità legacy ☐
 
@@ -166,7 +173,7 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 
 ## Fase 7 — Rifinitura ☐
 
-**Contenuto**: misure di prestazioni sull'app vera, accessibilità, notifiche, avvio automatico, rifinitura degli installer, documentazione utente, elenco dei limiti noti.
+**Contenuto**: palette dei comandi (`Mod K`), misure di prestazioni sull'app vera, accessibilità, notifiche, avvio automatico, rifinitura degli installer, documentazione utente, elenco dei limiti noti.
 
 **Criteri di accettazione**
 1. Tutti i budget di `ARCHITECTURE.md` §6 misurati sull'app reale (casella Gmail vera + dataset sintetico da 100k) e riportati in `docs/perf/REPORT.md`; quelli mancati hanno un'analisi e un piano.
@@ -188,3 +195,4 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 | 2026-12-20 | 1 | CI verde su macOS e Windows. Fase chiusa. |
 | 2026-12-20 | 1b | Release 0.1.0 e 0.1.1 pubblicate dalla CI, aggiornamento provato dall'utente. Il Portachiavi chiede la password a ogni aggiornamento (limite del certificato gratuito): segreti riuniti in una sola voce. Barra a icone portata a 88 px per il semaforo di macOS 26. |
 | 2026-12-20 | 1 | Scheletro completo: workspace Rust con store SQLCipher e chiave nel portachiavi, app Tauri con CSP e comandi tipizzati, layout a isole con 50.000 thread finti, Impostazioni → Aspetto, CI. Corretto un difetto che avrebbe lasciato la finestra invisibile (`requestAnimationFrame` non scatta in una finestra nascosta). Resta da vedere la CI su Windows. |
+| 2026-12-24 | 3 | Tutta la casella via IMAP di Gmail con priorità ai recenti, quota rispettata, avvisi di errore solo dopo tre tentativi. Aggiunta account generica (Google, iCloud, IMAP). Scrittura, bozze, firme, modelli, azioni con annulla, swipe e scorciatoie. Release costruite in parallelo e solo build, su richiesta dell'utente: i test completi si eseguono sul Mac prima del push. Restano le prove con Gmail vero. |
