@@ -1,3 +1,5 @@
+import type { Oklch } from "./oklch";
+
 /**
  * Account colors (docs/UI_SPEC.md §2.2): a palette of 12 hues with the same lightness and
  * chroma. The actual L/C come from CSS variables so the dark theme can brighten them.
@@ -31,8 +33,27 @@ export function accountColorCss(color: AccountColor): string {
       return `oklch(var(--account-l) ${chroma} ${entry.hue})`;
     }
   }
-  if (/^oklch\(\s*[\d.]+\s+[\d.]+\s+[\d.]+\s*\)$/.test(color)) return color;
+  const custom = parseCustomColor(color);
+  // Like the palette, custom colors get a little lighter on the dark theme.
+  if (custom) return `oklch(calc(${custom.l} + var(--account-dl)) ${custom.c} ${custom.h})`;
   return "var(--muted-foreground)";
+}
+
+/** The channels of a custom `oklch(L C H)` color, or `null` for palette colors. */
+export function parseCustomColor(color: string): Oklch | null {
+  const m = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\)$/.exec(color);
+  return m ? { l: Number(m[1]), c: Number(m[2]), h: Number(m[3]) } : null;
+}
+
+/** Limits that keep a custom color readable as a stripe or a dot on both themes. */
+export const CUSTOM_L: [number, number] = [0.45, 0.75];
+export const CUSTOM_C: [number, number] = [0, 0.22];
+
+/** Stored form of a custom color, forced into the readable range. */
+export function customColor({ l, c, h }: Oklch): AccountColor {
+  const clamp = (v: number, [lo, hi]: [number, number]) => Math.min(hi, Math.max(lo, v));
+  const hue = ((h % 360) + 360) % 360;
+  return `oklch(${+clamp(l, CUSTOM_L).toFixed(3)} ${+clamp(c, CUSTOM_C).toFixed(3)} ${+hue.toFixed(1)})`;
 }
 
 /** First palette color not used yet, proposed for a new account. */

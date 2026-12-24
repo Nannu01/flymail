@@ -34,6 +34,10 @@ export function useUpdateSettings() {
   return {
     setAppearance: (patch: Partial<Appearance>) =>
       mutation.mutate({ ...current(), appearance: { ...current().appearance, ...patch } }),
+    setInbox: (patch: Partial<AppSettings["inbox"]>) =>
+      mutation.mutate({ ...current(), inbox: { ...current().inbox, ...patch } }),
+    setPrivacy: (patch: Partial<AppSettings["privacy"]>) =>
+      mutation.mutate({ ...current(), privacy: { ...current().privacy, ...patch } }),
     setUpdates: (patch: Partial<AppSettings["updates"]>) =>
       mutation.mutate({ ...current(), updates: { ...current().updates, ...patch } }),
   };

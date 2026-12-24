@@ -34,6 +34,8 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useMail } from "@/features/mail/store";
 import { AccountsSection } from "@/features/settings/accounts-section";
+import { InboxSection } from "@/features/settings/inbox-section";
+import { PrivacySection } from "@/features/settings/privacy-section";
 import { Row } from "@/features/settings/row";
 import { UpdatesSection } from "@/features/settings/updates-section";
 import { ACCENT_CHOICES } from "@/lib/accent";
@@ -64,14 +66,14 @@ const SECTIONS: { id: SectionId; label: string; icon: LucideIcon; phase?: string
   { id: "general", label: "Generale", icon: Settings2, phase: "7" },
   { id: "appearance", label: "Aspetto", icon: Palette },
   { id: "accounts", label: "Account", icon: UserRound },
-  { id: "inbox", label: "Posta in arrivo", icon: Inbox, phase: "2" },
+  { id: "inbox", label: "Posta in arrivo", icon: Inbox },
   { id: "gestures", label: "Gesti", icon: Hand, phase: "3" },
   { id: "compose", label: "Composizione", icon: PenLine, phase: "3" },
   { id: "signatures", label: "Firme", icon: Signature, phase: "3" },
   { id: "templates", label: "Modelli", icon: LayoutTemplate, phase: "3" },
   { id: "calendar", label: "Calendario", icon: CalendarDays, phase: "5" },
   { id: "notifications", label: "Notifiche", icon: Bell, phase: "7" },
-  { id: "privacy", label: "Privacy", icon: Shield, phase: "2" },
+  { id: "privacy", label: "Privacy", icon: Shield },
   { id: "shortcuts", label: "Scorciatoie", icon: Keyboard, phase: "3" },
   { id: "agents", label: "Agenti (MCP)", icon: Bot, phase: "6" },
   { id: "updates", label: "Aggiornamenti", icon: RefreshCw },
@@ -126,6 +128,8 @@ export function SettingsDialog() {
           </h2>
           {section === "appearance" && <AppearanceSection />}
           {section === "accounts" && <AccountsSection />}
+          {section === "inbox" && <InboxSection />}
+          {section === "privacy" && <PrivacySection />}
           {section === "updates" && <UpdatesSection />}
           {section === "about" && <AboutSection />}
           {current.phase && (

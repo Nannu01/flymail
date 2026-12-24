@@ -14,7 +14,7 @@ function inOverlay(target: EventTarget | null): boolean {
   return !!el?.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
 }
 
-/** Global shortcuts available in phase 1 (docs/UI_SPEC.md §16). */
+/** Global shortcuts available so far (docs/UI_SPEC.md §16). */
 export function useGlobalShortcuts() {
   const { appearance } = useSettings();
   const { setAppearance } = useUpdateSettings();
@@ -29,6 +29,17 @@ export function useGlobalShortcuts() {
       } else if (mod && e.key === ",") {
         e.preventDefault();
         mail.setSettingsOpen(true);
+      } else if (
+        (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") ||
+        (!mod && e.key === "/" && !isTyping(e.target))
+      ) {
+        // The search bar would open behind a dialog.
+        if ((e.target as Element | null)?.closest?.('[role="dialog"], [role="alertdialog"]'))
+          return;
+        e.preventDefault();
+        mail.setSection("mail");
+        mail.setSearch(mail.search ?? "");
+        document.querySelector<HTMLInputElement>("[data-mail-search]")?.select();
       } else if (mod && e.shiftKey && ["1", "2", "3", "!", '"', "£"].includes(e.key)) {
         // Shift changes the key value on some layouts, so match the physical digit.
         const digit = e.code.replace("Digit", "");

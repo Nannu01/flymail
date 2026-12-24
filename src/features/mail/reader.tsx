@@ -42,10 +42,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { CommandError, MessageBody } from "@/lib/bindings";
 import { formatSize } from "@/lib/attachments";
 import { listDate, longDate } from "@/lib/format";
-import { api, isTauri } from "@/lib/tauri";
+import { useSettings } from "@/lib/settings";
+import { api, isTauri, protocolUrl } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
 import { mailKeys, useAccounts, useMessageBody, useThreadDetail } from "./data";
+import { CATEGORY_INFO } from "./categories";
+import { canPreview, FilePreviewDialog } from "./file-preview";
 import { MessageFrame } from "./message-frame";
 import { recipientsLine } from "./people";
 import { useMail } from "./store";
@@ -54,26 +57,14 @@ import {
   toSummary,
   type Account,
   type Attachment,
-  type Category,
   type Message,
   type ThreadSummary,
 } from "./types";
 
-const CATEGORY_LABEL: Record<Category, string> = {
-  people: "Persone",
-  communications: "Comunicazioni",
-  notifications: "Notifiche",
-  newsletters: "Newsletter",
-};
-
 const later = () => toast("Le azioni sui messaggi arrivano nella fase 3");
 const reply = () => toast("La risposta arriva nella fase 3");
 
-/** URL of an image attachment, served by the backend (`src-tauri/src/protocols.rs`). */
-function attachmentUrl(id: number): string {
-  const windows = typeof navigator !== "undefined" && /Win/.test(navigator.platform);
-  return windows ? `http://flymail-att.localhost/${id}` : `flymail-att://localhost/${id}`;
-}
+const attachmentUrl = (id: number) => protocolUrl("flymail-att", String(id));
 
 function errorText(e: unknown): string {
   const kind = (e as CommandError | undefined)?.kind;
@@ -217,7 +208,7 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
             className="rounded-full font-normal"
             title={last?.categoryReason ? `Motivo: ${last.categoryReason}` : undefined}
           >
-            {CATEGORY_LABEL[thread.category]}
+            {CATEGORY_INFO[thread.category].label}
           </Badge>
         </div>
       </header>
@@ -353,7 +344,10 @@ function ImagesBanner({ messageId, body }: { messageId: number; body: MessageBod
     await api.mail.showRemoteImages(messageId, scope);
     await client.invalidateQueries({ queryKey: mailKeys.body(messageId) });
   };
+  const { remoteImages } = useSettings().privacy;
   const blocked = body.remoteImages > 0 && !body.imagesShown;
+  // "Never load": say so without offering a way around the user's own choice.
+  const never = remoteImages === "block";
   if (!blocked && body.trackersBlocked === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] bg-hover px-3 py-1.5 text-xs text-muted-foreground">
@@ -361,18 +355,22 @@ function ImagesBanner({ messageId, body }: { messageId: number; body: MessageBod
         <>
           <ImageOff className="size-3.5" strokeWidth={1.75} />
           <span>Immagini remote bloccate</span>
-          <button
-            className="font-medium text-primary hover:underline"
-            onClick={() => void show("once")}
-          >
-            Carica
-          </button>
-          <button
-            className="font-medium text-primary hover:underline"
-            onClick={() => void show("sender")}
-          >
-            Sempre da questo mittente
-          </button>
+          {!never && (
+            <>
+              <button
+                className="font-medium text-primary hover:underline"
+                onClick={() => void show("once")}
+              >
+                Carica
+              </button>
+              <button
+                className="font-medium text-primary hover:underline"
+                onClick={() => void show("sender")}
+              >
+                Sempre da questo mittente
+              </button>
+            </>
+          )}
         </>
       )}
       {body.trackersBlocked > 0 && (
@@ -389,6 +387,7 @@ function ImagesBanner({ messageId, body }: { messageId: number; body: MessageBod
 
 function Attachments({ message, files }: { message: Message; files: Attachment[] }) {
   const [viewer, setViewer] = useState<Attachment | null>(null);
+  const [preview, setPreview] = useState<Attachment | null>(null);
   const [suspicious, setSuspicious] = useState<{ id: number; reason: string } | null>(null);
   const images = files.filter((a) => a.kind === "image");
   const others = files.filter((a) => a.kind !== "image");
@@ -448,6 +447,7 @@ function Attachments({ message, files }: { message: Message; files: Attachment[]
             <AttachmentCard
               key={f.id}
               attachment={{ name: f.filename, kind: f.kind, size: f.size ?? 0 }}
+              onPreview={canPreview(f) ? () => setPreview(f) : undefined}
               onSave={() => void save(f.id)}
             />
           ))}
@@ -474,6 +474,17 @@ function Attachments({ message, files }: { message: Message; files: Attachment[]
           )}
         </DialogContent>
       </Dialog>
+
+      <FilePreviewDialog
+        file={preview}
+        onClose={() => setPreview(null)}
+        onSave={(id) => void save(id)}
+        onSuspicious={(id, reason) => {
+          setPreview(null);
+          setSuspicious({ id, reason });
+        }}
+        errorText={errorText}
+      />
 
       <AlertDialog open={suspicious !== null} onOpenChange={(o) => !o && setSuspicious(null)}>
         <AlertDialogContent>

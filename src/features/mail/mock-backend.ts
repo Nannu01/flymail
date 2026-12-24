@@ -4,9 +4,16 @@
  */
 import type {
   Account_Serialize,
+  Category,
   CategoryCount,
+  CategoryRule,
+  CategoryScope,
+  Cursor,
+  FilePreview,
   Folder_Serialize,
   MessageBody,
+  SearchFilter,
+  SearchResults_Serialize,
   Thread_Serialize,
   ThreadDetail_Serialize,
   ThreadListQuery_Deserialize,
@@ -34,6 +41,7 @@ type MockState = {
 };
 
 let state: MockState | null = null;
+const rules: CategoryRule[] = [];
 
 function accountNumber(id: string): number {
   return FAKE_ACCOUNTS.findIndex((a) => a.id === id) + 1;
@@ -95,9 +103,56 @@ function inFolders(t: FakeThread, folders: Set<number>): boolean {
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+function mockCondition(
+  operator: string | undefined,
+  value: string,
+): ((t: FakeThread) => boolean) | null {
+  const from = (t: FakeThread) =>
+    t.participants.some((p) => `${p.name} ${p.email}`.toLowerCase().includes(value));
+  switch (operator) {
+    case undefined:
+      return (t) => from(t) || `${t.subject} ${t.snippet}`.toLowerCase().includes(value);
+    case "from":
+    case "da":
+      return from;
+    case "subject":
+    case "oggetto":
+      return (t) => t.subject.toLowerCase().includes(value);
+    case "has":
+    case "ha":
+      if (value === "attachment" || value === "allegato") return (t) => t.attachments.length > 0;
+      return (t) => t.attachments.some((a) => a.kind === value);
+    case "is":
+      if (value === "unread" || value === "nonletto") return (t) => t.unread;
+      return value === "starred" || value === "speciale" ? (t) => t.starred : null;
+    default:
+      return null;
+  }
+}
+
+/** Two pages with a line of text each: enough to see the viewer work. */
+const MOCK_PDF = [
+  "%PDF-1.4",
+  "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj",
+  "2 0 obj<</Type/Pages/Kids[3 0 R 6 0 R]/Count 2>>endobj",
+  "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>endobj",
+  "4 0 obj<</Length 51>>stream\nBT /F 28 Tf 72 740 Td (Prima pagina di prova) Tj ET\nendstream endobj",
+  "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj",
+  "6 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 7 0 R/Resources<</Font<</F 5 0 R>>>>>>endobj",
+  "7 0 obj<</Length 53>>stream\nBT /F 28 Tf 72 740 Td (Seconda pagina di prova) Tj ET\nendstream endobj",
+  "trailer<</Root 1 0 R>>",
+].join("\n");
+
 export const mockMail = {
+  async updateAccount(id: number, label: string, color: string): Promise<Account_Serialize> {
+    const account = load().accounts.find((a) => a.id === id)!;
+    Object.assign(account, { label, color });
+    return { ...account };
+  },
+
   async listAccounts(): Promise<Account_Serialize[]> {
-    return load().accounts;
+    // Copies, like the real backend: TanStack Query must see changes.
+    return load().accounts.map((a) => ({ ...a }));
   },
 
   async listFolders(): Promise<Folder_Serialize[]> {
@@ -197,6 +252,94 @@ export const mockMail = {
       };
     });
     return { thread, messages };
+  },
+
+  async setThreadCategory(id: number, category: Category, scope: CategoryScope): Promise<number> {
+    const { threads } = load();
+    const target = threads.find((t) => t.id === id);
+    if (!target) return 0;
+    const sender = target.participants[0]!.email;
+    const domain = sender.split("@")[1] ?? "";
+    const matches = (t: FakeThread) => {
+      const from = t.participants[0]!.email;
+      if (scope === "message") return t.id === id;
+      if (scope === "sender") return from === sender;
+      return from.endsWith(`@${domain}`);
+    };
+    if (scope !== "message") {
+      rules.unshift({
+        id: rules.length + 1,
+        scope,
+        value: scope === "sender" ? sender : domain,
+        category,
+      });
+    }
+    let n = 0;
+    for (const t of threads) {
+      if (matches(t)) {
+        t.category = category;
+        n++;
+      }
+    }
+    return n;
+  },
+
+  /** A small part of the real syntax (`crates/store/src/search.rs`), enough for the preview. */
+  async searchMail(
+    query: string,
+    after: Cursor | null,
+    limit: number,
+  ): Promise<SearchResults_Serialize> {
+    const filters: SearchFilter[] = [];
+    const ignored: string[] = [];
+    const tests: ((t: FakeThread) => boolean)[] = [];
+    for (const raw of query.split(/\s+/).filter(Boolean)) {
+      const negated = raw.length > 1 && raw.startsWith("-");
+      const [, operator, value = ""] = /^-?(\p{L}+):(.*)$/u.exec(raw) ?? [];
+      const test = mockCondition(operator?.toLowerCase(), (value || raw).toLowerCase());
+      if (operator && (!value || !test)) {
+        ignored.push(raw);
+        continue;
+      }
+      if (operator) filters.push({ raw, operator: operator.toLowerCase(), value, negated });
+      if (test) tests.push((t) => test(t) !== negated);
+    }
+    const found = tests.length
+      ? load().threads.filter(
+          (t) =>
+            (!after ||
+              t.lastMessageAt < after.at ||
+              (t.lastMessageAt === after.at && t.id < after.id)) &&
+            tests.every((f) => f(t)),
+        )
+      : [];
+    const page = found.slice(0, limit);
+    const last = page[page.length - 1];
+    return {
+      threads: page.map(toBackend),
+      next: last && found.length > limit ? { at: last.lastMessageAt, id: last.id } : null,
+      filters,
+      ignored,
+    };
+  },
+
+  async previewAttachment(id: number): Promise<FilePreview> {
+    const t = load().threads.find((x) => x.id === Math.floor(id / 100));
+    const kind = t?.attachments[id % 100]?.kind;
+    if (kind === "pdf") return { kind: "pdf", base64: btoa(MOCK_PDF) };
+    if (kind === "text" || kind === "code")
+      return { kind: "text", text: "Riga di prova\n".repeat(40), truncated: false };
+    if (kind === "executable") return { kind: "suspicious", reason: "Il file è un programma." };
+    return { kind: "unsupported" };
+  },
+
+  async listCategoryRules(): Promise<CategoryRule[]> {
+    return [...rules];
+  },
+
+  async deleteCategoryRule(id: number): Promise<void> {
+    const i = rules.findIndex((r) => r.id === id);
+    if (i >= 0) rules.splice(i, 1);
   },
 
   async getMessageBody(id: number): Promise<MessageBody> {

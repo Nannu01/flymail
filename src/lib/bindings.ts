@@ -46,6 +46,18 @@ export const commands = {
 	 *  Programs and disguised programs are left out.
 	 */
 	saveAllAttachments: (message: Id, options?: InvokeOptions) => __TAURI_INVOKE<SaveAllOutcome>("save_all_attachments", { message }, options),
+	/**
+	 *  Moves a thread to another Smart Inbox category (`docs/UI_SPEC.md` §4.2). Local only:
+	 *  nothing changes on the server. Returns how many threads moved.
+	 */
+	setThreadCategory: (thread: Id, category: Category, scope: CategoryScope, options?: InvokeOptions) => __TAURI_INVOKE<number>("set_thread_category", { thread, category, scope }, options),
+	listCategoryRules: (options?: InvokeOptions) => __TAURI_INVOKE<CategoryRule[]>("list_category_rules", undefined, options),
+	deleteCategoryRule: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_category_rule", { id }, options),
+	/**  Searches the local mail of every account (`docs/DATA_MODEL.md` §3.3). */
+	searchMail: (query: string, after: Cursor | null, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<SearchResults_Serialize>("search_mail", { query, after, limit }, options),
+	previewAttachment: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<FilePreview>("preview_attachment", { id }, options),
+	listImagesAllowed: (options?: InvokeOptions) => __TAURI_INVOKE<ImagesAllowed[]>("list_images_allowed", undefined, options),
+	removeImagesAllowed: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_images_allowed", { id }, options),
 	googleClientInfo: (options?: InvokeOptions) => __TAURI_INVOKE<GoogleClientInfo_Serialize>("google_client_info", undefined, options),
 	/**  Saves the OAuth client of the user's Google Cloud project (`docs/SETUP_GOOGLE.md`). */
 	saveGoogleClient: (clientId: string, clientSecret: string, options?: InvokeOptions) => __TAURI_INVOKE<GoogleClientInfo_Serialize>("save_google_client", { clientId, clientSecret }, options),
@@ -184,6 +196,34 @@ export type Attachment_Serialize = {
 	kind: AttachmentKind,
 };
 
+/**
+ *  Services asked for sender pictures (`docs/SECURITY.md` §4.1). Each one can be turned off:
+ *  from then on it receives no request at all.
+ */
+export type AvatarSources = AvatarSources_Serialize | AvatarSources_Deserialize;
+
+/**
+ *  Services asked for sender pictures (`docs/SECURITY.md` §4.1). Each one can be turned off:
+ *  from then on it receives no request at all.
+ */
+export type AvatarSources_Deserialize = {
+	gravatar?: boolean,
+	libravatar?: boolean,
+	bimi?: boolean,
+	favicon?: boolean,
+};
+
+/**
+ *  Services asked for sender pictures (`docs/SECURITY.md` §4.1). Each one can be turned off:
+ *  from then on it receives no request at all.
+ */
+export type AvatarSources_Serialize = {
+	gravatar: boolean,
+	libravatar: boolean,
+	bimi: boolean,
+	favicon: boolean,
+};
+
 /**  Smart Inbox categories (`docs/UI_SPEC.md` §4.2). */
 export type Category = "people" | "communications" | "notifications" | "newsletters";
 
@@ -192,6 +232,22 @@ export type CategoryCount = {
 	total: number,
 	unread: number,
 };
+
+export type CategoryRule = {
+	id: Id,
+	/**  `sender`, `domain` or `listId`. */
+	scope: string,
+	value: string,
+	category: Category,
+};
+
+export type CategoryScope = 
+/**  Only the latest message of the thread. */
+"message" | 
+/**  Always for its sender, older messages included. */
+"sender" | 
+/**  Always for the sender's domain. */
+"domain";
 
 /**  Where a message's category comes from, strongest first. */
 export type CategorySource = "user" | "rule" | "provider" | "heuristic";
@@ -250,6 +306,15 @@ export type ErrorKind =
 /**  Google revoked the access (password change, removed from the account…). */
 "googleRevoked" | "googleProtocol";
 
+/**  What the reader can show of an attachment that is not an image. */
+export type FilePreview = 
+/**  The whole PDF, base64: pdf.js draws it in the app. */
+{ kind: "pdf"; base64: string } | { kind: "text"; text: string; truncated: boolean } | 
+/**  The content is a program, whatever the name says. */
+{ kind: "suspicious"; reason: string } | 
+/**  Too large, or not a type the app can show. */
+{ kind: "unsupported" };
+
 export type Folder = Folder_Serialize | Folder_Deserialize;
 
 export type Folder_Deserialize = {
@@ -302,6 +367,44 @@ export type ImageScope =
 "sender" | 
 /**  Always for the sender's domain. */
 "domain";
+
+/**  A sender or domain whose remote images always load. */
+export type ImagesAllowed = {
+	id: Id,
+	/**  `sender` or `domain`. */
+	scope: string,
+	value: string,
+};
+
+/**  How the Smart Inbox shows the inbox (`docs/UI_SPEC.md` §4.2). */
+export type InboxLayout = 
+/**  Categories one under the other, a few messages each. */
+"sections" | 
+/**  Chips on top of the list that filter by category. */
+"tabs" | 
+/**  One chronological list. */
+"classic";
+
+/**  Settings → Inbox. */
+export type InboxSettings = InboxSettings_Serialize | InboxSettings_Deserialize;
+
+/**  Settings → Inbox. */
+export type InboxSettings_Deserialize = {
+	layout?: InboxLayout,
+	/**  Messages shown in each section (3–20). */
+	perSection?: number,
+	/**  Read messages of every category gather in a "Lette" group at the bottom. */
+	readGroup?: boolean,
+};
+
+/**  Settings → Inbox. */
+export type InboxSettings_Serialize = {
+	layout: InboxLayout,
+	/**  Messages shown in each section (3–20). */
+	perSection: number,
+	/**  Read messages of every category gather in a "Lette" group at the bottom. */
+	readGroup: boolean,
+};
 
 export type InstallProgress = InstallProgress_Serialize | InstallProgress_Deserialize;
 
@@ -380,9 +483,38 @@ export type OklchColor = {
 	h: number | null,
 };
 
+export type PageCursor = {
+	at: number,
+	id: Id,
+};
+
+/**  Settings → Privacy. */
+export type PrivacySettings = PrivacySettings_Serialize | PrivacySettings_Deserialize;
+
+/**  Settings → Privacy. */
+export type PrivacySettings_Deserialize = {
+	remoteImages?: RemoteImages,
+	avatars?: AvatarSources_Deserialize,
+};
+
+/**  Settings → Privacy. */
+export type PrivacySettings_Serialize = {
+	remoteImages: RemoteImages,
+	avatars: AvatarSources_Serialize,
+};
+
 export type QuickFilter = "all" | "unread" | "read" | "attachments";
 
 export type ReadingPane = "right" | "bottom" | "off";
+
+/**  What to do with the remote images of messages (`docs/SECURITY.md` §4). */
+export type RemoteImages = 
+/**  Never load them and do not offer to. */
+"block" | 
+/**  Blocked until the user loads them, once or always for a sender. */
+"ask" | 
+/**  Load them in every message (trackers stay blocked). */
+"allow";
 
 export type SaveAllOutcome = {
 	cancelled: boolean,
@@ -395,18 +527,51 @@ export type SaveOutcome = { outcome: "saved"; path: string } | { outcome: "cance
 /**  Not saved: the file is (or hides) a program. Saving again with `force` writes it. */
 { outcome: "suspicious"; reason: string };
 
+/**  An operator recognized in a search (`from:mario`), shown as a chip. */
+export type SearchFilter = {
+	/**  As typed, so the UI can remove it from the text. */
+	raw: string,
+	operator: string,
+	value: string,
+	negated: boolean,
+};
+
+export type SearchResults = SearchResults_Serialize | SearchResults_Deserialize;
+
+export type SearchResults_Deserialize = {
+	/**  Most recent match first. */
+	threads: Thread_Deserialize[],
+	next?: PageCursor | null,
+	filters: SearchFilter[],
+	/**  Operators with a value that makes no sense, left out of the search. */
+	ignored: string[],
+};
+
+export type SearchResults_Serialize = {
+	/**  Most recent match first. */
+	threads: Thread_Serialize[],
+	next: PageCursor | null,
+	filters: SearchFilter[],
+	/**  Operators with a value that makes no sense, left out of the search. */
+	ignored: string[],
+};
+
 /**  All user settings. */
 export type Settings = Settings_Serialize | Settings_Deserialize;
 
 /**  All user settings. */
 export type Settings_Deserialize = {
 	appearance?: AppearanceSettings_Deserialize,
+	inbox?: InboxSettings_Deserialize,
+	privacy?: PrivacySettings_Deserialize,
 	updates?: UpdateSettings_Deserialize,
 };
 
 /**  All user settings. */
 export type Settings_Serialize = {
 	appearance: AppearanceSettings_Serialize,
+	inbox: InboxSettings_Serialize,
+	privacy: PrivacySettings_Serialize,
 	updates: UpdateSettings_Serialize,
 };
 

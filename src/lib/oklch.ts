@@ -1,4 +1,4 @@
-/** OKLCH → sRGB conversion and WCAG contrast, used by tests and (later) the color picker. */
+/** OKLCH → sRGB conversion and WCAG contrast, used by tests and the color picker. */
 
 export type Oklch = { l: number; c: number; h: number };
 
@@ -37,5 +37,38 @@ export function mixOklch(a: Oklch, b: Oklch, p: number): Oklch {
     l: a.l * p + b.l * (1 - p),
     c: a.c * p + b.c * (1 - p),
     h: (((b.h + dh * p) % 360) + 360) % 360,
+  };
+}
+
+/** `#rrggbb` for a color (out-of-gamut channels are clipped). */
+export function oklchToHex(color: Oklch): string {
+  const channel = (v: number) => {
+    const s = v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+    return Math.round(s * 255)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${oklchToLinearSrgb(color).map(channel).join("")}`;
+}
+
+/** Parses `#rgb` or `#rrggbb` (the `#` is optional). */
+export function hexToOklch(hex: string): Oklch | null {
+  let digits = hex.trim().replace(/^#/, "");
+  if (/^[0-9a-f]{3}$/i.test(digits)) digits = digits.replace(/./g, "$&$&");
+  if (!/^[0-9a-f]{6}$/i.test(digits)) return null;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const s = parseInt(digits.slice(i, i + 2), 16) / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  const l_ = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m_ = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s_ = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const a = 1.9779984951 * l_ - 2.428592205 * m_ + 0.4505937099 * s_;
+  const bb = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.808675766 * s_;
+  const c = Math.hypot(a, bb);
+  return {
+    l: 0.2104542553 * l_ + 0.793617785 * m_ - 0.0040720468 * s_,
+    c,
+    h: c < 1e-4 ? 0 : ((Math.atan2(bb, a) * 180) / Math.PI + 360) % 360,
   };
 }

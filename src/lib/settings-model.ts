@@ -2,14 +2,31 @@
  * Settings as the UI uses them: the generated `Settings_Serialize` type with numbers made
  * non-nullable (Rust serializes non-finite floats as null, which never happens after validation).
  */
-import type { AppearanceSettings_Serialize, OklchColor, Settings_Serialize } from "@/lib/bindings";
+import type {
+  AppearanceSettings_Serialize,
+  InboxSettings,
+  OklchColor,
+  PrivacySettings,
+  Settings_Serialize,
+} from "@/lib/bindings";
 
 export type Accent = { l: number; c: number; h: number };
 export type Appearance = Omit<AppearanceSettings_Serialize, "accent" | "uiScale"> & {
   accent: Accent;
   uiScale: number;
 };
-export type AppSettings = { appearance: Appearance; updates: { autoCheck: boolean } };
+export type Inbox = Required<InboxSettings>;
+export type AvatarSources = Required<NonNullable<PrivacySettings["avatars"]>>;
+export type Privacy = {
+  remoteImages: NonNullable<PrivacySettings["remoteImages"]>;
+  avatars: AvatarSources;
+};
+export type AppSettings = {
+  appearance: Appearance;
+  inbox: Inbox;
+  privacy: Privacy;
+  updates: { autoCheck: boolean };
+};
 
 export const DEFAULT_ACCENT: Accent = { l: 0.55, c: 0.19, h: 260 };
 
@@ -26,6 +43,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
     readingPane: "right",
     sidebarCollapsed: false,
     reduceMotion: false,
+  },
+  inbox: { layout: "sections", perSection: 5, readGroup: true },
+  privacy: {
+    remoteImages: "ask",
+    avatars: { gravatar: true, libravatar: true, bimi: true, favicon: true },
   },
   updates: { autoCheck: true },
 };
@@ -49,6 +71,11 @@ export function normalizeSettings(s: Partial<Settings_Serialize> | undefined): A
       ...a,
       accent: accent(s?.appearance?.accent),
       uiScale: num(s?.appearance?.uiScale, 1),
+    },
+    inbox: { ...DEFAULT_SETTINGS.inbox, ...(s?.inbox ?? {}) },
+    privacy: {
+      remoteImages: s?.privacy?.remoteImages ?? DEFAULT_SETTINGS.privacy.remoteImages,
+      avatars: { ...DEFAULT_SETTINGS.privacy.avatars, ...(s?.privacy?.avatars ?? {}) },
     },
     updates: { ...DEFAULT_SETTINGS.updates, ...(s?.updates ?? {}) },
   };

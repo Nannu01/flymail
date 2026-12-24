@@ -15,13 +15,20 @@ import {
   type InstallProgress_Serialize,
   type Settings_Serialize,
   type UpdateCheck_Serialize,
+  type Category,
   type CategoryCount,
+  type CategoryRule,
+  type CategoryScope,
+  type Cursor,
+  type FilePreview,
   type Folder_Serialize,
   type GoogleClientInfo_Serialize,
   type ImageScope,
+  type ImagesAllowed,
   type MessageBody,
   type SaveAllOutcome,
   type SaveOutcome,
+  type SearchResults_Serialize,
   type SyncProgress,
   type Thread_Serialize,
   type ThreadDetail_Serialize,
@@ -131,6 +138,39 @@ export const api = {
       if (!isTauri) return { outcome: "cancelled" };
       return commands.saveAttachment(id, force);
     },
+    async setThreadCategory(
+      thread: number,
+      category: Category,
+      scope: CategoryScope,
+    ): Promise<number> {
+      if (isTauri) return commands.setThreadCategory(thread, category, scope);
+      return mockMail.setThreadCategory(thread, category, scope);
+    },
+    async categoryRules(): Promise<CategoryRule[]> {
+      return isTauri ? commands.listCategoryRules() : mockMail.listCategoryRules();
+    },
+    async deleteCategoryRule(id: number): Promise<void> {
+      if (isTauri) await commands.deleteCategoryRule(id);
+      else await mockMail.deleteCategoryRule(id);
+    },
+    async search(
+      query: string,
+      after: Cursor | null,
+      limit: number,
+    ): Promise<SearchResults_Serialize> {
+      return isTauri
+        ? commands.searchMail(query, after, limit)
+        : mockMail.searchMail(query, after, limit);
+    },
+    async previewAttachment(id: number): Promise<FilePreview> {
+      return isTauri ? commands.previewAttachment(id) : mockMail.previewAttachment(id);
+    },
+    async imagesAllowed(): Promise<ImagesAllowed[]> {
+      return isTauri ? commands.listImagesAllowed() : [];
+    },
+    async removeImagesAllowed(id: number): Promise<void> {
+      if (isTauri) await commands.removeImagesAllowed(id);
+    },
     async saveAllAttachments(message: number): Promise<SaveAllOutcome> {
       if (!isTauri) return { cancelled: true, saved: 0, skipped: [] };
       return commands.saveAllAttachments(message);
@@ -170,10 +210,7 @@ export const api = {
     },
     async update(id: number, label: string, color: string): Promise<Account_Serialize> {
       if (isTauri) return commands.updateAccount(id, label, color);
-      const accounts = await mockMail.listAccounts();
-      const a = accounts.find((x) => x.id === id)!;
-      Object.assign(a, { label, color });
-      return a;
+      return mockMail.updateAccount(id, label, color);
     },
     async remove(id: number): Promise<void> {
       if (isTauri) await commands.removeAccount(id);
@@ -197,6 +234,13 @@ export function isEvalBlocked(): boolean {
   } catch {
     return true;
   }
+}
+
+/** URL of something served by one of the backend's protocols (`src-tauri/src/protocols.rs`). */
+export function protocolUrl(scheme: "flymail-att" | "flymail-avatar", path: string): string {
+  // WebView2 maps custom schemes to http://<scheme>.localhost/.
+  const windows = typeof navigator !== "undefined" && /Win/.test(navigator.platform);
+  return windows ? `http://${scheme}.localhost/${path}` : `${scheme}://localhost/${path}`;
 }
 
 /** Opens a web page in the user's browser (the WebView itself never navigates away). */

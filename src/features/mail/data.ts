@@ -11,7 +11,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 
-import type { Folder_Serialize } from "@/lib/bindings";
+import type { Cursor, Folder_Serialize } from "@/lib/bindings";
 import type { AccountColor } from "@/lib/colors";
 import { api, isTauri } from "@/lib/tauri";
 
@@ -20,6 +20,7 @@ import {
   toSummary,
   type Account,
   type AccountStatus,
+  type Category,
   type Folder,
   type FolderRole,
   type SyncProgress,
@@ -31,8 +32,14 @@ export const mailKeys = {
   all: ["mail"] as const,
   accounts: ["mail", "accounts"] as const,
   folders: ["mail", "folders"] as const,
-  threads: (folderIds: number[], filter: QuickFilter) =>
-    ["mail", "threads", folderIds, filter] as const,
+  threads: (folderIds: number[], filter: QuickFilter | "read", category: Category | null) =>
+    ["mail", "threads", folderIds, filter, category] as const,
+  preview: (folderIds: number[], filter: string, category: Category | null, limit: number) =>
+    ["mail", "threads", "preview", folderIds, filter, category, limit] as const,
+  counts: (folderIds: number[]) => ["mail", "threads", "counts", folderIds] as const,
+  search: (query: string) => ["mail", "threads", "search", query] as const,
+  rules: ["mail", "rules"] as const,
+  imagesAllowed: ["mail", "images-allowed"] as const,
   thread: (id: number) => ["mail", "thread", id] as const,
   body: (id: number) => ["mail", "body", id] as const,
   sync: ["mail", "sync"] as const,
@@ -115,16 +122,21 @@ export function useFolders(): Folder[] {
 }
 
 /** Threads of a folder, newest first, loaded in pages as the list scrolls. */
-export function useThreads(folder: Folder | undefined, filter: QuickFilter) {
+export function useThreads(
+  folder: Folder | undefined,
+  filter: QuickFilter,
+  category: Category | null = null,
+  enabled = true,
+) {
   const folderIds = folder?.folderIds ?? [];
   const q = useInfiniteQuery({
-    queryKey: mailKeys.threads(folderIds, filter),
-    enabled: folderIds.length > 0,
+    queryKey: mailKeys.threads(folderIds, filter, category),
+    enabled: enabled && folderIds.length > 0,
     initialPageParam: null as { at: number; id: number } | null,
     queryFn: ({ pageParam }) =>
       api.mail.threads({
         folders: folderIds,
-        category: null,
+        category,
         filter,
         after: pageParam,
         limit: PAGE_SIZE,
@@ -144,6 +156,69 @@ export function useThreads(folder: Folder | undefined, filter: QuickFilter) {
     isFetchingNextPage: q.isFetchingNextPage,
     fetchNextPage: q.fetchNextPage,
   };
+}
+
+/** Results of a search over every account, with the operators the backend recognized. */
+export function useSearch(query: string) {
+  const q = useInfiniteQuery({
+    queryKey: mailKeys.search(query),
+    enabled: query !== "",
+    initialPageParam: null as Cursor | null,
+    queryFn: ({ pageParam }) => api.mail.search(query, pageParam, 100),
+    getNextPageParam: (last) => last.next,
+    placeholderData: keepPreviousData,
+  });
+  const threads = useMemo(
+    () => (q.data?.pages ?? []).flatMap((p) => p.threads.map(toSummary)),
+    [q.data],
+  );
+  const first = q.data?.pages[0];
+  return {
+    threads,
+    filters: first?.filters ?? [],
+    ignored: first?.ignored ?? [],
+    isLoading: q.isLoading,
+    hasNextPage: q.hasNextPage,
+    isFetchingNextPage: q.isFetchingNextPage,
+    fetchNextPage: q.fetchNextPage,
+  };
+}
+
+/** The first few threads of a Smart Inbox section. */
+export function useSectionThreads(
+  folder: Folder | undefined,
+  category: Category | null,
+  filter: "all" | "unread" | "read",
+  limit: number,
+) {
+  const folderIds = folder?.folderIds ?? [];
+  const q = useQuery({
+    queryKey: mailKeys.preview(folderIds, filter, category, limit),
+    enabled: folderIds.length > 0,
+    queryFn: () => api.mail.threads({ folders: folderIds, category, filter, after: null, limit }),
+    placeholderData: keepPreviousData,
+  });
+  return useMemo(() => (q.data ?? []).map(toSummary), [q.data]);
+}
+
+/** Threads and unread threads per category, for the section headers and the tabs. */
+export function useCategoryCounts(folder: Folder | undefined) {
+  const folderIds = folder?.folderIds ?? [];
+  const q = useQuery({
+    queryKey: mailKeys.counts(folderIds),
+    enabled: folderIds.length > 0,
+    queryFn: () => api.mail.categoryCounts(folderIds),
+    placeholderData: keepPreviousData,
+  });
+  return useMemo(() => {
+    const map = new Map<Category, { total: number; unread: number }>();
+    for (const c of q.data ?? []) map.set(c.category, { total: c.total, unread: c.unread });
+    return map;
+  }, [q.data]);
+}
+
+export function useCategoryRules() {
+  return useQuery({ queryKey: mailKeys.rules, queryFn: api.mail.categoryRules });
 }
 
 export function useThreadDetail(id: number | null) {
@@ -168,7 +243,7 @@ export function useSyncProgress(): SyncProgress[] {
   return useQuery({ queryKey: mailKeys.sync, queryFn: api.mail.syncStatus }).data ?? [];
 }
 
-function invalidateMail(client: QueryClient) {
+export function invalidateMail(client: QueryClient) {
   void client.invalidateQueries({ queryKey: mailKeys.folders });
   void client.invalidateQueries({ queryKey: ["mail", "threads"] });
   void client.invalidateQueries({ queryKey: ["mail", "thread"] });

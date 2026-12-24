@@ -9,7 +9,9 @@ describe("account colors", () => {
     expect(nextFreeColor(["palette:blue", "palette:indigo"])).toBe("palette:violet");
   });
   it("accepts well-formed custom colors only", () => {
-    expect(accountColorCss("oklch(0.6 0.1 40)")).toBe("oklch(0.6 0.1 40)");
+    expect(accountColorCss("oklch(0.6 0.1 40)")).toBe(
+      "oklch(calc(0.6 + var(--account-dl)) 0.1 40)",
+    );
     expect(accountColorCss("oklch(0.6 0.1 40); background: url(x)" as "oklch(x)")).toBe(
       "var(--muted-foreground)",
     );

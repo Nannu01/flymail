@@ -29,6 +29,7 @@
     "cn": "^0.5.2",
     "lucide-react": "^1.94.0",
     "motion": "^15.0.3",
+    "pdfjs-dist": "^6.5.438",
     "radix-ui": "^1.9.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
