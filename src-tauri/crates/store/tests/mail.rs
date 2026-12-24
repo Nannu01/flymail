@@ -658,3 +658,257 @@ async fn avatars_are_cached_and_spam_senders_are_not_looked_up() {
     store.write(mail::clear_avatars).await.unwrap();
     assert_eq!(cached("domain:shop.it", day).await, None);
 }
+
+type FolderState = Vec<(String, i64, i64)>;
+
+async fn folder_state(store: &Store, account: i64) -> FolderState {
+    store
+        .read(move |c| {
+            Ok(mail::list_folders(c)?
+                .into_iter()
+                .filter(|f| f.account_id == account)
+                .map(|f| (f.remote_id, f.total, f.unread))
+                .collect())
+        })
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines, reason = "one story end to end")]
+async fn actions_apply_at_once_and_undo_or_roll_back_exactly() {
+    use flymail_store::ops::{self, Action, Payload};
+    let (_dir, store) = open();
+    let acc = account(&store).await;
+    write(
+        &store,
+        acc,
+        vec![
+            message("a1", "t1", 1_000, "anna@x.it", &["INBOX", "UNREAD"]),
+            message("a2", "t1", 2_000, "me@gmail.com", &["SENT"]),
+            message("a3", "t1", 3_000, "anna@x.it", &["INBOX", "UNREAD"]),
+            message("b1", "t2", 4_000, "luca@x.it", &["INBOX"]),
+        ],
+    )
+    .await;
+    // Counts as the server gives them.
+    store
+        .write(move |tx| {
+            let mut inbox = label("INBOX", Some("inbox"));
+            (inbox.total, inbox.unread) = (2, 1);
+            let mut sent = label("SENT", Some("sent"));
+            (sent.total, sent.unread) = (1, 1);
+            mail::sync_labels(
+                tx,
+                acc,
+                &[
+                    inbox,
+                    sent,
+                    label("STARRED", Some("starred")),
+                    label("Label_1", None),
+                    label("TRASH", Some("trash")),
+                ],
+            )
+        })
+        .await
+        .unwrap();
+    let before = folder_state(&store, acc).await;
+    let threads: Vec<i64> = store
+        .read(move |c| {
+            Ok(mail::list_threads(
+                c,
+                &ThreadQuery {
+                    folders: vec![mail::folder_ids(c, acc)?["INBOX"]],
+                    limit: 10,
+                    ..ThreadQuery::default()
+                },
+            )?
+            .iter()
+            .map(|t| t.id)
+            .collect())
+        })
+        .await
+        .unwrap();
+    assert_eq!(threads.len(), 2);
+
+    for action in [
+        Action::Archive,
+        Action::Trash,
+        Action::Read,
+        Action::Star,
+        Action::MoveTo("Label_1".into()),
+        Action::AddLabel("Label_1".into()),
+    ] {
+        // Undone before the server knows: nothing is left to send.
+        let (t, a) = (threads.clone(), action.clone());
+        let done = store.write(move |tx| ops::act(tx, &t, &a)).await.unwrap();
+        assert_eq!(done.len(), 1, "{action:?}");
+        assert_ne!(folder_state(&store, acc).await, before, "{action:?}");
+        store.write(move |tx| ops::undo(tx, &done)).await.unwrap();
+        assert_eq!(folder_state(&store, acc).await, before, "{action:?}");
+        assert!(
+            store
+                .write(move |tx| ops::take_next(tx, acc))
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        // Refused by the server: back to how it was.
+        let (t, a) = (threads.clone(), action.clone());
+        store.write(move |tx| ops::act(tx, &t, &a)).await.unwrap();
+        store
+            .write(move |tx| {
+                let op = ops::take_next(tx, acc)?.expect("queued");
+                let Payload::SetLabels { changes } = &op.payload else {
+                    panic!("labels");
+                };
+                ops::fail_labels(tx, op.id, acc, changes, "no")
+            })
+            .await
+            .unwrap();
+        assert_eq!(folder_state(&store, acc).await, before, "{action:?}");
+    }
+
+    // Undone after the server applied it: the opposite is queued.
+    let t = threads.clone();
+    let done = store
+        .write(move |tx| ops::act(tx, &t, &Action::Archive))
+        .await
+        .unwrap();
+    let reversed = store
+        .write(move |tx| {
+            let op = ops::take_next(tx, acc)?.expect("queued");
+            ops::set_state(tx, op.id, "done", None)?;
+            ops::undo(tx, &done)?;
+            Ok(ops::take_next(tx, acc)?.expect("the opposite").payload)
+        })
+        .await
+        .unwrap();
+    let Payload::SetLabels { changes } = reversed else {
+        panic!("labels");
+    };
+    assert_eq!(changes.len(), 3);
+    assert!(changes.iter().all(|c| c.add == ["INBOX"]));
+    assert_eq!(folder_state(&store, acc).await, before);
+
+    // The sync keeps local changes on top until they are confirmed.
+    let t = threads.clone();
+    let pending = store
+        .write(move |tx| {
+            ops::act(tx, &t, &Action::Trash)?;
+            ops::pending_changes(tx, acc)
+        })
+        .await
+        .unwrap();
+    let mut labels = vec!["INBOX".to_owned(), "UNREAD".to_owned()];
+    for c in &pending["a1"] {
+        c.apply(&mut labels);
+    }
+    assert_eq!(labels, ["UNREAD", "TRASH"]);
+}
+
+#[tokio::test]
+async fn drafts_files_signatures_and_suggestions() {
+    use flymail_store::compose::{self, DraftRow, File, SignatureRow, TemplateRow};
+    use flymail_store::ops::{self, Payload};
+    let (_dir, store) = open();
+    let acc = account(&store).await;
+    store
+        .write(move |tx| {
+            compose::put_blob(tx, "k1", b"dati")?;
+            let mut d = DraftRow {
+                account_id: acc,
+                mode: "new".into(),
+                to: vec![addr("mario@polito.it")],
+                subject: "Prova".into(),
+                body_html: "<p>x</p>".into(),
+                attachments: vec![File {
+                    key: "k1".into(),
+                    attachment_id: None,
+                    filename: "a.txt".into(),
+                    mime: "text/plain".into(),
+                    size: 4,
+                }],
+                ..DraftRow::default()
+            };
+            d.id = compose::insert_draft(tx, &d)?;
+            let read = compose::get_draft(tx, d.id)?.expect("saved");
+            assert_eq!(
+                (read.to, read.attachments),
+                (d.to.clone(), d.attachments.clone())
+            );
+            assert_eq!(read.state, "editing");
+
+            // A message on its way cannot change; a cancelled one can again.
+            compose::set_draft_state(tx, d.id, "queued", Some(1), None)?;
+            let send = Payload::Send {
+                draft: d.id,
+                message_id: "x@y".into(),
+                started: None,
+            };
+            ops::enqueue(tx, acc, &send, mail::now_ms() + 60_000)?;
+            assert!(!compose::update_draft(tx, &d)?);
+            assert!(ops::take_next(tx, acc)?.is_none(), "not due yet");
+            assert_eq!(ops::sends_due(tx, 120_000)?.len(), 1);
+            assert!(ops::cancel_send(tx, d.id)?);
+            assert!(!ops::cancel_send(tx, d.id)?);
+            compose::set_draft_state(tx, d.id, "editing", None, None)?;
+            assert!(compose::update_draft(tx, &d)?);
+
+            // Only the latest text of a draft is uploaded.
+            ops::enqueue_draft_upload(tx, acc, d.id, 0)?;
+            ops::enqueue_draft_upload(tx, acc, d.id, 0)?;
+            assert!(ops::take_next(tx, acc)?.is_some());
+            assert!(ops::take_next(tx, acc)?.is_none());
+
+            let sig = compose::save_signature(
+                tx,
+                &SignatureRow {
+                    id: 0,
+                    name: "Lavoro".into(),
+                    body_html: "<p>N</p>".into(),
+                    above_quote: true,
+                },
+            )?;
+            compose::set_account_signatures(tx, acc, Some(sig), None)?;
+            let a = mail::get_account(tx, acc)?.expect("account");
+            assert_eq!((a.signature_new, a.signature_reply), (Some(sig), None));
+            compose::delete_signature(tx, sig)?;
+            assert_eq!(
+                mail::get_account(tx, acc)?.expect("account").signature_new,
+                None
+            );
+
+            compose::save_template(
+                tx,
+                &TemplateRow {
+                    id: 0,
+                    name: "Richiesta".into(),
+                    subject: "Ciao {{nome}}".into(),
+                    body_html: String::new(),
+                    attachments: vec![],
+                    account_id: None,
+                },
+            )?;
+            assert_eq!(compose::list_templates(tx)?[0].name, "Richiesta");
+
+            mail::note_received_from(tx, &addr("marta@x.it"), 5)?;
+            mail::note_received_from(tx, &addr("noreply@mar.it"), 5)?;
+            mail::note_sent_to(tx, &[addr("mario@polito.it")], 1)?;
+            let found = compose::suggest_addresses(tx, "mar", 5)?;
+            let emails: Vec<_> = found.iter().map(|a| a.email.as_str()).collect();
+            assert_eq!(emails, ["mario@polito.it", "marta@x.it"]);
+            assert!(compose::suggest_addresses(tx, "%", 5)?.is_empty());
+
+            // Files in use survive the cleaning, whatever their age.
+            tx.execute("UPDATE blobs SET created_at = 0", [])?;
+            compose::put_blob(tx, "k2", b"orfano recente")?;
+            assert_eq!(compose::collect_blobs(tx)?, 0);
+            compose::delete_draft(tx, d.id)?;
+            assert_eq!(compose::collect_blobs(tx)?, 1);
+            Ok(())
+        })
+        .await
+        .unwrap();
+}

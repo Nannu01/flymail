@@ -25,6 +25,8 @@ pub enum ErrorKind {
     NotFound,
     /// The request is malformed (e.g. an empty account name).
     Invalid,
+    /// More attachments than a message can carry.
+    TooLarge,
     /// The network or the provider failed; retrying later may work.
     Network,
     /// The account cannot be reached until it is reconnected.

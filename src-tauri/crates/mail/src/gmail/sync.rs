@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use flymail_store::mail::{self as repo, BodyRecord, LabelRecord};
+use flymail_store::ops;
 use flymail_store::{Store, StoreError};
 use futures_util::{StreamExt, TryStreamExt, stream};
 use serde::{Deserialize, Serialize};
@@ -79,6 +80,17 @@ pub enum SyncEvent {
     Idle { account: i64 },
     /// Cached mail changed: lists should reload.
     Changed { account: i64 },
+    /// Drafts changed (sent, saved on Gmail, edited on another device).
+    Drafts { account: i64 },
+    /// A message left.
+    Sent { account: i64, draft: i64 },
+    /// The server refused a change for good: it was undone here. `draft` is the message that
+    /// could not be sent, if it was one.
+    Refused {
+        account: i64,
+        draft: Option<i64>,
+        detail: String,
+    },
 }
 
 pub type EventSink = Arc<dyn Fn(SyncEvent) + Send + Sync>;
@@ -336,24 +348,15 @@ impl GmailSync {
             .store
             .write(move |tx| {
                 let folders = repo::folder_ids(tx, account)?;
+                // Local changes the server has not received yet stay on top of its answer.
+                let pending = ops::pending_changes(tx, account)?;
                 let mut threads = BTreeSet::new();
                 let mut missing = Vec::new();
-                for (id, labels) in labels {
-                    let has = |l: &str| labels.iter().any(|x| x == l);
-                    let mut folder_labels: Vec<String> =
-                        labels.iter().filter(|l| *l != "UNREAD").cloned().collect();
-                    if !has("TRASH") && !has("SPAM") {
-                        folder_labels.push(ALL_MAIL.to_owned());
+                for (id, mut labels) in labels {
+                    for change in pending.get(&id).into_iter().flatten() {
+                        change.apply(&mut labels);
                     }
-                    match repo::set_message_labels(
-                        tx,
-                        account,
-                        &id,
-                        &folder_labels,
-                        !has("UNREAD"),
-                        has("STARRED"),
-                        &folders,
-                    )? {
+                    match repo::store_labels(tx, account, &id, &labels, &folders)? {
                         Some(thread) => {
                             threads.insert(thread);
                         }
@@ -382,8 +385,12 @@ impl GmailSync {
         self.store
             .write(move |tx| {
                 let folders = repo::folder_ids(tx, account)?;
+                let pending = ops::pending_changes(tx, account)?;
                 let mut threads = BTreeSet::new();
                 for mut p in prepared {
+                    for change in pending.get(&p.record.remote_id).into_iter().flatten() {
+                        p.apply(change);
+                    }
                     let sender = p
                         .record
                         .from
@@ -455,6 +462,8 @@ impl GmailSync {
             }
         }
         let changed = !added.is_empty() || !deleted.is_empty() || !relabeled.is_empty();
+        self.reconcile_drafts(deleted.iter().cloned().collect())
+            .await?;
         if !deleted.is_empty() {
             self.store
                 .write(move |tx| {
@@ -537,7 +546,7 @@ impl GmailSync {
     }
 
     /// The decoded text of the first body part of type `mime` (not an attachment).
-    async fn part_text(
+    pub(super) async fn part_text(
         &self,
         remote: &str,
         payload: &Part,
@@ -651,7 +660,7 @@ pub(super) fn decode_part(content_type: &str, encoding: &str, bytes: &[u8], html
 }
 
 /// The readable text of an HTML body.
-pub(super) fn html_to_text(html: &str) -> String {
+pub(crate) fn html_to_text(html: &str) -> String {
     let mut raw = b"Content-Type: text/html; charset=utf-8\r\n\r\n".to_vec();
     raw.extend_from_slice(html.as_bytes());
     mail_parser::MessageParser::default()

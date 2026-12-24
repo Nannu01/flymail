@@ -5,10 +5,12 @@
 //! [`Store::read`] and [`Store::write`]; the SQL itself always runs on blocking threads.
 
 pub mod backup;
+pub mod compose;
 mod error;
 mod key;
 pub mod mail;
 mod migrations;
+pub mod ops;
 mod pool;
 pub mod search;
 pub mod settings;

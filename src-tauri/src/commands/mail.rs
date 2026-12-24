@@ -37,6 +37,9 @@ pub struct Account {
     /// `syncing`, `ok`, `offline`, `error` or `auth_required`.
     pub status: String,
     pub status_detail: Option<String>,
+    /// Signatures for new messages and for replies and forwards.
+    pub signature_new: Option<Id>,
+    pub signature_reply: Option<Id>,
 }
 
 impl From<repo::AccountRow> for Account {
@@ -50,6 +53,8 @@ impl From<repo::AccountRow> for Account {
             color: a.color,
             status: a.status,
             status_detail: a.status_detail,
+            signature_new: a.signature_new.map(Id),
+            signature_reply: a.signature_reply.map(Id),
         }
     }
 }
@@ -399,6 +404,28 @@ pub async fn get_thread(state: State<'_, AppState>, id: Id) -> CommandResult<Thr
     })
 }
 
+/// The body from the cache, downloaded first if missing or cleaned by an old sanitizer.
+pub async fn stored_body(
+    state: &AppState,
+    message: &MessageRow,
+) -> CommandResult<repo::StoredBody> {
+    let store = state.store()?.clone();
+    let (id, account) = (message.id, message.account_id);
+    let outdated = |b: &repo::StoredBody| {
+        b.sanitizer_version < flymail_mail::sanitize::SANITIZER_VERSION || b.html_safe.is_none()
+    };
+    let mut body = store.read(move |c| repo::get_body(c, id)).await?;
+    if body.as_ref().is_none_or(outdated) {
+        let gmail = state
+            .mail()?
+            .gmail(account)
+            .ok_or_else(|| CommandError::new(ErrorKind::AccountUnavailable, "account offline"))?;
+        gmail.interactive().load_body(id).await?;
+        body = store.read(move |c| repo::get_body(c, id)).await?;
+    }
+    body.ok_or_else(|| CommandError::new(ErrorKind::NotFound, "body not found"))
+}
+
 /// The message body, downloaded and sanitized on first use.
 #[tauri::command]
 #[specta::specta]
@@ -408,19 +435,7 @@ pub async fn get_message_body(state: State<'_, AppState>, id: Id) -> CommandResu
         .read(move |c| repo::get_message(c, id.0))
         .await?
         .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "message not found"))?;
-    let outdated = |b: &repo::StoredBody| {
-        b.sanitizer_version < flymail_mail::sanitize::SANITIZER_VERSION || b.html_safe.is_none()
-    };
-    let mut body = store.read(move |c| repo::get_body(c, id.0)).await?;
-    if body.as_ref().is_none_or(outdated) {
-        let gmail = state
-            .mail()?
-            .gmail(message.account_id)
-            .ok_or_else(|| CommandError::new(ErrorKind::AccountUnavailable, "account offline"))?;
-        gmail.interactive().load_body(id.0).await?;
-        body = store.read(move |c| repo::get_body(c, id.0)).await?;
-    }
-    let body = body.ok_or_else(|| CommandError::new(ErrorKind::NotFound, "body not found"))?;
+    let body = stored_body(&state, &message).await?;
     let sender = message.from.map(|a| a.email).unwrap_or_default();
     let allowed_once = state
         .images_once
@@ -848,6 +863,7 @@ pub async fn attachment_bytes(
         .ok_or_else(|| CommandError::new(ErrorKind::AccountUnavailable, "account offline"))?;
     let bytes = Arc::new(
         gmail
+            .interactive()
             .attachment_bytes(message, &att.part_id, att.remote_id.as_deref())
             .await?,
     );
@@ -872,7 +888,7 @@ const BLANK: &str =
     "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
 /// Points the sanitizer's placeholders at the protocols (`docs/SECURITY.md` §4).
-fn rewrite_sources(html: &str, remote_allowed: bool) -> String {
+pub fn rewrite_sources(html: &str, remote_allowed: bool) -> String {
     let remote = if remote_allowed {
         format!("src=\"{}", protocol_base("flymail-img"))
     } else {
@@ -885,7 +901,7 @@ fn rewrite_sources(html: &str, remote_allowed: bool) -> String {
 }
 
 /// A safe file name: no folders, no control characters, never empty.
-fn display_filename(name: Option<&str>, mime: &str) -> String {
+pub fn display_filename(name: Option<&str>, mime: &str) -> String {
     let cleaned: String = name
         .unwrap_or_default()
         .chars()

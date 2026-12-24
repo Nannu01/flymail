@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-act-on-threads"
+description = "Enables the act_on_threads command without any pre-configured scope."
+commands.allow = ["act_on_threads"]
+
+[[permission]]
+identifier = "deny-act-on-threads"
+description = "Denies the act_on_threads command without any pre-configured scope."
+commands.deny = ["act_on_threads"]

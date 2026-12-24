@@ -15,9 +15,10 @@ use flymail_mail::gmail::{GmailClient, GmailError, GmailSync, Stage, SyncError, 
 use flymail_mail::imap::Target;
 use flymail_store::Store;
 use flymail_store::mail::{self as repo, AccountRow};
+use flymail_store::ops;
 use serde::Serialize;
 use specta::Type;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
 use zeroize::Zeroizing;
 
@@ -26,9 +27,14 @@ use crate::state;
 
 /// Poll interval while the app runs (criterion: new mail within 90 s).
 const POLL: Duration = Duration::from_secs(60);
+/// While the window is in use, so that changes made elsewhere (drafts above all) show up within
+/// seconds. A poll without news costs 2 quota units out of 6000 per minute.
+const POLL_ACTIVE: Duration = Duration::from_secs(8);
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
 /// Recent messages whose bodies are downloaded ahead of time after each sync.
 const PREFETCH: u32 = 20;
+/// How long closing the app may wait for the messages just sent.
+const CLOSE_WAIT: Duration = Duration::from_secs(15);
 /// Failures in a row before the user hears about it: a dropped connection or a computer that
 /// just woke up fixes itself in seconds.
 const QUIET_FAILURES: u32 = 3;
@@ -53,10 +59,29 @@ struct AccountEvent {
     account_id: i64,
 }
 
+/// Something of a draft changed, or a message left.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SentEvent {
+    account_id: i64,
+    draft_id: i64,
+}
+
+/// The server refused a change, which was undone.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RefusedEvent {
+    account_id: i64,
+    draft_id: Option<i64>,
+    detail: String,
+}
+
 struct Worker {
     sync: GmailSync,
     wake: Arc<Notify>,
-    tasks: [tauri::async_runtime::JoinHandle<()>; 2],
+    /// New operations in the queue.
+    outbox: Arc<Notify>,
+    tasks: [tauri::async_runtime::JoinHandle<()>; 3],
 }
 
 pub struct Supervisor {
@@ -180,6 +205,37 @@ impl Supervisor {
                 };
                 let _ = app.emit("sync-progress", idle);
             }
+            SyncEvent::Drafts { account } => {
+                let _ = app.emit(
+                    "drafts-changed",
+                    AccountEvent {
+                        account_id: account,
+                    },
+                );
+            }
+            SyncEvent::Sent { account, draft } => {
+                let _ = app.emit(
+                    "message-sent",
+                    SentEvent {
+                        account_id: account,
+                        draft_id: draft,
+                    },
+                );
+            }
+            SyncEvent::Refused {
+                account,
+                draft,
+                detail,
+            } => {
+                let _ = app.emit(
+                    "change-refused",
+                    RefusedEvent {
+                        account_id: account,
+                        draft_id: draft,
+                        detail,
+                    },
+                );
+            }
             SyncEvent::Changed { account } => {
                 let _ = app.emit(
                     "mail-changed",
@@ -219,12 +275,32 @@ impl Supervisor {
         // The backfill needs the labels, which the first sync step downloads.
         let ready = Arc::new(Notify::new());
         let healthy = account.status == "ok";
+        let outbox = Arc::new(Notify::new());
         let tasks = [
-            tauri::async_runtime::spawn(me.run(sync.clone(), wake.clone(), ready.clone(), healthy)),
+            tauri::async_runtime::spawn(me.run(
+                sync.clone(),
+                wake.clone(),
+                ready.clone(),
+                outbox.clone(),
+                healthy,
+            )),
             tauri::async_runtime::spawn(run_backfill(sync.clone(), ready)),
+            tauri::async_runtime::spawn(run_outbox(
+                sync.interactive(),
+                outbox.clone(),
+                wake.clone(),
+            )),
         ];
         if let Ok(mut workers) = self.workers.lock() {
-            workers.insert(account.id, Worker { sync, wake, tasks });
+            workers.insert(
+                account.id,
+                Worker {
+                    sync,
+                    wake,
+                    outbox,
+                    tasks,
+                },
+            );
         }
         Ok(())
     }
@@ -256,6 +332,57 @@ impl Supervisor {
         }
     }
 
+    /// Tells every account there may be something new to send to the server.
+    pub fn flush(&self) {
+        if let Ok(workers) = self.workers.lock() {
+            for w in workers.values() {
+                w.outbox.notify_one();
+            }
+        }
+    }
+
+    /// Before the app closes: sends what the user has just sent instead of waiting for the end
+    /// of the time to undo. What does not make it leaves at the next start.
+    pub async fn finish_sending(&self) {
+        let horizon = 60_000;
+        let due = match self
+            .store
+            .write(move |tx| {
+                let ids = ops::sends_due(tx, horizon)?;
+                ops::hurry(tx, &ids)?;
+                Ok(ids.len())
+            })
+            .await
+        {
+            Ok(n) => n,
+            Err(e) => {
+                tracing::warn!(error = %e, "cannot check the outgoing messages");
+                return;
+            }
+        };
+        if due == 0 {
+            return;
+        }
+        self.flush();
+        let end = tokio::time::Instant::now() + CLOSE_WAIT;
+        while tokio::time::Instant::now() < end {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            if let Ok(left) = self.store.read(move |c| ops::sends_due(c, horizon)).await
+                && left.is_empty()
+            {
+                return;
+            }
+        }
+        tracing::info!("closing with messages still to send");
+    }
+
+    fn window_active(&self) -> bool {
+        self.app
+            .get_webview_window("main")
+            .and_then(|w| w.is_focused().ok())
+            .unwrap_or(false)
+    }
+
     pub fn gmail(&self, account: i64) -> Option<GmailSync> {
         self.workers
             .lock()
@@ -275,6 +402,7 @@ impl Supervisor {
         sync: GmailSync,
         wake: Arc<Notify>,
         ready: Arc<Notify>,
+        outbox: Arc<Notify>,
         mut healthy: bool,
     ) {
         let account = sync.account;
@@ -286,12 +414,20 @@ impl Supervisor {
                         self.set_status(account, "ok", None).await;
                         healthy = true;
                     }
+                    if failures > 0 {
+                        // The network is back: send what was waiting for it.
+                        outbox.notify_one();
+                    }
                     failures = 0;
                     ready.notify_one();
                     if let Err(e) = sync.prefetch_bodies(PREFETCH).await {
                         tracing::debug!(account, error = %e, "prefetch failed");
                     }
-                    Some(POLL)
+                    Some(if self.window_active() {
+                        POLL_ACTIVE
+                    } else {
+                        POLL
+                    })
                 }
                 Err(e) if e.needs_reconnect() => {
                     tracing::warn!(account, error = %e, "Google access revoked");
@@ -343,6 +479,52 @@ async fn run_backfill(sync: GmailSync, ready: Arc<Notify>) {
             let wait = (Duration::from_secs(5) * 2u32.pow(failures.min(6))).min(MAX_BACKOFF);
             tracing::warn!(account, error = %e, failures, retry_in = ?wait, "history download interrupted");
             tokio::time::sleep(wait).await;
+        }
+    }
+}
+
+/// Sends the queued changes to the server as they come, in order; without network it tries
+/// again later. After each round the sync reads back what changed.
+async fn run_outbox(sync: GmailSync, outbox: Arc<Notify>, wake: Arc<Notify>) {
+    let account = sync.account;
+    if let Err(e) = sync
+        .store
+        .write(move |tx| {
+            ops::recover(tx, account)?;
+            flymail_store::compose::collect_blobs(tx)
+        })
+        .await
+    {
+        tracing::warn!(account, error = %e, "cannot recover the queue");
+    }
+    let mut failures: u32 = 0;
+    loop {
+        let wait = match sync.drain().await {
+            Ok(round) => {
+                failures = 0;
+                if round.ran > 0 {
+                    wake.notify_one();
+                }
+                round.next.map(|at| {
+                    Duration::from_millis(u64::try_from(at - repo::now_ms()).unwrap_or(0))
+                        // The computer may sleep: look at the clock from time to time.
+                        .min(POLL)
+                })
+            }
+            Err(e) => {
+                failures += 1;
+                tracing::warn!(account, error = %e, failures, "changes not sent yet");
+                Some((Duration::from_secs(1) * 2u32.pow(failures.min(8))).min(MAX_BACKOFF))
+            }
+        };
+        match wait {
+            Some(d) => {
+                tokio::select! {
+                    () = outbox.notified() => {}
+                    () = tokio::time::sleep(d) => {}
+                }
+            }
+            None => outbox.notified().await,
         }
     }
 }

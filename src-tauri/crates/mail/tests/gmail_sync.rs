@@ -703,3 +703,329 @@ async fn quota_errors_are_retried_and_one_bad_message_does_not_stop_the_sync() {
     f.sync.backfill(false).await.unwrap();
     assert_eq!(inbox_subjects(&f).await, ["Arrivato"]);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Writing
+
+/// One message in the inbox, cached, and a history without news.
+async fn with_inbox(f: &Fixture) {
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages"))
+        .and(wiremock::matchers::query_param_is_missing("q"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "messages": [{"id": "m1", "threadId": "t1"}, {"id": "m2", "threadId": "t2"}]
+        })))
+        .mount(&f.server)
+        .await;
+    for (id, thread, subject) in [("m1", "t1", "Esame"), ("m2", "t2", "Pizza")] {
+        mount_json(
+            &f.server,
+            &format!("/gmail/v1/users/me/messages/{id}"),
+            meta(
+                id,
+                thread,
+                &["INBOX", "UNREAD"],
+                "Anna <anna@polito.it>",
+                subject,
+                t(1),
+            ),
+        )
+        .await;
+    }
+    f.sync.run_once().await.unwrap();
+    f.sync.backfill(false).await.unwrap();
+}
+
+async fn act(f: &Fixture, action: flymail_store::ops::Action) {
+    f.store
+        .write(move |tx| {
+            let ids: Vec<i64> = tx
+                .prepare("SELECT id FROM threads ORDER BY id")?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            flymail_store::ops::act(tx, &ids, &action)
+        })
+        .await
+        .unwrap();
+}
+
+async fn requests(f: &Fixture, verb: &str, ending: &str) -> Vec<wiremock::Request> {
+    f.server
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.method.as_str() == verb && r.url.path().ends_with(ending))
+        .collect()
+}
+
+async fn new_draft(f: &Fixture, reply_to: Option<&'static str>) -> i64 {
+    use flymail_store::compose::{self, DraftRow};
+    let account = f.sync.account;
+    f.store
+        .write(move |tx| {
+            let source = match reply_to {
+                Some(h) => compose::message_by_header(tx, account, h)?,
+                None => None,
+            };
+            compose::insert_draft(
+                tx,
+                &DraftRow {
+                    account_id: account,
+                    mode: if source.is_some() { "reply" } else { "new" }.into(),
+                    source_message_id: source,
+                    to: vec![flymail_core::mail::Address {
+                        name: None,
+                        email: "anna@polito.it".into(),
+                    }],
+                    subject: "Re: Esame".into(),
+                    body_html: "<p>Grazie</p>".into(),
+                    quote_html: if source.is_some() {
+                        "<p>originale</p>"
+                    } else {
+                        ""
+                    }
+                    .into(),
+                    ..DraftRow::default()
+                },
+            )
+        })
+        .await
+        .unwrap()
+}
+
+async fn queue_send(f: &Fixture, draft: i64) {
+    use flymail_store::{compose, ops};
+    let account = f.sync.account;
+    f.store
+        .write(move |tx| {
+            compose::set_draft_state(tx, draft, "queued", None, None)?;
+            let send = ops::Payload::Send {
+                draft,
+                message_id: "unico@gmail.com".into(),
+                started: None,
+            };
+            ops::enqueue(tx, account, &send, 0)
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn label_changes_reach_gmail_in_order_and_refusals_are_undone() {
+    use flymail_store::ops::Action;
+    let f = fixture().await;
+    with_inbox(&f).await;
+    let batch = "/gmail/v1/users/me/messages/batchModify";
+    // Offline first: nothing is lost, and the inbox is already empty.
+    let down = Mock::given(method("POST"))
+        .and(path(batch))
+        .respond_with(ResponseTemplate::new(503))
+        .mount_as_scoped(&f.server)
+        .await;
+    act(&f, Action::Read).await;
+    act(&f, Action::Archive).await;
+    assert!(inbox_subjects(&f).await.is_empty());
+    assert!(f.sync.drain().await.unwrap_err().is_transient());
+    drop(down);
+    f.server.reset().await;
+    Mock::given(method("POST"))
+        .and(path(batch))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&f.server)
+        .await;
+    let round = f.sync.drain().await.unwrap();
+    assert_eq!((round.ran, round.next), (2, None));
+    let sent: Vec<Value> = requests(&f, "POST", "batchModify")
+        .await
+        .iter()
+        .map(|r| serde_json::from_slice(&r.body).unwrap())
+        .collect();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0]["ids"], json!(["m1", "m2"]));
+    assert_eq!(sent[0]["removeLabelIds"], json!(["UNREAD"]));
+    assert_eq!(sent[1]["removeLabelIds"], json!(["INBOX"]));
+
+    // Gmail refuses one of two: only that one goes back.
+    f.server.reset().await;
+    let refused = ResponseTemplate::new(400)
+        .set_body_json(json!({"error": {"code": 400, "message": "Invalid label"}}));
+    Mock::given(method("POST"))
+        .and(path(batch))
+        .respond_with(refused.clone())
+        .mount(&f.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/m1/modify"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "m1"})))
+        .mount(&f.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/messages/m2/modify"))
+        .respond_with(refused)
+        .mount(&f.server)
+        .await;
+    act(&f, Action::ToInbox).await;
+    assert_eq!(inbox_subjects(&f).await.len(), 2);
+    f.sync.drain().await.unwrap();
+    assert_eq!(inbox_subjects(&f).await, ["Esame"]);
+    assert!(f.events.lock().unwrap().iter().any(|e| matches!(
+        e,
+        SyncEvent::Refused { detail, draft: None, .. } if detail == "Invalid label"
+    )));
+}
+
+#[tokio::test]
+async fn replies_keep_the_thread_and_are_never_sent_twice() {
+    let f = fixture().await;
+    with_inbox(&f).await;
+    let draft = new_draft(&f, Some("m1@mail")).await;
+    queue_send(&f, draft).await;
+    // The answer to the first request is lost (a server error after the message left).
+    let upload = "/upload/gmail/v1/users/me/messages/send";
+    Mock::given(method("POST"))
+        .and(path(upload))
+        .respond_with(ResponseTemplate::new(502))
+        .expect(1)
+        .mount(&f.server)
+        .await;
+    let lost = f.sync.drain().await.unwrap_err();
+    assert!(lost.is_transient(), "{lost}");
+    let sent = requests(&f, "POST", "messages/send").await;
+    let body = String::from_utf8_lossy(&sent[0].body).into_owned();
+    assert!(body.contains(r#"{"threadId":"t1"}"#), "{body}");
+    assert!(body.contains("In-Reply-To: <m1@mail>"));
+    assert!(body.contains("References: <m1@mail>"));
+    assert!(body.contains("Message-ID: <unico@gmail.com>"));
+    assert!(body.contains("gmail_quote") && body.contains("originale"));
+
+    // The message is among the sent ones: the second attempt finds it and stops.
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages"))
+        .and(wiremock::matchers::query_param_contains("q", "in:sent"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "messages": [{"id": "s1", "threadId": "t1"}]
+        })))
+        .mount(&f.server)
+        .await;
+    let mut copy = meta("s1", "t1", &["SENT"], "me@gmail.com", "Re: Esame", t(5));
+    copy["payload"]["headers"][1]["value"] = json!("anna@polito.it");
+    mount_json(&f.server, "/gmail/v1/users/me/messages/s1", copy).await;
+    // Do not wait for real: the request left long ago.
+    f.store
+        .write(|tx| {
+            tx.execute(
+                "UPDATE pending_ops SET payload = json_set(payload, '$.started', ?1)",
+                [repo::now_ms() - 60_000],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    f.sync.drain().await.unwrap();
+    assert_eq!(requests(&f, "POST", "messages/send").await.len(), 1);
+    let account = f.sync.account;
+    assert!(
+        f.events
+            .lock()
+            .unwrap()
+            .contains(&SyncEvent::Sent { account, draft })
+    );
+    let left = f
+        .store
+        .read(flymail_store::compose::list_drafts)
+        .await
+        .unwrap();
+    assert!(left.is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_message_stays_as_a_draft_with_the_reason() {
+    let f = fixture().await;
+    with_inbox(&f).await;
+    let draft = new_draft(&f, None).await;
+    queue_send(&f, draft).await;
+    Mock::given(method("POST"))
+        .and(path("/upload/gmail/v1/users/me/messages/send"))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_json(json!({"error": {"code": 400, "message": "Invalid To header"}})),
+        )
+        .expect(1)
+        .mount(&f.server)
+        .await;
+    f.sync.drain().await.unwrap();
+    let row = f
+        .store
+        .read(move |c| flymail_store::compose::get_draft(c, draft))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.state, "failed");
+    assert_eq!(row.last_error.as_deref(), Some("Invalid To header"));
+}
+
+#[tokio::test]
+async fn drafts_follow_gmail_in_both_directions() {
+    use flymail_store::{compose, ops};
+    let f = fixture().await;
+    with_inbox(&f).await;
+    let account = f.sync.account;
+    let draft = new_draft(&f, None).await;
+    f.store
+        .write(move |tx| ops::enqueue_draft_upload(tx, account, draft, 0))
+        .await
+        .unwrap();
+    Mock::given(method("POST"))
+        .and(path("/upload/gmail/v1/users/me/drafts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "r1", "message": {"id": "d1", "threadId": "t9"}
+        })))
+        .expect(1)
+        .mount(&f.server)
+        .await;
+    f.sync.drain().await.unwrap();
+
+    // Edited on the web: a new message takes the place of the old one.
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/history"))
+        .and(query_param("startHistoryId", "100"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "historyId": "150",
+            "history": [
+                {"messagesDeleted": [{"message": {"id": "d1", "threadId": "t9"}}]},
+                {"messagesAdded": [{"message": {"id": "d2", "threadId": "t9"}}]}
+            ]
+        })))
+        .mount(&f.server)
+        .await;
+    mount_json(
+        &f.server,
+        "/gmail/v1/users/me/drafts/r1",
+        json!({"id": "r1", "message": {"id": "d2", "threadId": "t9"}}),
+    )
+    .await;
+    let mut edited = meta(
+        "d2",
+        "t9",
+        &["DRAFT"],
+        "me@gmail.com",
+        "Nuovo oggetto",
+        t(6),
+    );
+    let html = "<p>Testo dal web<script>x()</script></p><div class=\"gmail_quote\">vecchio</div>";
+    edited["payload"]["parts"][1]["body"] =
+        json!({"size": html.len(), "data": URL_SAFE_NO_PAD.encode(html)});
+    mount_json(&f.server, "/gmail/v1/users/me/messages/d2", edited).await;
+    f.sync.run_once().await.unwrap();
+    let row = f
+        .store
+        .read(move |c| compose::get_draft(c, draft))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.subject, "Nuovo oggetto");
+    assert!(row.body_html.contains("Testo dal web") && !row.body_html.contains("script"));
+    assert!(row.quote_html.contains("vecchio"));
+    assert_eq!(row.remote_message_id.as_deref(), Some("d2"));
+}

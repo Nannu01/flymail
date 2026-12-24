@@ -45,6 +45,8 @@ pub struct AccountRow {
     pub status: String,
     pub status_detail: Option<String>,
     pub sort_order: i64,
+    pub signature_new: Option<i64>,
+    pub signature_reply: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -101,11 +103,13 @@ fn account_from_row(r: &Row<'_>) -> rusqlite::Result<AccountRow> {
         status: r.get(6)?,
         status_detail: r.get(7)?,
         sort_order: r.get(8)?,
+        signature_new: r.get(9)?,
+        signature_reply: r.get(10)?,
     })
 }
 
-const ACCOUNT_COLUMNS: &str =
-    "id, provider, email, display_name, label, color, status, status_detail, sort_order";
+const ACCOUNT_COLUMNS: &str = "id, provider, email, display_name, label, color, status,
+    status_detail, sort_order, default_signature_new_id, default_signature_reply_id";
 
 pub fn list_accounts(conn: &Connection) -> Result<Vec<AccountRow>> {
     let mut stmt = conn.prepare(&format!(
@@ -235,13 +239,21 @@ pub fn sync_labels(
     account: i64,
     labels: &[LabelRecord],
 ) -> Result<HashMap<String, i64>> {
+    // The server's counts do not include local changes still in the queue.
+    let pending: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pending_ops WHERE account_id = ?1 AND kind = 'set_labels'
+                         AND state IN ('queued', 'running'))",
+        [account],
+        |r| r.get(0),
+    )?;
     for l in labels {
         tx.execute(
             "INSERT INTO folders (account_id, kind, remote_id, name, role, color, hidden,
                                   total_count, unread_count)
              VALUES (?1, 'label', ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT (account_id, remote_id) DO UPDATE SET
-               name = ?3, role = ?4, color = ?5, hidden = ?6, total_count = ?7, unread_count = ?8",
+               name = ?3, role = ?4, color = ?5, hidden = ?6,
+               total_count = iif(?9, total_count, ?7), unread_count = iif(?9, unread_count, ?8)",
             params![
                 account,
                 l.remote_id,
@@ -250,7 +262,8 @@ pub fn sync_labels(
                 l.color,
                 l.hidden,
                 l.total,
-                l.unread
+                l.unread,
+                pending
             ],
         )?;
     }
@@ -555,6 +568,32 @@ pub fn set_message_labels(
     )?;
     set_folders(tx, id, labels, folders)?;
     Ok(Some(thread))
+}
+
+/// Stores the complete Gmail label set of a message (`UNREAD` and `STARRED` included). Returns
+/// the thread to refresh, or `None` if the message is not cached.
+pub fn store_labels(
+    tx: &Transaction<'_>,
+    account: i64,
+    remote_id: &str,
+    labels: &[String],
+    folders: &HashMap<String, i64>,
+) -> Result<Option<i64>> {
+    let has = |l: &str| labels.iter().any(|x| x == l);
+    let mut kept: Vec<String> = labels.iter().filter(|l| *l != "UNREAD").cloned().collect();
+    // "Tutti i messaggi" leaves Trash and Spam out.
+    if !has("TRASH") && !has("SPAM") {
+        kept.push("__ALL__".to_owned());
+    }
+    set_message_labels(
+        tx,
+        account,
+        remote_id,
+        &kept,
+        !has("UNREAD"),
+        has("STARRED"),
+        folders,
+    )
 }
 
 fn message_ids(conn: &Connection, account: i64, remote_id: &str) -> Result<Option<(i64, i64)>> {

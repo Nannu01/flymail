@@ -53,6 +53,27 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::mail::preview_attachment,
         commands::mail::list_images_allowed,
         commands::mail::remove_images_allowed,
+        commands::compose::act_on_threads,
+        commands::compose::undo_actions,
+        commands::compose::labels_of_threads,
+        commands::compose::create_draft,
+        commands::compose::open_draft_message,
+        commands::compose::get_draft,
+        commands::compose::list_drafts,
+        commands::compose::save_draft,
+        commands::compose::discard_draft,
+        commands::compose::send_draft,
+        commands::compose::cancel_send,
+        commands::compose::add_draft_file,
+        commands::compose::suggest_addresses,
+        commands::compose::list_signatures,
+        commands::compose::save_signature,
+        commands::compose::delete_signature,
+        commands::compose::set_account_signatures,
+        commands::compose::list_templates,
+        commands::compose::save_template,
+        commands::compose::delete_template,
+        commands::compose::template_used,
         commands::accounts::google_client_info,
         commands::accounts::save_google_client,
         commands::accounts::connect_google,
@@ -156,7 +177,27 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!());
+        .on_window_event(|window, event| {
+            // Coming back to the window: look for news at once.
+            if let tauri::WindowEvent::Focused(true) = event
+                && let Some(mail) = window.state::<AppState>().mail.get()
+            {
+                mail.wake(None);
+            }
+        })
+        .build(tauri::generate_context!())
+        .map(|app| {
+            app.run(|app, event| {
+                if let tauri::RunEvent::Exit = event
+                    && let Some(mail) = app.state::<AppState>().mail.get()
+                {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                    tauri::async_runtime::block_on(mail.finish_sending());
+                }
+            });
+        });
 
     if let Err(e) = result {
         tracing::error!(error = %e, "Flymail stopped with an error");

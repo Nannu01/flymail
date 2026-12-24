@@ -2,6 +2,7 @@
 //! sanitization and the Smart Inbox classifier.
 
 pub mod classify;
+pub mod compose;
 pub mod gmail;
 pub mod headers;
 pub mod imap;

@@ -58,6 +58,41 @@ export const commands = {
 	previewAttachment: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<FilePreview>("preview_attachment", { id }, options),
 	listImagesAllowed: (options?: InvokeOptions) => __TAURI_INVOKE<ImagesAllowed[]>("list_images_allowed", undefined, options),
 	removeImagesAllowed: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_images_allowed", { id }, options),
+	/**  Applies an action to conversations. Returns the operations, for `undo_actions`. */
+	actOnThreads: (threads: Id[], action: ThreadAction, options?: InvokeOptions) => __TAURI_INVOKE<Id[]>("act_on_threads", { threads, action }, options),
+	undoActions: (operations: Id[], options?: InvokeOptions) => __TAURI_INVOKE<null>("undo_actions", { operations }, options),
+	labelsOfThreads: (threads: Id[], options?: InvokeOptions) => __TAURI_INVOKE<LabelUse[]>("labels_of_threads", { threads }, options),
+	/**  Starts a message: new, or from another one (`source`). */
+	createDraft: (mode: DraftMode, source: Id | null, account: Id | null, to: Address_Deserialize[], when: string, options?: InvokeOptions) => __TAURI_INVOKE<Draft_Serialize>("create_draft", { mode, source, account, to, when }, options),
+	/**  Opens in the editor the draft shown by a message of the Drafts folder. */
+	openDraftMessage: (message: Id, options?: InvokeOptions) => __TAURI_INVOKE<Draft_Serialize>("open_draft_message", { message }, options),
+	getDraft: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<Draft_Serialize>("get_draft", { id }, options),
+	/**  The messages being written or waiting to leave, without their text. */
+	listDrafts: (options?: InvokeOptions) => __TAURI_INVOKE<Draft_Serialize[]>("list_drafts", undefined, options),
+	/**  Saves the text and, after a pause, uploads it to Gmail. */
+	saveDraft: (draft: DraftInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_draft", { draft }, options),
+	/**  Deletes a draft, here and on Gmail. */
+	discardDraft: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("discard_draft", { id }, options),
+	/**  Sends a draft: at `at` (milliseconds), or after the time to undo. Returns when it leaves. */
+	sendDraft: (id: Id, at: Millis | null, options?: InvokeOptions) => __TAURI_INVOKE<Millis>("send_draft", { id, at }, options),
+	/**  Takes back a message that has not left yet. False if it is too late. */
+	cancelSend: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("cancel_send", { id }, options),
+	/**  Stores a file to attach (`data` in base64). */
+	addDraftFile: (filename: string, mime: string, data: string, options?: InvokeOptions) => __TAURI_INVOKE<DraftFile_Serialize>("add_draft_file", { filename, mime, data }, options),
+	/**  Addresses for the recipient fields, the most used first. */
+	suggestAddresses: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<Address_Serialize[]>("suggest_addresses", { text }, options),
+	listSignatures: (options?: InvokeOptions) => __TAURI_INVOKE<Signature[]>("list_signatures", undefined, options),
+	/**  Creates or updates a signature. Returns its id. */
+	saveSignature: (signature: Signature, options?: InvokeOptions) => __TAURI_INVOKE<Id>("save_signature", { signature }, options),
+	deleteSignature: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_signature", { id }, options),
+	/**  The signatures an account uses for new messages and for replies. */
+	setAccountSignatures: (account: Id, new: Id | null, reply: Id | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_account_signatures", { account, new, reply }, options),
+	listTemplates: (options?: InvokeOptions) => __TAURI_INVOKE<Template_Serialize[]>("list_templates", undefined, options),
+	/**  Creates or updates a template. Returns its id. */
+	saveTemplate: (template: Template_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Id>("save_template", { template }, options),
+	deleteTemplate: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_template", { id }, options),
+	/**  Keeps the most used templates first. */
+	templateUsed: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("template_used", { id }, options),
 	googleClientInfo: (options?: InvokeOptions) => __TAURI_INVOKE<GoogleClientInfo_Serialize>("google_client_info", undefined, options),
 	/**  Saves the OAuth client of the user's Google Cloud project (`docs/SETUP_GOOGLE.md`). */
 	saveGoogleClient: (clientId: string, clientSecret: string, options?: InvokeOptions) => __TAURI_INVOKE<GoogleClientInfo_Serialize>("save_google_client", { clientId, clientSecret }, options),
@@ -93,6 +128,9 @@ export type Account_Deserialize = {
 	/**  `syncing`, `ok`, `offline`, `error` or `auth_required`. */
 	status: string,
 	statusDetail?: string | null,
+	/**  Signatures for new messages and for replies and forwards. */
+	signatureNew?: Id | null,
+	signatureReply?: Id | null,
 };
 
 export type Account_Serialize = {
@@ -106,6 +144,9 @@ export type Account_Serialize = {
 	/**  `syncing`, `ok`, `offline`, `error` or `auth_required`. */
 	status: string,
 	statusDetail: string | null,
+	/**  Signatures for new messages and for replies and forwards. */
+	signatureNew: Id | null,
+	signatureReply: Id | null,
 };
 
 /**  A mailbox: `"Mario Rossi" <mario@example.com>`. */
@@ -257,6 +298,33 @@ export type CommandError = {
 	message: string,
 };
 
+/**  Settings → Composition. */
+export type ComposeSettings = ComposeSettings_Serialize | ComposeSettings_Deserialize;
+
+/**  Settings → Composition. */
+export type ComposeSettings_Deserialize = {
+	/**  Seconds to change one's mind after "Invia" (0–30). */
+	undoSeconds?: number,
+	/**  New windows open full screen. */
+	fullScreen?: boolean,
+	/**  Ask before sending a message that mentions an attachment without having one. */
+	attachmentReminder?: boolean,
+	/**  Point out recipients outside the account's domain when replying to all. */
+	externalWarning?: boolean,
+};
+
+/**  Settings → Composition. */
+export type ComposeSettings_Serialize = {
+	/**  Seconds to change one's mind after "Invia" (0–30). */
+	undoSeconds: number,
+	/**  New windows open full screen. */
+	fullScreen: boolean,
+	/**  Ask before sending a message that mentions an attachment without having one. */
+	attachmentReminder: boolean,
+	/**  Point out recipients outside the account's domain when replying to all. */
+	externalWarning: boolean,
+};
+
 export type Cursor = {
 	at: number,
 	id: Id,
@@ -276,6 +344,111 @@ export type DbFailureReason = "keyMissing" | "wrongKey" | "tooNew" | "keychainUn
 
 export type Density = "comfortable" | "compact";
 
+export type Draft = Draft_Serialize | Draft_Deserialize;
+
+export type DraftFile = DraftFile_Serialize | DraftFile_Deserialize;
+
+export type DraftFile_Deserialize = {
+	key: string,
+	/**  An attachment of the forwarded message. */
+	attachmentId?: Id | null,
+	filename: string,
+	mime: string,
+	size: number,
+};
+
+export type DraftFile_Serialize = {
+	key: string,
+	/**  An attachment of the forwarded message. */
+	attachmentId: Id | null,
+	filename: string,
+	mime: string,
+	size: number,
+};
+
+/**  What the editor saves. */
+export type DraftInput = DraftInput_Serialize | DraftInput_Deserialize;
+
+/**  What the editor saves. */
+export type DraftInput_Deserialize = {
+	id: Id,
+	accountId: Id,
+	to: Address_Deserialize[],
+	cc: Address_Deserialize[],
+	bcc: Address_Deserialize[],
+	subject: string,
+	bodyHtml: string,
+	/**  False when the user took the quoted text out. */
+	keepQuote: boolean,
+	attachments: DraftFile_Deserialize[],
+	signatureId?: Id | null,
+};
+
+/**  What the editor saves. */
+export type DraftInput_Serialize = {
+	id: Id,
+	accountId: Id,
+	to: Address_Serialize[],
+	cc: Address_Serialize[],
+	bcc: Address_Serialize[],
+	subject: string,
+	bodyHtml: string,
+	/**  False when the user took the quoted text out. */
+	keepQuote: boolean,
+	attachments: DraftFile_Serialize[],
+	signatureId: Id | null,
+};
+
+export type DraftMode = "new" | "reply" | "replyAll" | "forward";
+
+export type Draft_Deserialize = {
+	id: Id,
+	accountId: Id,
+	mode: DraftMode,
+	to: Address_Deserialize[],
+	cc: Address_Deserialize[],
+	bcc: Address_Deserialize[],
+	subject: string,
+	/**  Empty in lists. */
+	bodyHtml: string,
+	/**  The quoted original, ready to show. Empty in lists. */
+	quoteHtml: string,
+	attachments: DraftFile_Deserialize[],
+	signatureId?: Id | null,
+	/**  `editing`, `queued`, `sending` or `failed`. */
+	state: string,
+	/**  When a queued message leaves (milliseconds). */
+	sendAt?: number | null,
+	updatedAt: number,
+	lastError?: string | null,
+	/**  Gmail has a copy. */
+	synced: boolean,
+};
+
+export type Draft_Serialize = {
+	id: Id,
+	accountId: Id,
+	mode: DraftMode,
+	to: Address_Serialize[],
+	cc: Address_Serialize[],
+	bcc: Address_Serialize[],
+	subject: string,
+	/**  Empty in lists. */
+	bodyHtml: string,
+	/**  The quoted original, ready to show. Empty in lists. */
+	quoteHtml: string,
+	attachments: DraftFile_Serialize[],
+	signatureId: Id | null,
+	/**  `editing`, `queued`, `sending` or `failed`. */
+	state: string,
+	/**  When a queued message leaves (milliseconds). */
+	sendAt: number | null,
+	updatedAt: number,
+	lastError: string | null,
+	/**  Gmail has a copy. */
+	synced: boolean,
+};
+
 export type ErrorKind = 
 /**  The local database could not be opened (see `DatabaseInfo` for details). */
 "databaseUnavailable" | "database" | 
@@ -287,6 +460,8 @@ export type ErrorKind =
 "notFound" | 
 /**  The request is malformed (e.g. an empty account name). */
 "invalid" | 
+/**  More attachments than a message can carry. */
+"tooLarge" | 
 /**  The network or the provider failed; retrying later may work. */
 "network" | 
 /**  The account cannot be reached until it is reconnected. */
@@ -341,6 +516,35 @@ export type Folder_Serialize = {
 	hidden: boolean,
 	total: number,
 	unread: number,
+};
+
+/**  Settings → Gestures. */
+export type GestureSettings = GestureSettings_Serialize | GestureSettings_Deserialize;
+
+/**  Settings → Gestures. */
+export type GestureSettings_Deserialize = {
+	enabled?: boolean,
+	rightShort?: SwipeAction,
+	rightLong?: SwipeAction,
+	leftShort?: SwipeAction,
+	leftLong?: SwipeAction,
+	/**  Multiplies the distance to travel: 0.6 (sensitive) ..= 1.6 (firm). */
+	distance?: number | null,
+	/**  Swipe by dragging with the mouse too. */
+	mouse?: boolean,
+};
+
+/**  Settings → Gestures. */
+export type GestureSettings_Serialize = {
+	enabled: boolean,
+	rightShort: SwipeAction,
+	rightLong: SwipeAction,
+	leftShort: SwipeAction,
+	leftLong: SwipeAction,
+	/**  Multiplies the distance to travel: 0.6 (sensitive) ..= 1.6 (firm). */
+	distance: number | null,
+	/**  Swipe by dragging with the mouse too. */
+	mouse: boolean,
 };
 
 export type GoogleClientInfo = GoogleClientInfo_Serialize | GoogleClientInfo_Deserialize;
@@ -412,6 +616,13 @@ export type InstallProgress_Deserialize = { event: "started"; totalBytes?: numbe
 
 export type InstallProgress_Serialize = { event: "started"; totalBytes: number | null } | { event: "progress"; downloadedBytes: number } | { event: "installing" };
 
+/**  How many of some conversations have a label. */
+export type LabelUse = {
+	/**  `remoteId` of the folder. */
+	label: string,
+	threads: number,
+};
+
 export type Message = Message_Serialize | Message_Deserialize;
 
 export type MessageBody = {
@@ -472,6 +683,9 @@ export type Message_Serialize = {
 	categoryReason: string | null,
 	attachments: Attachment_Serialize[],
 };
+
+/**  A moment, in milliseconds since the epoch. */
+export type Millis = number;
 
 /**  Accent color as OKLCH components. */
 export type OklchColor = {
@@ -565,6 +779,10 @@ export type Settings_Deserialize = {
 	inbox?: InboxSettings_Deserialize,
 	privacy?: PrivacySettings_Deserialize,
 	updates?: UpdateSettings_Deserialize,
+	gestures?: GestureSettings_Deserialize,
+	compose?: ComposeSettings_Deserialize,
+	/**  Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16). */
+	shortcuts?: Shortcuts_Deserialize,
 };
 
 /**  All user settings. */
@@ -573,7 +791,41 @@ export type Settings_Serialize = {
 	inbox: InboxSettings_Serialize,
 	privacy: PrivacySettings_Serialize,
 	updates: UpdateSettings_Serialize,
+	gestures: GestureSettings_Serialize,
+	compose: ComposeSettings_Serialize,
+	/**  Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16). */
+	shortcuts: Shortcuts_Serialize,
 };
+
+export type Shortcut = {
+	action: string,
+	keys: string,
+};
+
+/**  Reassigned shortcuts, stored as one value. */
+export type Shortcuts = Shortcuts_Serialize | Shortcuts_Deserialize;
+
+/**  Reassigned shortcuts, stored as one value. */
+export type Shortcuts_Deserialize = {
+	custom?: Shortcut[],
+};
+
+/**  Reassigned shortcuts, stored as one value. */
+export type Shortcuts_Serialize = {
+	custom: Shortcut[],
+};
+
+export type Signature = {
+	/**  0 for a new one. */
+	id: Id,
+	name: string,
+	bodyHtml: string,
+	/**  In replies: above the quoted text instead of below it. */
+	aboveQuote: boolean,
+};
+
+/**  What a swipe on a message does (`docs/UI_SPEC.md` §4.3). */
+export type SwipeAction = "none" | "toggleRead" | "archive" | "trash" | "toggleStar" | "move" | "label" | "spam" | "category";
 
 /**  Event payloads (frontend: `listen("mail-changed", …)`). */
 export type SyncProgress = {
@@ -584,11 +836,39 @@ export type SyncProgress = {
 	total: number,
 };
 
+export type Template = Template_Serialize | Template_Deserialize;
+
+export type Template_Deserialize = {
+	/**  0 for a new one. */
+	id: Id,
+	name: string,
+	subject: string,
+	bodyHtml: string,
+	attachments: DraftFile_Deserialize[],
+	/**  Account to write from; the current one if missing. */
+	accountId?: Id | null,
+};
+
+export type Template_Serialize = {
+	/**  0 for a new one. */
+	id: Id,
+	name: string,
+	subject: string,
+	bodyHtml: string,
+	attachments: DraftFile_Serialize[],
+	/**  Account to write from; the current one if missing. */
+	accountId: Id | null,
+};
+
 export type ThemePreference = 
 /**  Follows the operating system, also while the app is open. */
 "system" | "light" | "dark";
 
 export type Thread = Thread_Serialize | Thread_Deserialize;
+
+export type ThreadAction = { kind: "archive" } | { kind: "trash" } | { kind: "spam" } | { kind: "toInbox" } | { kind: "read" } | { kind: "unread" } | { kind: "star" } | { kind: "unstar" } | 
+/**  `label` is a folder's `remoteId`. */
+{ kind: "moveTo"; label: string } | { kind: "addLabel"; label: string } | { kind: "removeLabel"; label: string };
 
 export type ThreadDetail = ThreadDetail_Serialize | ThreadDetail_Deserialize;
 

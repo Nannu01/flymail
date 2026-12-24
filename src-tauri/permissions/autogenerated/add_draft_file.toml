@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-draft-file"
+description = "Enables the add_draft_file command without any pre-configured scope."
+commands.allow = ["add_draft_file"]
+
+[[permission]]
+identifier = "deny-add-draft-file"
+description = "Denies the add_draft_file command without any pre-configured scope."
+commands.deny = ["add_draft_file"]

@@ -19,6 +19,93 @@ pub struct Settings {
     pub inbox: InboxSettings,
     pub privacy: PrivacySettings,
     pub updates: UpdateSettings,
+    pub gestures: GestureSettings,
+    pub compose: ComposeSettings,
+    /// Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16).
+    pub shortcuts: Shortcuts,
+}
+
+/// Reassigned shortcuts, stored as one value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Shortcuts {
+    pub custom: Vec<Shortcut>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Shortcut {
+    pub action: String,
+    pub keys: String,
+}
+
+/// What a swipe on a message does (`docs/UI_SPEC.md` §4.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SwipeAction {
+    None,
+    ToggleRead,
+    Archive,
+    Trash,
+    ToggleStar,
+    Move,
+    Label,
+    Spam,
+    Category,
+}
+
+/// Settings → Gestures.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GestureSettings {
+    pub enabled: bool,
+    pub right_short: SwipeAction,
+    pub right_long: SwipeAction,
+    pub left_short: SwipeAction,
+    pub left_long: SwipeAction,
+    /// Multiplies the distance to travel: 0.6 (sensitive) ..= 1.6 (firm).
+    pub distance: f64,
+    /// Swipe by dragging with the mouse too.
+    pub mouse: bool,
+}
+
+impl Default for GestureSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            right_short: SwipeAction::ToggleRead,
+            right_long: SwipeAction::ToggleStar,
+            left_short: SwipeAction::Archive,
+            left_long: SwipeAction::Trash,
+            distance: 1.0,
+            mouse: false,
+        }
+    }
+}
+
+/// Settings → Composition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ComposeSettings {
+    /// Seconds to change one's mind after "Invia" (0–30).
+    pub undo_seconds: u8,
+    /// New windows open full screen.
+    pub full_screen: bool,
+    /// Ask before sending a message that mentions an attachment without having one.
+    pub attachment_reminder: bool,
+    /// Point out recipients outside the account's domain when replying to all.
+    pub external_warning: bool,
+}
+
+impl Default for ComposeSettings {
+    fn default() -> Self {
+        Self {
+            undo_seconds: 10,
+            full_screen: false,
+            attachment_reminder: true,
+            external_warning: false,
+        }
+    }
 }
 
 /// What to do with the remote images of messages (`docs/SECURITY.md` §4).
@@ -240,6 +327,12 @@ impl Settings {
             1.0
         };
         a.preview_lines = a.preview_lines.min(2);
+        self.compose.undo_seconds = self.compose.undo_seconds.min(30);
+        self.gestures.distance = if self.gestures.distance.is_finite() {
+            self.gestures.distance.clamp(0.6, 1.6)
+        } else {
+            1.0
+        };
         self.inbox.per_section = self.inbox.per_section.clamp(3, 20);
         self
     }
@@ -354,7 +447,16 @@ mod tests {
                 "remoteImages": "block",
                 "avatars": { "gravatar": false, "libravatar": true, "bimi": true, "favicon": false }
             },
-            "updates": { "autoCheck": false }
+            "updates": { "autoCheck": false },
+            "gestures": {
+                "enabled": true, "rightShort": "toggleRead", "rightLong": "spam",
+                "leftShort": "archive", "leftLong": "none", "distance": 1.2, "mouse": true
+            },
+            "compose": {
+                "undoSeconds": 20, "fullScreen": true, "attachmentReminder": false,
+                "externalWarning": true
+            },
+            "shortcuts": { "custom": [{ "action": "archive", "keys": "y" }] }
         });
         let parsed: Settings = serde_json::from_value(from_frontend.clone()).unwrap();
         assert_eq!(parsed.appearance.theme, ThemePreference::Dark);

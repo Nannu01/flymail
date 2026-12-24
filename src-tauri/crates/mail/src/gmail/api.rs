@@ -212,6 +212,20 @@ pub struct HistoryPage {
     pub history_id: String,
 }
 
+/// A draft: its own id and the message that holds its current text.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Draft {
+    pub id: String,
+    pub message: MessageRef,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DraftList {
+    drafts: Option<Vec<Draft>>,
+    next_page_token: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 struct AttachmentData {
     data: String,
@@ -269,7 +283,7 @@ pub fn decode_base64url(data: &str) -> Result<Vec<u8>, GmailError> {
         .map_err(|e| GmailError::Decode(format!("base64: {e}")))
 }
 
-/// A request to retry safely, or not: sending twice would deliver the message twice.
+/// Body of a request.
 #[derive(Clone)]
 enum Payload {
     None,
@@ -515,6 +529,146 @@ impl GmailClient {
         decode_base64url(&data.data)
     }
 
+    /// Adds and removes labels on up to 1000 messages.
+    pub async fn batch_modify(
+        &self,
+        ids: &[&str],
+        add: &[String],
+        remove: &[String],
+    ) -> Result<(), GmailError> {
+        let json = serde_json::json!({
+            "ids": ids, "addLabelIds": add, "removeLabelIds": remove
+        });
+        self.request(
+            Method::POST,
+            self.url("messages/batchModify"),
+            Payload::Json(json),
+            cost::BATCH_MODIFY,
+            true,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Adds and removes labels on one message.
+    pub async fn modify(
+        &self,
+        id: &str,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<(), GmailError> {
+        let mut url = self.message_url(id);
+        url.path_segments_mut().expect("base URL").push("modify");
+        let json = serde_json::json!({ "addLabelIds": add, "removeLabelIds": remove });
+        self.request(
+            Method::POST,
+            url,
+            Payload::Json(json),
+            cost::LABEL_WRITE,
+            true,
+        )
+        .await?;
+        Ok(())
+    }
+
+    fn upload_url(&self, path: &str) -> Url {
+        let mut url = self.url(path);
+        let full = format!("/upload{}", url.path());
+        url.set_path(&full);
+        url.query_pairs_mut().append_pair("uploadType", "multipart");
+        url
+    }
+
+    /// Sends a message, in the given conversation. The answer may be lost after the message
+    /// has left: network errors here do not mean it was not sent.
+    pub async fn send(&self, mime: &[u8], thread: Option<&str>) -> Result<(), GmailError> {
+        let meta = thread.map_or_else(
+            || serde_json::json!({}),
+            |t| serde_json::json!({ "threadId": t }),
+        );
+        self.request(
+            Method::POST,
+            self.upload_url("messages/send"),
+            multipart(&meta, mime),
+            cost::SEND,
+            false,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Creates a draft, or replaces the content of `existing`.
+    pub async fn save_draft(
+        &self,
+        existing: Option<&str>,
+        mime: &[u8],
+        thread: Option<&str>,
+    ) -> Result<Draft, GmailError> {
+        let message = thread.map_or_else(
+            || serde_json::json!({}),
+            |t| serde_json::json!({ "threadId": t }),
+        );
+        let meta = serde_json::json!({ "message": message });
+        let (method, path, repeatable) = match existing {
+            Some(id) => (Method::PUT, format!("drafts/{id}"), true),
+            None => (Method::POST, "drafts".to_owned(), false),
+        };
+        let body = self
+            .request(
+                method,
+                self.upload_url(&path),
+                multipart(&meta, mime),
+                cost::DRAFT,
+                repeatable,
+            )
+            .await?;
+        decode(&body)
+    }
+
+    pub async fn delete_draft(&self, id: &str) -> Result<(), GmailError> {
+        self.request(
+            Method::DELETE,
+            self.url(&format!("drafts/{id}")),
+            Payload::None,
+            cost::DRAFT,
+            true,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// The current message of a draft.
+    pub async fn draft(&self, id: &str) -> Result<Draft, GmailError> {
+        let mut url = self.url(&format!("drafts/{id}"));
+        url.query_pairs_mut().append_pair("format", "minimal");
+        self.get(url, cost::GET).await
+    }
+
+    /// The draft whose current message is `message`.
+    pub async fn find_draft(&self, message: &str) -> Result<Option<Draft>, GmailError> {
+        let mut page: Option<String> = None;
+        loop {
+            let mut url = self.url("drafts");
+            {
+                let mut q = url.query_pairs_mut();
+                q.append_pair("maxResults", "500");
+                if let Some(token) = &page {
+                    q.append_pair("pageToken", token);
+                }
+            }
+            let list: DraftList = self.get(url, cost::LIST).await?;
+            let found = list
+                .drafts
+                .into_iter()
+                .flatten()
+                .find(|d| d.message.id == message);
+            if found.is_some() || list.next_page_token.is_none() {
+                return Ok(found);
+            }
+            page = list.next_page_token;
+        }
+    }
+
     /// Changes since `start` (all types). A 404 means the id is too old.
     pub async fn history(
         &self,
@@ -543,6 +697,22 @@ impl GmailClient {
             other => other,
         }
     }
+}
+
+/// A `multipart/related` upload: the JSON resource, then the message.
+fn multipart(meta: &serde_json::Value, mime: &[u8]) -> Payload {
+    let boundary = format!("flymail-{}", crate::compose::random_id());
+    let mut body = format!(
+        "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n\
+         --{boundary}\r\nContent-Type: message/rfc822\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(mime);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    Payload::Upload(
+        format!("multipart/related; boundary={boundary}"),
+        body.into(),
+    )
 }
 
 type Answer = (u16, Option<Duration>, bytes::Bytes);

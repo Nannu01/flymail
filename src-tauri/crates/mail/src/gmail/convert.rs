@@ -2,6 +2,7 @@
 
 use flymail_core::mail::{AttachmentKind, Category, CategorySource};
 use flymail_store::mail::{AttachmentRecord, MessageRecord, SenderFacts};
+use flymail_store::ops::Change;
 
 use super::api::{Message, Part};
 use crate::classify::{self, Input};
@@ -34,6 +35,24 @@ impl Prepared {
         self.record.category = decision.category;
         self.record.category_source = decision.source;
         self.record.category_reason = Some(decision.reason);
+    }
+
+    /// Applies a local change the server does not know yet.
+    pub(super) fn apply(&mut self, change: &Change) {
+        let r = &mut self.record;
+        r.labels.retain(|l| l != ALL_MAIL);
+        if !r.is_read {
+            r.labels.push("UNREAD".into());
+        }
+        change.apply(&mut r.labels);
+        let has = |l: &str| r.labels.iter().any(|x| x == l);
+        r.is_read = !has("UNREAD");
+        r.is_starred = has("STARRED");
+        let hidden = has("TRASH") || has("SPAM");
+        r.labels.retain(|l| l != "UNREAD");
+        if !hidden {
+            r.labels.push(ALL_MAIL.to_owned());
+        }
     }
 }
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-draft-message"
+description = "Enables the open_draft_message command without any pre-configured scope."
+commands.allow = ["open_draft_message"]
+
+[[permission]]
+identifier = "deny-open-draft-message"
+description = "Denies the open_draft_message command without any pre-configured scope."
+commands.deny = ["open_draft_message"]
