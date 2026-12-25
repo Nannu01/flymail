@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use flymail_contacts::avatar::{AvatarFetcher, Lookup, brand_domain};
 use flymail_core::settings::AvatarSources;
-use flymail_store::{Store, StoreError, mail as repo};
+use flymail_store::{Store, StoreError, contacts, mail as repo};
 use tokio::sync::Semaphore;
 
 const PARALLEL: usize = 4;
@@ -37,14 +37,23 @@ impl AvatarService {
     /// The WebP picture for an address, or `None` (the UI shows the initials).
     pub async fn get(&self, store: &Store, email: &str) -> Result<Option<Vec<u8>>, StoreError> {
         let address = email.to_owned();
-        let (sources, kind) = store
+        let (sources, kind, own) = store
             .read(move |c| {
                 let settings = flymail_store::settings::load(c)?;
-                Ok((settings.privacy.avatars, repo::sender_kind(c, &address)?))
+                let own = contacts::photo_of(c, &address)?;
+                Ok((
+                    settings.privacy.avatars,
+                    repo::sender_kind(c, &address)?,
+                    own,
+                ))
             })
             .await?;
         if !kind.trusted {
             return Ok(None);
+        }
+        // The picture in the user's contacts comes first, and asks nobody.
+        if own.is_some() {
+            return Ok(own);
         }
         let email = email.to_lowercase();
         let fetcher = self.fetcher.get_or_init(AvatarFetcher::new);

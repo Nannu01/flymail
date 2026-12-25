@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dav-servers"
+description = "Enables the dav_servers command without any pre-configured scope."
+commands.allow = ["dav_servers"]
+
+[[permission]]
+identifier = "deny-dav-servers"
+description = "Denies the dav_servers command without any pre-configured scope."
+commands.deny = ["dav_servers"]

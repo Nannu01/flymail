@@ -236,7 +236,18 @@ async fn avatar<R: Runtime>(app: AppHandle<R>, path: String) -> Reply {
     let Ok(store) = state.store() else {
         return status(StatusCode::SERVICE_UNAVAILABLE);
     };
-    match state.avatars.get(store, &email).await {
+    let found = match email.strip_prefix("contact:") {
+        Some(id) => {
+            let Ok(id) = id.parse::<i64>() else {
+                return status(StatusCode::BAD_REQUEST);
+            };
+            store
+                .read(move |c| flymail_store::contacts::photo(c, id))
+                .await
+        }
+        None => state.avatars.get(store, &email).await,
+    };
+    match found {
         Ok(Some(webp)) => image(webp, "image/webp"),
         Ok(None) => status(StatusCode::NOT_FOUND),
         Err(e) => {

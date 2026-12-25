@@ -42,6 +42,15 @@ pub struct Account {
     pub signature_reply: Option<Id>,
     /// A server of this account uses the legacy TLS mode.
     pub legacy: bool,
+    /// `auto`, `letter`, `photo` or `icon:<name>`.
+    pub icon: String,
+    /// Pictures as `data:` URLs: the user's own, and the provider's (Google, iCloud).
+    pub photo: Option<String>,
+    pub provider_photo: Option<String>,
+}
+
+fn data_url(webp: &[u8]) -> String {
+    format!("data:image/webp;base64,{}", BASE64.encode(webp))
 }
 
 impl From<repo::AccountRow> for Account {
@@ -58,6 +67,9 @@ impl From<repo::AccountRow> for Account {
             signature_new: a.signature_new.map(Id),
             signature_reply: a.signature_reply.map(Id),
             legacy: a.legacy,
+            icon: a.icon,
+            photo: a.photo.as_deref().map(data_url),
+            provider_photo: a.provider_photo.as_deref().map(data_url),
         }
     }
 }

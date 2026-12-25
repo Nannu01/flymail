@@ -29,6 +29,7 @@ use tokio::sync::Notify;
 use zeroize::Zeroizing;
 
 use crate::error::{self, CommandError, ErrorKind};
+use crate::pim::{Pim, Sources};
 use crate::state;
 
 /// Names of the passwords in the keychain.
@@ -63,8 +64,8 @@ pub struct SyncProgress {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct AccountEvent {
-    account_id: i64,
+pub struct AccountEvent {
+    pub account_id: i64,
 }
 
 /// Something of a draft changed, or a message left.
@@ -78,10 +79,20 @@ struct SentEvent {
 /// The server refused a change, which was undone.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct RefusedEvent {
+pub struct RefusedEvent {
     account_id: i64,
     draft_id: Option<i64>,
     detail: String,
+}
+
+impl RefusedEvent {
+    pub fn about(account_id: i64, detail: String) -> Self {
+        Self {
+            account_id,
+            draft_id: None,
+            detail,
+        }
+    }
 }
 
 struct Worker {
@@ -89,7 +100,7 @@ struct Worker {
     wake: Arc<Notify>,
     /// New operations in the queue.
     outbox: Arc<Notify>,
-    tasks: [tauri::async_runtime::JoinHandle<()>; 3],
+    tasks: Vec<tauri::async_runtime::JoinHandle<()>>,
 }
 
 pub struct Supervisor {
@@ -97,6 +108,7 @@ pub struct Supervisor {
     store: Store,
     workers: Mutex<HashMap<i64, Worker>>,
     progress: Arc<Mutex<HashMap<i64, SyncProgress>>>,
+    pim: Arc<Pim>,
 }
 
 impl std::fmt::Debug for Supervisor {
@@ -147,11 +159,17 @@ pub fn load_google_client() -> Result<Option<ClientCredentials>, CommandError> {
 impl Supervisor {
     pub fn new(app: AppHandle, store: Store) -> Arc<Self> {
         Arc::new(Self {
+            pim: Pim::new(app.clone()),
             app,
             store,
             workers: Mutex::default(),
             progress: Arc::default(),
         })
+    }
+
+    /// Calendars and contacts.
+    pub fn pim(&self) -> &Arc<Pim> {
+        &self.pim
     }
 
     /// Starts every enabled account (at launch).
@@ -187,7 +205,10 @@ impl Supervisor {
     }
 
     /// Builds the account's client from the keychain. `None` if it must be reconnected.
-    async fn build(&self, account: &AccountRow) -> Result<Option<Provider>, CommandError> {
+    async fn build(
+        &self,
+        account: &AccountRow,
+    ) -> Result<Option<(Provider, Sources)>, CommandError> {
         if account.provider == "gmail" {
             self.build_gmail(account).await
         } else {
@@ -195,7 +216,10 @@ impl Supervisor {
         }
     }
 
-    async fn build_gmail(&self, account: &AccountRow) -> Result<Option<Provider>, CommandError> {
+    async fn build_gmail(
+        &self,
+        account: &AccountRow,
+    ) -> Result<Option<(Provider, Sources)>, CommandError> {
         let id = account.id;
         let (client, refresh) = tokio::task::spawn_blocking(move || {
             let client = load_google_client()?;
@@ -207,25 +231,37 @@ impl Supervisor {
             return Ok(None);
         };
         let http = flymail_net::http_client();
-        let tokens = TokenManager::new(http.clone(), Endpoints::default(), client, refresh, None);
-        Ok(Some(Provider::Gmail(Box::new(GmailSync {
+        let tokens = Arc::new(TokenManager::new(
+            http.clone(),
+            Endpoints::default(),
+            client,
+            refresh,
+            None,
+        ));
+        let pim = Sources::google(&self.store, account, tokens.clone());
+        let mail = Provider::Gmail(Box::new(GmailSync {
             store: self.store.clone(),
-            client: GmailClient::new(http, GmailClient::default_base(), Arc::new(tokens)),
+            client: GmailClient::new(http, GmailClient::default_base(), tokens),
             account: account.id,
             account_email: account.email.clone(),
             imap: Some(Target::tls("imap.gmail.com", 993)),
             events: self.events(),
-        }))))
+        }));
+        Ok(Some((mail, pim)))
     }
 
-    async fn build_imap(&self, account: &AccountRow) -> Result<Option<Provider>, CommandError> {
+    async fn build_imap(
+        &self,
+        account: &AccountRow,
+    ) -> Result<Option<(Provider, Sources)>, CommandError> {
         let id = account.id;
-        let (imap, smtp) = self
+        let (imap, smtp, dav) = self
             .store
             .read(move |c| {
                 Ok((
                     servers::get(c, id, Protocol::Imap)?,
                     servers::get(c, id, Protocol::Smtp)?,
+                    servers::dav_urls(c, id)?,
                 ))
             })
             .await?;
@@ -233,7 +269,9 @@ impl Supervisor {
         let (Some(imap), Some(smtp), Some(imap_password)) = (imap, smtp, imap_password) else {
             return Ok(None);
         };
-        Ok(Some(Provider::Imap(ImapSync::new(Setup {
+        let username = &imap.config.username;
+        let pim = Sources::dav(&self.store, account, dav, username, &imap_password);
+        let mail = Provider::Imap(ImapSync::new(Setup {
             store: self.store.clone(),
             account: id,
             account_email: account.email.clone(),
@@ -242,7 +280,8 @@ impl Supervisor {
             smtp_password: smtp_password.unwrap_or_else(|| imap_password.clone()),
             imap_password,
             events: self.events(),
-        }))))
+        }));
+        Ok(Some((mail, pim)))
     }
 
     /// Turns what the sync tells into events for the frontend.
@@ -324,7 +363,7 @@ impl Supervisor {
     /// Starts (or restarts) the sync task of an account.
     pub async fn start(self: &Arc<Self>, account: &AccountRow) -> Result<(), CommandError> {
         self.stop(account.id);
-        let Some(sync) = self.build(account).await? else {
+        let Some((sync, pim)) = self.build(account).await? else {
             self.set_status(
                 account.id,
                 "auth_required",
@@ -339,7 +378,7 @@ impl Supervisor {
         let ready = Arc::new(Notify::new());
         let healthy = account.status == "ok";
         let outbox = Arc::new(Notify::new());
-        let tasks = [
+        let mut tasks = vec![
             tauri::async_runtime::spawn(me.run(
                 sync.clone(),
                 wake.clone(),
@@ -354,6 +393,7 @@ impl Supervisor {
                 wake.clone(),
             )),
         ];
+        tasks.extend(self.pim.start(pim));
         if let Ok(mut workers) = self.workers.lock() {
             workers.insert(
                 account.id,
@@ -379,6 +419,7 @@ impl Supervisor {
                 task.abort();
             }
         }
+        self.pim.stop(account);
         if let Ok(mut p) = self.progress.lock() {
             p.remove(&account);
         }
@@ -468,13 +509,6 @@ impl Supervisor {
         }
     }
 
-    fn window_active(&self) -> bool {
-        self.app
-            .get_webview_window("main")
-            .and_then(|w| w.is_focused().ok())
-            .unwrap_or(false)
-    }
-
     pub fn provider(&self, account: i64) -> Option<Provider> {
         self.workers
             .lock()
@@ -541,7 +575,7 @@ impl Supervisor {
                 }
             };
             match next {
-                Next::News => sync.wait(self.window_active(), &wake).await,
+                Next::News => sync.wait(window_active(&self.app), &wake).await,
                 Next::Retry(d) => {
                     tokio::select! {
                         () = wake.notified() => {}
@@ -552,6 +586,12 @@ impl Supervisor {
             }
         }
     }
+}
+
+pub fn window_active(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .and_then(|w| w.is_focused().ok())
+        .unwrap_or(false)
 }
 
 /// What a sync task does after a step.

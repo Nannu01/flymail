@@ -140,6 +140,24 @@ pub fn explain(e: &SyncError) -> String {
         SyncError::Imap(ImapError::Auth(d)) | SyncError::Smtp(SmtpError::Auth(d)) => {
             format!("Nome utente o password non accettati dal server ({d})")
         }
+        SyncError::Imap(ImapError::NotAllowed(text)) => {
+            if text
+                .to_ascii_lowercase()
+                .contains("imap4 access not allowed")
+            {
+                // What Alice, TIM and tin.it answer outside their own network.
+                "TIM permette di leggere questa casella con un programma di posta solo da una rete \
+                 TIM, fissa o mobile, oppure se è associata a una linea TIM attiva. Da altre reti \
+                 resta solo la webmail. La password non c'entra: con una rete TIM Flymail si \
+                 collega da solo."
+                    .into()
+            } else {
+                format!(
+                    "Il provider non permette di leggere questa casella con un programma di posta. \
+                     Di solito l'accesso IMAP si attiva nelle impostazioni della sua webmail ({text})"
+                )
+            }
+        }
         SyncError::Imap(ImapError::Network(_)) | SyncError::Smtp(SmtpError::Network(_)) => {
             "La connessione con il server si è interrotta".into()
         }

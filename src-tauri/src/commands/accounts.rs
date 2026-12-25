@@ -1,7 +1,10 @@
 //! Adding, reconnecting, editing and removing accounts (`docs/UI_SPEC.md` §13).
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use flymail_auth::google::{self, ClientCredentials, Endpoints};
 use flymail_core::{SecretError, SecretKey, SecretStore};
+use flymail_store::Store;
 use flymail_store::mail::{self as repo, NewAccount};
 use serde::Serialize;
 use specta::Type;
@@ -15,6 +18,8 @@ use crate::state::{self, AppState};
 use crate::sync::{IMAP_PASSWORD, SMTP_PASSWORD, load_google_client};
 
 const REFRESH: &str = "oauth-refresh";
+/// Base64 of a 10 MB picture.
+const MAX_PHOTO: usize = 14 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -201,21 +206,65 @@ pub async fn update_account(
     id: Id,
     label: String,
     color: String,
+    icon: String,
 ) -> CommandResult<Account> {
-    let store = state.store()?.clone();
     let label = clean_label(&label)?;
     let color = clean_color(&color)?;
+    let icon = clean_icon(&icon)?;
+    let store = state.store()?;
     let found = store
-        .write(move |tx| repo::update_account_appearance(tx, id.0, &label, &color))
+        .write(move |tx| repo::update_account_appearance(tx, id.0, &label, &color, &icon))
         .await?;
-    if !found {
-        return Err(CommandError::new(ErrorKind::NotFound, "account not found"));
-    }
-    store
-        .read(move |c| repo::get_account(c, id.0))
-        .await?
+    account_after(store, id, found).await
+}
+
+async fn account_after(store: &Store, id: Id, found: bool) -> CommandResult<Account> {
+    let account = if found {
+        store.read(move |c| repo::get_account(c, id.0)).await?
+    } else {
+        None
+    };
+    account
         .map(Into::into)
         .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "account not found"))
+}
+
+/// Uses a picture of the user's for an account. `data` is the file in base64.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_account_photo(
+    state: State<'_, AppState>,
+    id: Id,
+    data: String,
+) -> CommandResult<Account> {
+    let invalid = || CommandError::new(ErrorKind::Invalid, "L'immagine non è leggibile");
+    if data.len() > MAX_PHOTO {
+        return Err(CommandError::new(
+            ErrorKind::TooLarge,
+            "immagine troppo grande",
+        ));
+    }
+    let bytes = BASE64.decode(data).map_err(|_| invalid())?;
+    let webp = flymail_contacts::avatar::photo(bytes)
+        .await
+        .ok_or_else(invalid)?;
+    let store = state.store()?;
+    let found = store
+        .write(move |tx| repo::set_account_photo(tx, id.0, &webp))
+        .await?;
+    account_after(store, id, found).await
+}
+
+/// The order of the accounts everywhere: sidebar, settings, ⌘1…9.
+#[tauri::command]
+#[specta::specta]
+pub async fn order_accounts(state: State<'_, AppState>, ids: Vec<Id>) -> CommandResult<()> {
+    let ids: Vec<i64> = ids.into_iter().map(|i| i.0).collect();
+    state
+        .store()?
+        .write(move |tx| repo::order_accounts(tx, &ids))
+        .await?;
+    Ok(())
 }
 
 /// Removes the account, its cached mail and its keychain entries. Nothing changes on the server.
@@ -254,6 +303,17 @@ pub(super) fn clean_label(label: &str) -> CommandResult<String> {
     Ok(label.to_owned())
 }
 
+fn clean_icon(icon: &str) -> CommandResult<String> {
+    let named = icon.strip_prefix("icon:").is_some_and(|n| {
+        !n.is_empty() && n.len() <= 24 && n.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+    });
+    if named || ["auto", "letter", "photo"].contains(&icon) {
+        Ok(icon.to_owned())
+    } else {
+        Err(CommandError::new(ErrorKind::Invalid, "icona non valida"))
+    }
+}
+
 /// `palette:<id>` or `oklch(L C H)`, as the frontend's color picker produces.
 pub(super) fn clean_color(color: &str) -> CommandResult<String> {
     let color = color.trim();
@@ -289,5 +349,7 @@ mod tests {
         assert!(clean_color("oklch(0.6 0.15 x)").is_err());
         assert_eq!(clean_label("  PoliTo  ").unwrap(), "PoliTo");
         assert!(clean_label("   ").is_err());
+        assert!(clean_icon("icon:graduation-cap").is_ok());
+        assert!(clean_icon("icon:<b>").is_err());
     }
 }

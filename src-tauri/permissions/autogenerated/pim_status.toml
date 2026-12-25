@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pim-status"
+description = "Enables the pim_status command without any pre-configured scope."
+commands.allow = ["pim_status"]
+
+[[permission]]
+identifier = "deny-pim-status"
+description = "Denies the pim_status command without any pre-configured scope."
+commands.deny = ["pim_status"]

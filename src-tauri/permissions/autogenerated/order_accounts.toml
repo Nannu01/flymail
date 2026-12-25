@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-order-accounts"
+description = "Enables the order_accounts command without any pre-configured scope."
+commands.allow = ["order_accounts"]
+
+[[permission]]
+identifier = "deny-order-accounts"
+description = "Denies the order_accounts command without any pre-configured scope."
+commands.deny = ["order_accounts"]

@@ -59,6 +59,8 @@ pub enum ProblemKind {
     KeyChanged,
     /// Wrong name, no network, no answer.
     Unreachable,
+    /// The provider does not offer IMAP to this mailbox, or not from this network.
+    NotAllowed,
     Other,
 }
 
@@ -142,6 +144,7 @@ async fn problem(protocol: Protocol, server: &ServerConfig, e: SyncError) -> Ser
                 _ => out.kind = ProblemKind::Unreachable,
             }
         }
+        SyncError::Imap(ImapError::NotAllowed(_)) => out.kind = ProblemKind::NotAllowed,
         SyncError::Imap(ImapError::Network(_)) | SyncError::Smtp(SmtpError::Network(_)) => {
             out.kind = ProblemKind::Unreachable;
         }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-invite"
+description = "Enables the add_invite command without any pre-configured scope."
+commands.allow = ["add_invite"]
+
+[[permission]]
+identifier = "deny-add-invite"
+description = "Denies the add_invite command without any pre-configured scope."
+commands.deny = ["add_invite"]

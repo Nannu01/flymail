@@ -5,6 +5,7 @@ mod commands;
 mod error;
 mod logs;
 mod navigation;
+mod pim;
 mod protocols;
 mod state;
 mod sync;
@@ -83,12 +84,34 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::accounts::connect_google,
         commands::accounts::cancel_google_auth,
         commands::accounts::update_account,
+        commands::accounts::set_account_photo,
+        commands::accounts::order_accounts,
         commands::accounts::remove_account,
         commands::servers::discover_servers,
         commands::servers::connect_mail_server,
         commands::servers::account_servers,
         commands::servers::probe_server,
         commands::servers::accept_server_key,
+        commands::calendar::list_calendars,
+        commands::calendar::set_calendar,
+        commands::calendar::list_events,
+        commands::calendar::search_events,
+        commands::calendar::get_event,
+        commands::calendar::create_event,
+        commands::calendar::update_event,
+        commands::calendar::delete_event,
+        commands::calendar::respond_event,
+        commands::calendar::message_invite,
+        commands::calendar::respond_invite,
+        commands::calendar::add_invite,
+        commands::calendar::pim_status,
+        commands::calendar::pim_sync_now,
+        commands::calendar::dav_servers,
+        commands::calendar::save_dav_servers,
+        commands::contacts::list_address_books,
+        commands::contacts::list_contacts,
+        commands::contacts::save_contact,
+        commands::contacts::delete_contact,
     ])
 }
 
@@ -114,6 +137,24 @@ fn watch_trackpad(app: tauri::AppHandle) {
             flymail_trackpad::Fingers::Cancelled => "cancelled",
         };
         let _ = app.emit("trackpad", name);
+    });
+}
+
+/// If the frontend breaks before signalling, still show the window: an app that starts
+/// invisible looks like an app that does not start.
+fn show_anyway(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(REVEAL_FALLBACK);
+        let ready = app
+            .state::<AppState>()
+            .frontend_ready
+            .load(Ordering::Acquire);
+        if !ready {
+            tracing::warn!("frontend not ready in time: showing the window anyway");
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+            }
+        }
     });
 }
 
@@ -183,21 +224,7 @@ pub fn run() {
                     handle.exit(2);
                 });
             } else {
-                // If the frontend breaks before signalling, still show the window: an app
-                // that starts invisible looks like an app that does not start.
-                std::thread::spawn(move || {
-                    std::thread::sleep(REVEAL_FALLBACK);
-                    let ready = handle
-                        .state::<AppState>()
-                        .frontend_ready
-                        .load(Ordering::Acquire);
-                    if !ready {
-                        tracing::warn!("frontend not ready in time: showing the window anyway");
-                        if let Some(window) = handle.get_webview_window("main") {
-                            let _ = window.show();
-                        }
-                    }
-                });
+                show_anyway(handle);
             }
             Ok(())
         })
@@ -207,6 +234,7 @@ pub fn run() {
                 && let Some(mail) = window.state::<AppState>().mail.get()
             {
                 mail.wake(None);
+                mail.pim().focus();
             }
         })
         .build(tauri::generate_context!())
