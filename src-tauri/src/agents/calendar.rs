@@ -8,7 +8,7 @@ use flymail_calendar::edit::{self, Opened};
 use flymail_calendar::time;
 use flymail_core::agents::{Area, Details, Level};
 use flymail_core::pim::{Answer, Attendee, Call, EventFields, EventPatch, Scope, When};
-use flymail_mcp_server::{Handle, Limit, Plan, Prefix, Reply, ToolError, ToolResult};
+use flymail_mcp_server::{Handle, Plan, Prefix, Reply, ToolError, ToolResult};
 use flymail_store::pim::{self, CalendarRow, EventRow};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -478,7 +478,7 @@ fn ask_if(plan: Plan, others: &[String]) -> Plan {
     if others.is_empty() {
         plan
     } else {
-        plan.sensitive(Limit::Changes)
+        plan.sensitive()
     }
 }
 
@@ -651,7 +651,7 @@ pub async fn delete_event(ctx: Ctx, raw: Map<String, Value>) -> ToolResult<Plan>
         .need(account, Area::Calendar, Level::Confirm)
         .touching(vec![h.to_string()])
         .about(summary, about)
-        .sensitive(Limit::Changes))
+        .sensitive())
 }
 
 pub async fn respond_to_event(ctx: Ctx, raw: Map<String, Value>) -> ToolResult<Plan> {
@@ -687,7 +687,7 @@ pub async fn respond_to_event(ctx: Ctx, raw: Map<String, Value>) -> ToolResult<P
     .need(account, Area::Calendar, Level::Confirm)
     .touching(vec![h.to_string()])
     .about(summary, about)
-    .sensitive(Limit::Changes))
+    .sensitive())
 }
 
 #[cfg(test)]

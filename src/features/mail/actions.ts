@@ -7,7 +7,8 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { toast } from "sonner";
 
-import type { SwipeAction, ThreadAction } from "@/lib/bindings";
+import type { AfterAction, SwipeAction, ThreadAction } from "@/lib/bindings";
+import { currentSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 
 import { invalidateMail } from "./data";
@@ -17,6 +18,8 @@ import { useMail, type Undoable } from "./store";
 import type { FolderRole, ThreadSummary } from "./types";
 
 const EXIT_MS = 170;
+/** From here on it is a bulk action, which may ask first. */
+const BULK = 20;
 
 /** Whether the conversations leave a view of this role after the action. */
 export function leavesView(action: ThreadAction["kind"], role: FolderRole): boolean {
@@ -53,6 +56,15 @@ const DONE: Record<ThreadAction["kind"], [one: string, many: string] | null> = {
   unstar: null,
 };
 
+/** The question before moving many of them away. */
+const VERBS: Partial<Record<ThreadAction["kind"], [verb: string, rest: string]>> = {
+  archive: ["Archivia", ""],
+  trash: ["Cestina", ""],
+  spam: ["Segnala", " come spam"],
+  toInbox: ["Riporta", " nella posta in arrivo"],
+  moveTo: ["Sposta", ""],
+};
+
 /** What makes sense in a folder: drafts and sent messages are not in the inbox. */
 export function offered(role: FolderRole) {
   const mine = role === "drafts" || role === "sent";
@@ -69,15 +81,20 @@ export function doneMessage(kind: ThreadAction["kind"], n: number): string | nul
   return text && (n === 1 ? text[0] : `${n} ${text[1]}`);
 }
 
-/** The conversation to open after `gone` leave: the next one, or the one before. */
-export function nextAfter(order: number[], gone: ReadonlySet<number>): number | null {
+/**
+ * The conversation to open after `gone` leave: the next one or the one before, whichever there
+ * is, or none to go back to the list.
+ */
+export function nextAfter(
+  order: number[],
+  gone: ReadonlySet<number>,
+  then: AfterAction = "next",
+): number | null {
   const last = order.findLastIndex((id) => gone.has(id));
-  if (last < 0) return null;
-  return (
-    order.slice(last + 1).find((id) => !gone.has(id)) ??
-    order.slice(0, last).findLast((id) => !gone.has(id)) ??
-    null
-  );
+  if (last < 0 || then === "list") return null;
+  const next = order.slice(last + 1).find((id) => !gone.has(id));
+  const previous = order.slice(0, last).findLast((id) => !gone.has(id));
+  return (then === "next" ? (next ?? previous) : (previous ?? next)) ?? null;
 }
 
 async function undoLast(client: QueryClient, chosen?: Undoable) {
@@ -103,12 +120,13 @@ async function undoLast(client: QueryClient, chosen?: Undoable) {
 }
 
 /** Slides the rows out and opens the next conversation. */
-function takeAway(threads: number[], animate = true) {
+function takeAway(client: QueryClient, threads: number[], animate = true) {
   const mail = useMail.getState();
   const gone = new Set(threads);
   if (animate) mail.setLeaving(gone);
   if (mail.selectedId !== null && gone.has(mail.selectedId)) {
-    mail.select(nextAfter(listController.current?.ids() ?? [], gone));
+    const { afterAction } = currentSettings(client).inbox;
+    mail.select(nextAfter(listController.current?.ids() ?? [], gone, afterAction));
   }
 }
 
@@ -127,7 +145,7 @@ async function snooze(client: QueryClient, threads: number[], until: number) {
   if (threads.length === 0) return;
   const mail = useMail.getState();
   const leaves = listController.current?.role() === "inbox" && mail.search === null;
-  if (leaves) takeAway(threads);
+  if (leaves) takeAway(client, threads);
   if (threads.every((id) => mail.checked.has(id))) mail.setChecked([], null);
   try {
     await Promise.all([
@@ -162,13 +180,32 @@ async function run(
   client: QueryClient,
   threads: number[],
   action: ThreadAction,
-  options: { role?: FolderRole; quiet?: boolean; animate?: boolean } = {},
+  options: { role?: FolderRole; quiet?: boolean; animate?: boolean; sure?: boolean } = {},
 ) {
   if (threads.length === 0) return;
+  const verb = VERBS[action.kind];
+  if (
+    verb &&
+    !options.sure &&
+    threads.length >= BULK &&
+    currentSettings(client).general.confirmBulk
+  ) {
+    const n = threads.length.toLocaleString("it-IT");
+    // As the question is about the folder of now, whatever is open when they answer.
+    const role = options.role ?? listController.current?.role() ?? "custom";
+    useMail.setState({
+      confirm: {
+        question: `${verb[0]} ${n} conversazioni${verb[1]}?`,
+        verb: verb[0],
+        run: () => void run(client, threads, action, { ...options, role, sure: true }),
+      },
+    });
+    return;
+  }
   const mail = useMail.getState();
   const role = options.role ?? listController.current?.role() ?? "custom";
   const leaves = leavesView(action.kind, role) && mail.search === null;
-  if (leaves) takeAway(threads, options.animate !== false);
+  if (leaves) takeAway(client, threads, options.animate !== false);
   // Marking as read what is being opened, or a button on another row, keeps the selection.
   if (!options.quiet && threads.every((id) => mail.checked.has(id))) mail.setChecked([], null);
   try {

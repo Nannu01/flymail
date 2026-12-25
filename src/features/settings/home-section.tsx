@@ -13,13 +13,14 @@ import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { useEffectiveTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
+import { CategoryChoice } from "./category-choice";
 import { Row } from "./row";
 
 const CARDS: Record<HomeCard, { label: string; hint: string }> = {
-  mail: { label: "Da leggere", hint: "I messaggi delle persone: prima i nuovi, poi i già letti." },
+  mail: { label: "Da leggere", hint: "Prima i messaggi nuovi, poi i già letti." },
   calendar: { label: "Prossimi impegni", hint: "Oggi e i sei giorni dopo." },
-  starred: { label: "Speciali", hint: "Compare solo se ce ne sono." },
-  reminders: { label: "Ricorda dopo", hint: "Compare solo se ce ne sono." },
+  starred: { label: "Speciali", hint: "Le conversazioni con la stella." },
+  reminders: { label: "Ricorda dopo", hint: "Quelle che torneranno in arrivo." },
   counters: { label: "Altro in arrivo", hint: "Le altre categorie e le bozze, solo i numeri." },
 };
 
@@ -119,7 +120,28 @@ export function HomeSection() {
             </li>
           ))}
         </ul>
-        <Row label="Lunghezza delle sezioni" hint="Quanti elementi mostrare in ognuna.">
+        <Row label="In «Da leggere»" hint="Quali messaggi compaiono nel riquadro.">
+          <CategoryChoice
+            label="Categorie in «Da leggere»"
+            value={home.unread}
+            onChange={(unread) => setHome({ unread })}
+          />
+        </Row>
+        <Row
+          label="Anche i riquadri vuoti"
+          hint="Se è spento, vedi solo quelli che hanno qualcosa dentro."
+          htmlFor="home-empty"
+        >
+          <Switch
+            id="home-empty"
+            checked={home.empty}
+            onCheckedChange={(empty) => setHome({ empty })}
+          />
+        </Row>
+        <Row
+          label="Lunghezza delle sezioni"
+          hint="Quanti elementi al massimo. Se non ci stanno, scorri nel riquadro."
+        >
           <ToggleGroup
             type="single"
             variant="outline"

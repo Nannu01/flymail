@@ -26,11 +26,17 @@
   --selection: color-mix(in oklch, var(--primary) 12%, var(--island));
   --destructive: oklch(0.58 0.21 27);
   --warning: oklch(0.76 0.15 75);
+  /* Words in that color: darker on a light background. */
+  --warning-text: oklch(0.5 0.11 65);
   --success: oklch(0.62 0.15 155);
   --agent: oklch(0.57 0.18 300);
   /* "Ricorda dopo", and putting in a folder or label. */
   --later: oklch(0.55 0.22 300);
   --organize: oklch(0.66 0.19 48);
+  /* Smart Inbox categories; people have the accent. */
+  --communications: oklch(0.66 0.19 48);
+  --notifications: oklch(0.6 0.15 155);
+  --newsletters: oklch(0.5 0.21 277);
 
   /* Account palette: strong colors, apart in lightness as well as hue so that no two can be
      mistaken for each other even in a thin stripe (src/lib/colors.test.ts checks it). */
@@ -91,10 +97,14 @@
   --selection: color-mix(in oklch, var(--primary) 22%, var(--island));
   --destructive: oklch(0.68 0.18 27);
   --warning: oklch(0.8 0.13 75);
+  --warning-text: oklch(0.8 0.13 75);
   --success: oklch(0.72 0.13 155);
   --agent: oklch(0.72 0.14 300);
   --later: oklch(0.73 0.16 302);
   --organize: oklch(0.76 0.16 55);
+  --communications: oklch(0.76 0.16 55);
+  --notifications: oklch(0.74 0.15 155);
+  --newsletters: oklch(0.7 0.16 280);
   --account-blue: oklch(0.64 0.194 258);
   --account-indigo: oklch(0.5 0.24 280);
   --account-violet: oklch(0.72 0.18 305);
@@ -123,10 +133,14 @@
   --color-hover: var(--hover);
   --color-selection: var(--selection);
   --color-warning: var(--warning);
+  --color-warning-text: var(--warning-text);
   --color-success: var(--success);
   --color-agent: var(--agent);
   --color-later: var(--later);
   --color-organize: var(--organize);
+  --color-communications: var(--communications);
+  --color-notifications: var(--notifications);
+  --color-newsletters: var(--newsletters);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);

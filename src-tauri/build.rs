@@ -97,14 +97,22 @@ const COMMANDS: &[&str] = &[
     "decide_approval",
     "agent_activity",
     "undo_agent_call",
+    "agent_clients",
+    "link_agent_client",
+    "restart_claude_desktop",
+    "check_agent_client",
+    "system_status",
+    "set_autostart",
+    "become_mail_app",
+    "open_data_folder",
+    "clear_cache",
+    "rebuild_search_index",
+    "export_settings",
+    "import_settings",
+    "try_notification",
 ];
 
 fn main() {
-    // macOS signs the app only if the other program in it, `flymail-mcp`, is signed already.
-    // The linker does it by itself for Apple Silicon, not for Intel.
-    if std::env::var("TARGET").is_ok_and(|t| t == "x86_64-apple-darwin") {
-        println!("cargo:rustc-link-arg-bins=-Wl,-adhoc_codesign");
-    }
     // IPC allowlist: only these app commands can be invoked, and each must also be granted
     // in `capabilities/default.json` (see docs/SECURITY.md §6).
     let manifest = tauri_build::AppManifest::new().commands(COMMANDS);

@@ -4,7 +4,7 @@ import { useEffect, useMemo } from "react";
 import { useMailAccounts, useFolders } from "@/features/mail/data";
 import { useMail, type Section } from "@/features/mail/store";
 import { useSettings } from "@/lib/settings";
-import { keyOf, SHORTCUTS, shortcutMap, type ShortcutScope } from "@/lib/shortcuts";
+import { keyOf, SHORTCUTS, shortcutMap, withReplyAll, type ShortcutScope } from "@/lib/shortcuts";
 
 import { useAppActions } from "./app-actions";
 
@@ -18,7 +18,7 @@ function isTyping(target: Element | null): boolean {
 /** Keys pressed inside a dialog or menu belong to it (Escape closes it, nothing more). */
 function inOverlay(target: Element | null): boolean {
   return !!target?.closest?.(
-    '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not([data-thread-list]):not([data-contact-list])',
+    '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not([data-thread-list]):not([data-section-list]):not([data-contact-list])',
   );
 }
 
@@ -48,11 +48,14 @@ const HEARD_IN: Partial<Record<ShortcutScope, Section>> = {
 };
 
 export function useGlobalShortcuts() {
-  const { shortcuts } = useSettings();
+  const { shortcuts, compose } = useSettings();
   const run = useAppActions();
   const { accounts } = useMailAccounts();
   const folders = useFolders();
-  const map = useMemo(() => shortcutMap(shortcuts.custom), [shortcuts.custom]);
+  const map = useMemo(
+    () => shortcutMap(withReplyAll(shortcuts.custom, compose.replyAll)),
+    [shortcuts.custom, compose.replyAll],
+  );
 
   useEffect(() => {
     let prefix: { key: string; at: number } | null = null;

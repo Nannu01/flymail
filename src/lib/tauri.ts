@@ -15,9 +15,12 @@ import {
   commands,
   type Account_Serialize,
   type ActivityFilter_Serialize,
+  type AgentClient,
   type AgentCall_Serialize,
   type AgentProfile_Serialize,
   type Approval_Serialize,
+  type ClientStatus_Serialize,
+  type LinkCheck,
   type FreshToken,
   type ProfileSettings,
   type ServerStatus_Serialize,
@@ -43,6 +46,8 @@ import {
   type Scope,
   type Services,
   type AppInfo,
+  type ImportedSettings,
+  type SystemStatus_Serialize,
   type CommandError,
   type InstallProgress_Deserialize,
   type InstallProgress_Serialize,
@@ -93,6 +98,8 @@ const MOCK_UPDATE_INFO: UpdateInfo_Serialize = {
 function mockError(kind: CommandError["kind"]): CommandError {
   return { kind, message: kind };
 }
+
+const mockSystem: SystemStatus_Serialize = { autostart: false, mailApp: false };
 
 export const api = {
   async appInfo(): Promise<AppInfo> {
@@ -412,6 +419,40 @@ export const api = {
     },
   },
 
+  /** The computer, the data folder, the settings as a file. */
+  system: {
+    async status(): Promise<SystemStatus_Serialize> {
+      return isTauri ? commands.systemStatus() : { ...mockSystem };
+    },
+    async setAutostart(on: boolean): Promise<void> {
+      if (isTauri) await commands.setAutostart(on);
+      else mockSystem.autostart = on;
+    },
+    async becomeMailApp(): Promise<void> {
+      if (isTauri) await commands.becomeMailApp();
+      else mockSystem.mailApp = true;
+    },
+    async openDataFolder(): Promise<void> {
+      if (isTauri) await commands.openDataFolder();
+    },
+    async clearCache(): Promise<void> {
+      if (isTauri) await commands.clearCache();
+    },
+    async rebuildIndex(): Promise<number> {
+      return isTauri ? commands.rebuildSearchIndex() : 213;
+    },
+    /** False if the user gave up. */
+    async exportSettings(): Promise<boolean> {
+      return isTauri ? commands.exportSettings() : true;
+    },
+    async importSettings(): Promise<ImportedSettings | null> {
+      return isTauri ? commands.importSettings() : { signatures: 1, templates: 2, rules: 0 };
+    },
+    async tryNotification(): Promise<void> {
+      if (isTauri) await commands.tryNotification();
+    },
+  },
+
   agents: {
     async server(): Promise<ServerStatus_Serialize> {
       return isTauri ? commands.agentServer() : mockAgents.server();
@@ -454,6 +495,23 @@ export const api = {
     },
     async undo(id: number): Promise<boolean> {
       return isTauri ? commands.undoAgentCall(id) : mockAgents.undo(id);
+    },
+    async clients(): Promise<ClientStatus_Serialize[]> {
+      return isTauri ? commands.agentClients() : mockAgents.clients();
+    },
+    /** Writes Flymail in the configuration of a program. */
+    async link(client: AgentClient, profile: number): Promise<void> {
+      if (isTauri) await commands.linkAgentClient(client, profile);
+      else mockAgents.link(client, profile);
+    },
+    async restartClaude(): Promise<void> {
+      if (isTauri) await commands.restartClaudeDesktop();
+      else await mockAgents.restartClaude();
+    },
+    /** Tries the connection as the program would. */
+    async check(client: AgentClient): Promise<LinkCheck> {
+      if (isTauri) return commands.checkAgentClient(client);
+      return { tools: 42, accounts: 3 };
     },
   },
 

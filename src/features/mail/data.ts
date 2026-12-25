@@ -5,16 +5,18 @@
 import {
   keepPreviousData,
   useInfiniteQuery,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 
 import type { Cursor, Folder_Serialize } from "@/lib/bindings";
 import type { AccountColor } from "@/lib/colors";
 import { api, isTauri } from "@/lib/tauri";
+import { useCalendar } from "@/features/calendar/store";
 import { composeMailto, openDraft, useCompose } from "@/features/compose/store";
 
 import { useMail, type QuickFilter } from "./store";
@@ -279,6 +281,30 @@ export function useSectionThreads(
   return useMemo(() => (q.data ?? []).map(toSummary), [q.data]);
 }
 
+/** The latest threads of some categories, together. */
+export function useCategoryThreads(
+  folder: Folder | undefined,
+  categories: Category[],
+  filter: "unread" | "read",
+  limit: number,
+) {
+  const folderIds = folder?.folderIds ?? [];
+  return useQueries({
+    queries: categories.map((category) => ({
+      queryKey: mailKeys.preview(folderIds, filter, category, limit),
+      enabled: folderIds.length > 0,
+      queryFn: () => api.mail.threads({ folders: folderIds, category, filter, after: null, limit }),
+      placeholderData: keepPreviousData,
+    })),
+    combine: (found) =>
+      found
+        .flatMap((q) => q.data ?? [])
+        .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
+        .slice(0, limit)
+        .map(toSummary),
+  });
+}
+
 /** Threads and unread threads per category, for the section headers and the tabs. */
 export function useCategoryCounts(folder: Folder | undefined) {
   const folderIds = folder?.folderIds ?? [];
@@ -364,9 +390,46 @@ async function announceReminders(threads: number[]) {
   });
 }
 
+/** What a click on a notification opens (src-tauri/src/notify.rs). */
+type Target =
+  | { kind: "thread"; id: number }
+  | { kind: "inbox"; account: number }
+  | { kind: "reminders" }
+  | { kind: "day"; at: number }
+  | { kind: "accounts" };
+
+function openTarget(target: Target, folders: Folder[]) {
+  const mail = useMail.getState();
+  switch (target.kind) {
+    case "thread":
+      mail.setFolder("all:inbox");
+      mail.select(target.id);
+      return;
+    case "inbox": {
+      const inbox = folders.find((f) => f.role === "inbox" && f.accountId === target.account);
+      mail.setFolder(inbox?.key ?? "all:inbox");
+      return;
+    }
+    case "reminders":
+      mail.setFolder("all:inbox");
+      return;
+    case "day":
+      mail.setSection("calendar");
+      useCalendar.getState().setDay(new Date(target.at));
+      return;
+    case "accounts":
+      mail.setSettingsOpen(true, "accounts");
+  }
+}
+
 /** Subscribes to the backend's events; mounted once by the app shell. */
 export function useMailEvents() {
   const client = useQueryClient();
+  const folders = useFolders();
+  const known = useRef(folders);
+  useEffect(() => {
+    known.current = folders;
+  }, [folders]);
   useEffect(() => {
     if (!isTauri) return;
     let disposed = false;
@@ -396,6 +459,18 @@ export function useMailEvents() {
           invalidateMail(client);
           void announceReminders(payload);
         }),
+        listen<Target>("open-target", ({ payload }) => openTarget(payload, known.current)),
+        // An appointment while the window is in front: the system would show nothing.
+        listen<{ title: string; body: string; target: Target }>(
+          "event-reminder",
+          ({ payload: { title, body, target } }) =>
+            toast(title, {
+              description: body,
+              duration: 60_000,
+              closeButton: true,
+              action: { label: "Apri", onClick: () => openTarget(target, known.current) },
+            }),
+        ),
         listen("drafts-changed", () => useCompose.getState().changed()),
         listen("message-sent", () => {
           useCompose.getState().changed();

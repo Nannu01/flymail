@@ -13,7 +13,10 @@ export function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-6 border-b py-3.5 last:border-b-0">
+    <div
+      data-setting={label}
+      className="flex items-center justify-between gap-6 border-b py-3.5 last:border-b-0"
+    >
       <div className="min-w-0">
         <Label htmlFor={htmlFor} className="text-sm font-medium">
           {label}

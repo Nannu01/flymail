@@ -156,7 +156,9 @@ impl Test {
             hidden: AtomicBool::new(false),
             agents: std::sync::OnceLock::new(),
             mail: std::sync::OnceLock::new(),
+            notifier: std::sync::OnceLock::new(),
             pending_auth: Mutex::default(),
+            mailto: Mutex::default(),
             images_once: Mutex::default(),
             attachments: Mutex::default(),
             avatars: crate::avatars::AvatarService::new(),
@@ -581,4 +583,51 @@ async fn contacts_are_found_and_changed() {
         t.fails("get_contact", json!({ "contact_id": id })).await,
         Code::NotFound
     );
+}
+
+#[tokio::test]
+async fn events_are_remembered_in_time() {
+    use crate::commands::calendar::reminders_between;
+    use chrono::{Local, TimeZone};
+
+    let t = Test::new(level(Level::Full)).await;
+    let lesson = json!({
+        "calendar_id": "cal_1", "summary": "Reti", "location": "Aula 3",
+        "start": "2027-03-01T10:00", "end": "2027-03-01T12:00",
+        "recurrence": ["RRULE:FREQ=WEEKLY;COUNT=3"], "reminders": [15, 60]
+    });
+    let trip = json!({
+        "calendar_id": "cal_1", "summary": "Gita", "all_day": true,
+        "start": "2027-03-05", "end": "2027-03-06", "reminders": [600]
+    });
+    let silent = json!({
+        "calendar_id": "cal_1", "summary": "Zitto",
+        "start": "2027-03-01T10:00", "end": "2027-03-01T11:00", "reminders": []
+    });
+    for event in [lesson, trip, silent] {
+        t.call("create_event", event).await.unwrap();
+    }
+    let ms = |d, h, m| {
+        Local
+            .with_ymd_and_hms(2027, 3, d, h, m, 0)
+            .unwrap()
+            .timestamp_millis()
+    };
+    let due = async |from: i64, to: i64| -> Vec<String> {
+        t.store()
+            .read(move |c| reminders_between(c, from, to))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| r.summary)
+            .collect()
+    };
+    let none: Vec<String> = Vec::new();
+    assert_eq!(due(ms(1, 9, 44), ms(1, 9, 45)).await, ["Reti"]);
+    assert_eq!(due(ms(1, 9, 45), ms(1, 9, 46)).await, none, "only once");
+    assert_eq!(due(ms(8, 8, 59), ms(8, 9, 0)).await, ["Reti"], "each week");
+    // The computer slept: later is better than never, unless it is over.
+    assert_eq!(due(ms(1, 8, 0), ms(1, 10, 30)).await, ["Reti"]);
+    assert_eq!(due(ms(1, 8, 0), ms(1, 13, 0)).await, none);
+    assert_eq!(due(ms(4, 13, 59), ms(4, 14, 0)).await, ["Gita"]);
 }

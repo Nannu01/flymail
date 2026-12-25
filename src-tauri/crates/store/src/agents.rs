@@ -23,8 +23,8 @@ pub struct ProfileRow {
     pub rotated_at: Option<i64>,
 }
 
-const PROFILE: &str = "id, name, default_level, allow_delete_permanently, rate_send_per_min,
-    rate_destructive_per_min, bulk_threshold, token_prefix, suspended, created_at, last_used_at,
+const PROFILE: &str = "id, name, default_level, allow_delete_permanently, bulk_threshold,
+    token_prefix, suspended, created_at, last_used_at,
     rotated_at";
 
 fn profile_from_row(r: &Row<'_>) -> rusqlite::Result<ProfileRow> {
@@ -35,15 +35,13 @@ fn profile_from_row(r: &Row<'_>) -> rusqlite::Result<ProfileRow> {
             level: Level::parse(&r.get::<_, String>(2)?),
             grants: Vec::new(),
             delete_permanently: r.get(3)?,
-            sends_per_minute: r.get(4)?,
-            changes_per_minute: r.get(5)?,
-            bulk: r.get(6)?,
+            bulk: r.get(4)?,
         },
-        token_prefix: r.get(7)?,
-        suspended: r.get(8)?,
-        created_at: r.get(9)?,
-        last_used_at: r.get(10)?,
-        rotated_at: r.get(11)?,
+        token_prefix: r.get(5)?,
+        suspended: r.get(6)?,
+        created_at: r.get(7)?,
+        last_used_at: r.get(8)?,
+        rotated_at: r.get(9)?,
     })
 }
 
@@ -119,17 +117,9 @@ pub fn create_profile(
 pub fn save_profile(tx: &Transaction<'_>, id: i64, s: &ProfileSettings) -> Result<bool> {
     let found = tx.execute(
         "UPDATE mcp_profiles SET name = ?2, default_level = ?3, allow_delete_permanently = ?4,
-             rate_send_per_min = ?5, rate_destructive_per_min = ?6, bulk_threshold = ?7
+             bulk_threshold = ?5
          WHERE id = ?1 AND revoked_at IS NULL",
-        params![
-            id,
-            s.name,
-            s.level.as_str(),
-            s.delete_permanently,
-            s.sends_per_minute,
-            s.changes_per_minute,
-            s.bulk
-        ],
+        params![id, s.name, s.level.as_str(), s.delete_permanently, s.bulk],
     )? > 0;
     if !found {
         return Ok(false);

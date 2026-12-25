@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-become-mail-app"
+description = "Enables the become_mail_app command without any pre-configured scope."
+commands.allow = ["become_mail_app"]
+
+[[permission]]
+identifier = "deny-become-mail-app"
+description = "Denies the become_mail_app command without any pre-configured scope."
+commands.deny = ["become_mail_app"]

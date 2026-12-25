@@ -121,6 +121,19 @@
     "allow-list-approvals",
     "allow-decide-approval",
     "allow-agent-activity",
-    "allow-undo-agent-call"
+    "allow-undo-agent-call",
+    "allow-agent-clients",
+    "allow-link-agent-client",
+    "allow-restart-claude-desktop",
+    "allow-check-agent-client",
+    "allow-system-status",
+    "allow-set-autostart",
+    "allow-become-mail-app",
+    "allow-open-data-folder",
+    "allow-clear-cache",
+    "allow-rebuild-search-index",
+    "allow-export-settings",
+    "allow-import-settings",
+    "allow-try-notification"
   ]
 }

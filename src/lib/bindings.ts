@@ -192,9 +192,15 @@ export const commands = {
 	listAgentProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<AgentProfile_Serialize[]>("list_agent_profiles", undefined, options),
 	createAgentProfile: (settings: ProfileSettings, options?: InvokeOptions) => __TAURI_INVOKE<FreshToken>("create_agent_profile", { settings }, options),
 	saveAgentProfile: (id: Id, settings: ProfileSettings, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_agent_profile", { id, settings }, options),
-	/**  Gives a profile a new token: the old one stops working at once. */
+	/**
+	 *  Gives a profile a new token: the old one stops working at once. The programs Flymail
+	 *  connected get the new one.
+	 */
 	rotateAgentToken: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<FreshToken>("rotate_agent_token", { id }, options),
-	/**  Removes a profile: its token stops working, its activity stays. */
+	/**
+	 *  Removes a profile: its token stops working, its activity stays. The clients that used it
+	 *  forget Flymail.
+	 */
 	revokeAgentProfile: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("revoke_agent_profile", { id }, options),
 	setAgentSuspended: (id: Id, suspended: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_agent_suspended", { id, suspended }, options),
 	/**  The emergency stop: every profile is suspended, and what was about to happen does not. */
@@ -206,6 +212,33 @@ export const commands = {
 	agentActivity: (filter: ActivityFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AgentCall_Serialize[]>("agent_activity", { filter }, options),
 	/**  Takes back what an agent did. False if it is too late. */
 	undoAgentCall: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("undo_agent_call", { id }, options),
+	/**  The programs Flymail knows how to connect. */
+	agentClients: (options?: InvokeOptions) => __TAURI_INVOKE<ClientStatus_Serialize[]>("agent_clients", undefined, options),
+	/**
+	 *  Connects a program: makes a token for the profile and writes it in the program's
+	 *  configuration. The token does not pass through the interface.
+	 */
+	linkAgentClient: (client: AgentClient, profile: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("link_agent_client", { client, profile }, options),
+	/**  Closes and opens Claude Desktop, which reads its configuration only when it starts. */
+	restartClaudeDesktop: (options?: InvokeOptions) => __TAURI_INVOKE<null>("restart_claude_desktop", undefined, options),
+	/**  Tries the connection as the program would, with its own configuration. */
+	checkAgentClient: (client: AgentClient, options?: InvokeOptions) => __TAURI_INVOKE<LinkCheck>("check_agent_client", { client }, options),
+	systemStatus: (options?: InvokeOptions) => __TAURI_INVOKE<SystemStatus_Serialize>("system_status", undefined, options),
+	setAutostart: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_autostart", { on }, options),
+	/**  Asks the system to open `mailto:` links with Flymail: macOS wants the user to confirm. */
+	becomeMailApp: (options?: InvokeOptions) => __TAURI_INVOKE<void>("become_mail_app", undefined, options),
+	/**  Shows the folder with the database and the logs. */
+	openDataFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_data_folder", undefined, options),
+	/**  Forgets what can be downloaded again: pictures of the senders, attachments just seen. */
+	clearCache: (options?: InvokeOptions) => __TAURI_INVOKE<null>("clear_cache", undefined, options),
+	/**  Writes the search index again from the messages. Returns how many they are. */
+	rebuildSearchIndex: (options?: InvokeOptions) => __TAURI_INVOKE<number>("rebuild_search_index", undefined, options),
+	/**  Saves settings, signatures, templates and rules in a file. False if the user gave up. */
+	exportSettings: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("export_settings", undefined, options),
+	/**  Takes the settings from a file saved by [`export_settings`]. `None` if the user gave up. */
+	importSettings: (options?: InvokeOptions) => __TAURI_INVOKE<ImportedSettings | null>("import_settings", undefined, options),
+	/**  Shows a notification, to see that the system lets them through. */
+	tryNotification: (options?: InvokeOptions) => __TAURI_INVOKE<null>("try_notification", undefined, options),
 };
 
 /* Types */
@@ -316,6 +349,11 @@ export type Address_Serialize = {
 	email: string,
 };
 
+/**  What is shown after the open conversation leaves the list. */
+export type AfterAction = "next" | "previous" | 
+/**  Nothing: back to the list. */
+"list";
+
 export type AgentCall = AgentCall_Serialize | AgentCall_Deserialize;
 
 export type AgentCall_Deserialize = {
@@ -356,6 +394,8 @@ export type AgentCall_Serialize = {
 	undone: boolean,
 };
 
+export type AgentClient = "claudeDesktop" | "claudeCode";
+
 export type AgentProfile = AgentProfile_Serialize | AgentProfile_Deserialize;
 
 export type AgentProfile_Deserialize = {
@@ -366,6 +406,8 @@ export type AgentProfile_Deserialize = {
 	suspended: boolean,
 	createdAt: Millis,
 	lastUsedAt?: Millis | null,
+	/**  The client that used it last since Flymail started. */
+	seen?: AgentSeen_Deserialize | null,
 };
 
 export type AgentProfile_Serialize = {
@@ -376,6 +418,28 @@ export type AgentProfile_Serialize = {
 	suspended: boolean,
 	createdAt: Millis,
 	lastUsedAt: Millis | null,
+	/**  The client that used it last since Flymail started. */
+	seen: AgentSeen_Serialize | null,
+};
+
+export type AgentSeen = AgentSeen_Serialize | AgentSeen_Deserialize;
+
+export type AgentSeen_Deserialize = {
+	client?: string | null,
+	at: Millis,
+	/**  Title of the last thing it did. */
+	did?: string | null,
+	/**  It is connected now. */
+	open: boolean,
+};
+
+export type AgentSeen_Serialize = {
+	client: string | null,
+	at: Millis,
+	/**  Title of the last thing it did. */
+	did: string | null,
+	/**  It is connected now. */
+	open: boolean,
 };
 
 /**  Settings → Agents (`docs/MCP.md`). */
@@ -706,6 +770,33 @@ export type CertInfo = {
 	sha256: string,
 };
 
+/**  A program that can use Flymail, and whether it does. */
+export type ClientStatus = ClientStatus_Serialize | ClientStatus_Deserialize;
+
+/**  A program that can use Flymail, and whether it does. */
+export type ClientStatus_Deserialize = {
+	client: AgentClient,
+	installed: boolean,
+	/**  Unknown if it cannot be told. */
+	running?: boolean | null,
+	/**  Flymail is in its configuration. */
+	linked: boolean,
+	/**  The profile it uses; none if its token no longer works. */
+	profile?: Id | null,
+};
+
+/**  A program that can use Flymail, and whether it does. */
+export type ClientStatus_Serialize = {
+	client: AgentClient,
+	installed: boolean,
+	/**  Unknown if it cannot be told. */
+	running: boolean | null,
+	/**  Flymail is in its configuration. */
+	linked: boolean,
+	/**  The profile it uses; none if its token no longer works. */
+	profile: Id | null,
+};
+
 export type CommandError = {
 	kind: ErrorKind,
 	message: string,
@@ -724,6 +815,8 @@ export type ComposeSettings_Deserialize = {
 	attachmentReminder?: boolean,
 	/**  Point out recipients outside the account's domain when replying to all. */
 	externalWarning?: boolean,
+	/**  The main reply button answers everybody. */
+	replyAll?: boolean,
 };
 
 /**  Settings → Composition. */
@@ -736,6 +829,8 @@ export type ComposeSettings_Serialize = {
 	attachmentReminder: boolean,
 	/**  Point out recipients outside the account's domain when replying to all. */
 	externalWarning: boolean,
+	/**  The main reply button answers everybody. */
+	replyAll: boolean,
 };
 
 export type ConnectOutcome = ConnectOutcome_Serialize | ConnectOutcome_Deserialize;
@@ -1024,7 +1119,17 @@ export type ErrorKind =
 /**  The mail server refused the user name or the password. */
 "signInRefused" | 
 /**  The mail server cannot be reached as configured (TLS, certificate, wrong name). */
-"serverConnection";
+"serverConnection" | 
+/**  The program of the agent is not on this computer. */
+"clientMissing" | 
+/**  Its configuration file cannot be read: it was not touched. */
+"clientConfigBroken" | 
+/**  It did not close when asked. */
+"clientStillOpen" | 
+/**  Anything else that went wrong while connecting an agent. */
+"clientFailed" | 
+/**  The operating system refused (a file, the start with the computer). */
+"system";
 
 /**  Everything about an event. */
 export type EventDetail = EventDetail_Serialize | EventDetail_Deserialize;
@@ -1151,6 +1256,12 @@ export type GeneralSettings_Deserialize = {
 	start?: StartView,
 	/**  "Home" is in the sidebar. */
 	showHome?: boolean,
+	/**  Ask before changing many conversations together. */
+	confirmBulk?: boolean,
+	/**  Started with the computer, it stays in the tray without opening the window. */
+	startHidden?: boolean,
+	/**  The log files tell more, to understand a problem. */
+	detailedLogs?: boolean,
 };
 
 /**  Settings → General. */
@@ -1158,6 +1269,12 @@ export type GeneralSettings_Serialize = {
 	start: StartView,
 	/**  "Home" is in the sidebar. */
 	showHome: boolean,
+	/**  Ask before changing many conversations together. */
+	confirmBulk: boolean,
+	/**  Started with the computer, it stays in the tray without opening the window. */
+	startHidden: boolean,
+	/**  The log files tell more, to understand a problem. */
+	detailedLogs: boolean,
 };
 
 /**  Settings → Gestures. */
@@ -1233,6 +1350,10 @@ export type HomeSettings_Deserialize = {
 	cards?: HomeSlot[],
 	/**  Lines in each section (5–20). */
 	rows?: number,
+	/**  Sections with nothing inside stay in their place. */
+	empty?: boolean,
+	/**  The categories in "Da leggere"; at least one. */
+	unread?: Category[],
 	/**  Backdrops of the two themes. */
 	light?: Backdrop,
 	dark?: Backdrop,
@@ -1245,6 +1366,10 @@ export type HomeSettings_Serialize = {
 	cards: HomeSlot[],
 	/**  Lines in each section (5–20). */
 	rows: number,
+	/**  Sections with nothing inside stay in their place. */
+	empty: boolean,
+	/**  The categories in "Da leggere"; at least one. */
+	unread: Category[],
 	/**  Backdrops of the two themes. */
 	light: Backdrop,
 	dark: Backdrop,
@@ -1280,6 +1405,13 @@ export type ImagesAllowed = {
 	value: string,
 };
 
+/**  What came in from a file, besides the settings. */
+export type ImportedSettings = {
+	signatures: number,
+	templates: number,
+	rules: number,
+};
+
 /**  How the Smart Inbox shows the inbox (`docs/UI_SPEC.md` §4.2). */
 export type InboxLayout = 
 /**  Categories one under the other, a few messages each. */
@@ -1299,6 +1431,11 @@ export type InboxSettings_Deserialize = {
 	perSection?: number,
 	/**  Read messages of every category gather in a "Lette" group at the bottom. */
 	readGroup?: boolean,
+	/**  Seconds before an open message becomes read; `null` for never by itself. */
+	readAfter?: number | null,
+	afterAction?: AfterAction,
+	/**  In a conversation the latest message comes first. */
+	newestFirst?: boolean,
 };
 
 /**  Settings → Inbox. */
@@ -1308,6 +1445,11 @@ export type InboxSettings_Serialize = {
 	perSection: number,
 	/**  Read messages of every category gather in a "Lette" group at the bottom. */
 	readGroup: boolean,
+	/**  Seconds before an open message becomes read; `null` for never by itself. */
+	readAfter: number | null,
+	afterAction: AfterAction,
+	/**  In a conversation the latest message comes first. */
+	newestFirst: boolean,
 };
 
 export type InstallProgress = InstallProgress_Serialize | InstallProgress_Deserialize;
@@ -1402,6 +1544,13 @@ export type Level =
 "confirm" | 
 /**  Everything, without asking. */
 "full";
+
+/**  What a client would find. */
+export type LinkCheck = {
+	tools: number,
+	/**  Accounts the profile can see. */
+	accounts: number,
+};
 
 /**  What the wizard, or the settings, ask to connect. No `Debug`: it holds passwords. */
 export type MailServerInput = MailServerInput_Serialize | MailServerInput_Deserialize;
@@ -1508,6 +1657,51 @@ export type Millis = number;
 
 export type NameOrder = "given" | "family";
 
+/**  Settings → Notifications (`docs/UI_SPEC.md` §18). */
+export type NotificationSettings = NotificationSettings_Serialize | NotificationSettings_Deserialize;
+
+/**  Settings → Notifications (`docs/UI_SPEC.md` §18). */
+export type NotificationSettings_Deserialize = {
+	/**  New mail. */
+	mail?: boolean,
+	/**  Only of these categories. */
+	categories?: Category[],
+	/**  Accounts that stay silent. */
+	muted?: number[],
+	/**  Subject and start of the message, not only who wrote. */
+	preview?: boolean,
+	/**  Reminders of the events. */
+	events?: boolean,
+	/**  Conversations that come back with "Ricorda dopo". */
+	reminders?: boolean,
+	sound?: boolean,
+	/**  Quiet hours: from `quiet_from` to `quiet_to`, also across midnight. */
+	quiet?: boolean,
+	quietFrom?: number,
+	quietTo?: number,
+};
+
+/**  Settings → Notifications (`docs/UI_SPEC.md` §18). */
+export type NotificationSettings_Serialize = {
+	/**  New mail. */
+	mail: boolean,
+	/**  Only of these categories. */
+	categories: Category[],
+	/**  Accounts that stay silent. */
+	muted: number[],
+	/**  Subject and start of the message, not only who wrote. */
+	preview: boolean,
+	/**  Reminders of the events. */
+	events: boolean,
+	/**  Conversations that come back with "Ricorda dopo". */
+	reminders: boolean,
+	sound: boolean,
+	/**  Quiet hours: from `quiet_from` to `quiet_to`, also across midnight. */
+	quiet: boolean,
+	quietFrom: number,
+	quietTo: number,
+};
+
 /**  An event, or one occurrence of a repeating one, as calendars show it. */
 export type Occurrence = Occurrence_Serialize | Occurrence_Deserialize;
 
@@ -1602,12 +1796,16 @@ export type PrivacySettings = PrivacySettings_Serialize | PrivacySettings_Deseri
 export type PrivacySettings_Deserialize = {
 	remoteImages?: RemoteImages,
 	avatars?: AvatarSources_Deserialize,
+	/**  Takes out of the links the parameters that only follow who opens them. */
+	cleanLinks?: boolean,
 };
 
 /**  Settings → Privacy. */
 export type PrivacySettings_Serialize = {
 	remoteImages: RemoteImages,
 	avatars: AvatarSources_Serialize,
+	/**  Takes out of the links the parameters that only follow who opens them. */
+	cleanLinks: boolean,
 };
 
 export type ProbeResult = ProbeResult_Serialize | ProbeResult_Deserialize;
@@ -1653,9 +1851,6 @@ export type ProfileSettings = {
 	grants: Grant[],
 	/**  Deleting for good needs this too, at every level. */
 	deletePermanently: boolean,
-	sendsPerMinute: number,
-	/**  Trashing, deleting and changes to many objects. */
-	changesPerMinute: number,
 	/**  A change to more objects than this needs approval at the level "with confirmation". */
 	bulk: number,
 };
@@ -1839,6 +2034,7 @@ export type Settings_Deserialize = {
 	contacts?: ContactsSettings_Deserialize,
 	home?: HomeSettings_Deserialize,
 	agents?: AgentSettings_Deserialize,
+	notifications?: NotificationSettings_Deserialize,
 	/**  Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16). */
 	shortcuts?: Shortcuts_Deserialize,
 };
@@ -1856,6 +2052,7 @@ export type Settings_Serialize = {
 	contacts: ContactsSettings_Serialize,
 	home: HomeSettings_Serialize,
 	agents: AgentSettings_Serialize,
+	notifications: NotificationSettings_Serialize,
 	/**  Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16). */
 	shortcuts: Shortcuts_Serialize,
 };
@@ -1910,6 +2107,22 @@ export type SyncProgress = {
 	bodies: boolean,
 	done: number,
 	total: number,
+};
+
+export type SystemStatus = SystemStatus_Serialize | SystemStatus_Deserialize;
+
+export type SystemStatus_Deserialize = {
+	/**  Flymail starts with the computer. */
+	autostart: boolean,
+	/**  `mailto:` links open in Flymail; `null` where it cannot be set from here. */
+	mailApp?: boolean | null,
+};
+
+export type SystemStatus_Serialize = {
+	/**  Flymail starts with the computer. */
+	autostart: boolean,
+	/**  `mailto:` links open in Flymail; `null` where it cannot be set from here. */
+	mailApp: boolean | null,
 };
 
 export type Template = Template_Serialize | Template_Deserialize;

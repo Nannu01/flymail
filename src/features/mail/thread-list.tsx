@@ -273,12 +273,13 @@ export function ThreadList() {
       >
         <div
           ref={scrollRef}
-          role="listbox"
+          // With sections, each one is a list of its own.
+          role={sections ? "group" : "listbox"}
           tabIndex={0}
           aria-label="Conversazioni"
           aria-activedescendant={selectedId !== null ? `thread-${selectedId}` : undefined}
           data-thread-list
-          aria-multiselectable
+          aria-multiselectable={sections ? undefined : true}
           className={cn(
             "h-full overflow-y-auto overscroll-none px-1.5 py-1.5 outline-none",
             // Room for the section title, which stays on top.
@@ -367,7 +368,7 @@ function CategoryTabs({
         <Tab active={value === null} onClick={() => onChange(null)} label="Tutte" />
       )}
       {CATEGORY_ORDER.filter((c) => !backToSections || c === value).map((c) => {
-        const { label, icon: Icon } = CATEGORY_INFO[c];
+        const { label, icon: Icon, tone, pill } = CATEGORY_INFO[c];
         const unread = counts.get(c)?.unread ?? 0;
         return (
           <Tab
@@ -375,8 +376,9 @@ function CategoryTabs({
             active={value === c}
             onClick={() => onChange(c)}
             label={label}
-            icon={<Icon className="size-3.5" strokeWidth={1.75} />}
+            icon={<Icon className={cn("size-3.5", tone)} strokeWidth={2} />}
             badge={unread}
+            pill={pill}
           />
         );
       })}
@@ -390,12 +392,14 @@ function Tab({
   label,
   icon,
   badge = 0,
+  pill,
 }: {
   active: boolean;
   onClick: () => void;
   label: string;
   icon?: React.ReactNode;
   badge?: number;
+  pill?: string;
 }) {
   return (
     <button
@@ -411,7 +415,11 @@ function Tab({
     >
       {icon}
       {label}
-      {badge > 0 && <span className="font-semibold text-primary tabular">{badge}</span>}
+      {badge > 0 && (
+        <span className={cn("rounded-full px-1.5 font-semibold text-foreground tabular", pill)}>
+          {badge}
+        </span>
+      )}
     </button>
   );
 }

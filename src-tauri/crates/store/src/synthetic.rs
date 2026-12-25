@@ -284,12 +284,13 @@ pub async fn fill(store: &Store, total: usize) -> Result<i64, StoreError> {
                     let up =
                         mail::upsert_message(tx, account, &record(&mut rng, i, total), &folders)?;
                     let words = 40 + rng.below(120);
+                    let text = sentence(&mut rng, words);
                     mail::save_body(
                         tx,
                         up.message,
                         &BodyRecord {
-                            text_plain: Some(sentence(&mut rng, words)),
-                            html_safe: None,
+                            html_safe: Some(format!("<p>{text}</p>")),
+                            text_plain: Some(text),
                             remote_images: vec![],
                             trackers_blocked: 0,
                             sanitizer_version: 1,

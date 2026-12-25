@@ -297,9 +297,9 @@ export const ThreadRow = memo(function ThreadRow({
 });
 
 function CategoryBadge({ category }: { category: Category }) {
-  const { label, icon: Icon } = CATEGORY_INFO[category];
+  const { label, icon: Icon, tone } = CATEGORY_INFO[category];
   return (
-    <span title={label} aria-label={label} className="flex text-muted-foreground/70">
+    <span title={label} role="img" aria-label={label} className={cn("flex", tone)}>
       <Icon className="size-3.5" strokeWidth={1.75} />
     </span>
   );
@@ -352,11 +352,11 @@ function CategoryMenu({
       <ContextMenuContent className="w-60">
         <ContextMenuLabel className="text-xs text-muted-foreground">Categoria</ContextMenuLabel>
         {CATEGORY_ORDER.filter((c) => c !== thread.category).map((c) => {
-          const { label, icon: Icon } = CATEGORY_INFO[c];
+          const { label, icon: Icon, tone } = CATEGORY_INFO[c];
           return (
             <ContextMenuSub key={c}>
               <ContextMenuSubTrigger>
-                <Icon className="size-4" strokeWidth={1.75} /> {label}
+                <Icon className={cn("size-4", tone)} strokeWidth={1.75} /> {label}
               </ContextMenuSubTrigger>
               <ContextMenuSubContent className="w-60">
                 {SCOPES.map(({ scope, label: l }) => (

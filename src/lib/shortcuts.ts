@@ -97,6 +97,17 @@ export function keysFor(id: ShortcutId, custom: Shortcut[]): readonly string[] {
   return SHORTCUTS[id].keys;
 }
 
+/** When one usually answers everybody, `r` does it and the other key answers only the sender. */
+export function withReplyAll(custom: Shortcut[], on: boolean): Shortcut[] {
+  if (!on) return custom;
+  const key = (id: ShortcutId) => keysFor(id, custom)[0] ?? "";
+  return [
+    ...custom.filter((c) => c.action !== "reply" && c.action !== "replyAll"),
+    { action: "reply", keys: key("replyAll") },
+    { action: "replyAll", keys: key("reply") },
+  ];
+}
+
 /** Key → actions, since one key can mean different things in the list and while writing. */
 export function shortcutMap(custom: Shortcut[]): Map<string, ShortcutId[]> {
   const map = new Map<string, ShortcutId[]>();

@@ -6,6 +6,7 @@ mod commands;
 mod error;
 mod logs;
 mod navigation;
+mod notify;
 mod pim;
 mod protocols;
 mod state;
@@ -25,10 +26,14 @@ use crate::state::AppState;
 /// How long the app waits for `frontend_ready` before showing the window regardless.
 const REVEAL_FALLBACK: Duration = Duration::from_secs(4);
 
+/// The system started the app, not the user.
+const AUTOSTART: &str = "--autostart";
+
 /// How long `--smoke-test` waits for the frontend before failing.
 const SMOKE_TEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The command registry; also used by the test that regenerates `src/lib/bindings.ts`.
+#[allow(clippy::too_many_lines, reason = "a list")]
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new().commands(collect_commands![
         commands::app::app_info,
@@ -129,6 +134,19 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::agents::decide_approval,
         commands::agents::agent_activity,
         commands::agents::undo_agent_call,
+        commands::agents::agent_clients,
+        commands::agents::link_agent_client,
+        commands::agents::restart_claude_desktop,
+        commands::agents::check_agent_client,
+        commands::advanced::system_status,
+        commands::advanced::set_autostart,
+        commands::advanced::become_mail_app,
+        commands::advanced::open_data_folder,
+        commands::advanced::clear_cache,
+        commands::advanced::rebuild_search_index,
+        commands::advanced::export_settings,
+        commands::advanced::import_settings,
+        commands::advanced::try_notification,
     ])
 }
 
@@ -194,6 +212,15 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     }
 }
 
+fn saved_settings(db: &Result<flymail_store::Store, state::DbFailure>) -> flymail_core::Settings {
+    db.as_ref()
+        .ok()
+        .and_then(|store| {
+            tauri::async_runtime::block_on(store.read(flymail_store::settings::load)).ok()
+        })
+        .unwrap_or_default()
+}
+
 #[allow(clippy::needless_pass_by_value, reason = "the signature Tauri wants")]
 fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     match event {
@@ -208,10 +235,19 @@ fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
         // The app opened again, or a click on one of its notifications.
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { .. } => window::show(app),
+        // A `mailto:` link clicked in another app, when Flymail is the one for the mail.
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Opened { urls } => {
+            window::show(app);
+            for url in urls.iter().filter(|u| u.scheme() == "mailto") {
+                navigation::compose(app, url.as_str());
+            }
+        }
         _ => {}
     }
 }
 
+#[allow(clippy::too_many_lines, reason = "one step after the other")]
 pub fn run() {
     let smoke_test = std::env::args().any(|a| a == "--smoke-test");
     let background = std::env::args().any(|a| a == agents::BACKGROUND);
@@ -227,7 +263,10 @@ pub fn run() {
     if std::env::var_os("FLYMAIL_DATA_DIR").is_none() {
         tauri = tauri.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // An agent opening an app already open must not bring it in front.
-            if !args.iter().any(|a| a == agents::BACKGROUND) {
+            if !args
+                .iter()
+                .any(|a| a == agents::BACKGROUND || a == AUTOSTART)
+            {
                 window::show(app);
             }
         }));
@@ -248,6 +287,11 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         // Driven only by the backend, when an agent waits for the user.
         .plugin(tauri_plugin_notification::init())
+        // Driven only by the backend (`commands::advanced`).
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![AUTOSTART]),
+        ))
         // Driven only by the backend (`commands::updates`): no updater permission is granted
         // to the frontend.
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -257,21 +301,37 @@ pub fn run() {
             let dir = state::data_dir(app.path().app_data_dir()?);
             logs::init(&dir);
             tracing::info!(smoke_test, "starting Flymail");
+            let db = state::open_database(&dir);
+            #[cfg(feature = "synthetic")]
+            if let (Ok(store), Some(n)) = (&db, std::env::var("FLYMAIL_SYNTHETIC").ok()) {
+                let n = n.parse().unwrap_or(100_000);
+                tauri::async_runtime::block_on(flymail_store::synthetic::fill(store, n))?;
+                tracing::info!(n, "synthetic mailbox written");
+                app.handle().exit(0);
+            }
+            let settings = saved_settings(&db);
+            logs::detailed(settings.general.detailed_logs);
+            let autostart = std::env::args().any(|a| a == AUTOSTART);
+            let background = background || (autostart && settings.general.start_hidden);
             app.manage(AppState {
-                db: state::open_database(&dir),
+                db,
                 smoke_test,
                 frontend_ready: AtomicBool::new(false),
                 updates: tokio::sync::Mutex::default(),
                 hidden: AtomicBool::new(background),
                 agents: std::sync::OnceLock::new(),
                 mail: std::sync::OnceLock::new(),
+                notifier: std::sync::OnceLock::new(),
                 pending_auth: std::sync::Mutex::default(),
+                mailto: std::sync::Mutex::default(),
                 images_once: std::sync::Mutex::default(),
                 attachments: std::sync::Mutex::default(),
                 avatars: avatars::AvatarService::new(),
             });
             let state = app.state::<AppState>();
             if let (Ok(store), false) = (&state.db, smoke_test) {
+                let notifier = notify::Notifier::start(app.handle(), store.clone());
+                let _ = state.notifier.set(notifier);
                 let supervisor = sync::Supervisor::new(app.handle().clone(), store.clone());
                 let _ = state.mail.set(supervisor.clone());
                 tauri::async_runtime::spawn(supervisor.clone().run_reminders());

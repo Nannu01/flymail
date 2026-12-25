@@ -13,6 +13,8 @@ export type Undoable = {
   /** Conversations put off with "Ricorda dopo". */
   snoozed?: number[];
 };
+/** A question before touching many conversations. */
+export type BulkQuestion = { question: string; verb: string; run: () => void };
 export type QuickFilter = "all" | "unread" | "attachments";
 
 type MailState = {
@@ -27,6 +29,7 @@ type MailState = {
   /** Conversations on their way out of the list. */
   leaving: ReadonlySet<number>;
   picker: Picker | null;
+  confirm: BulkQuestion | null;
   undo: Undoable[];
   filter: QuickFilter;
   /** Smart Inbox: the category tab, or the section opened with "Mostra tutti". */
@@ -36,6 +39,8 @@ type MailState = {
   settingsOpen: boolean;
   /** Section shown when the settings open (e.g. "updates" from the update toast). */
   settingsSection: string | null;
+  /** Label of the setting to point at. */
+  setting: string | null;
   /** The commander (⌘K), and the text it opens with. */
   commander: { open: boolean; text: string };
   /** The add-account wizard; `reconnect` is the account to sign in again. */
@@ -52,7 +57,7 @@ type MailState = {
   setFilter: (f: QuickFilter) => void;
   setCategory: (c: Category | null) => void;
   setSearch: (text: string | null) => void;
-  setSettingsOpen: (open: boolean, section?: string) => void;
+  setSettingsOpen: (open: boolean, section?: string, setting?: string) => void;
   setCommander: (open: boolean, text?: string) => void;
   openWizard: (reconnect?: number) => void;
   closeWizard: () => void;
@@ -68,12 +73,14 @@ export const useMail = create<MailState>((set, get) => ({
   anchor: null,
   leaving: NONE,
   picker: null,
+  confirm: null,
   undo: [],
   filter: "all",
   category: null,
   search: null,
   settingsOpen: false,
   settingsSection: null,
+  setting: null,
   commander: { open: false, text: "" },
   wizard: { open: false, reconnect: null },
   setSection: (section) => set({ section }),
@@ -107,8 +114,8 @@ export const useMail = create<MailState>((set, get) => ({
   setFilter: (filter) => set({ filter, checked: NONE }),
   setCategory: (category) => set({ category, checked: NONE }),
   setSearch: (search) => set({ search }),
-  setSettingsOpen: (settingsOpen, section) =>
-    set({ settingsOpen, settingsSection: section ?? null }),
+  setSettingsOpen: (settingsOpen, section, setting) =>
+    set({ settingsOpen, settingsSection: section ?? null, setting: setting ?? null }),
   setCommander: (open, text = "") => set({ commander: { open, text } }),
   openWizard: (reconnect) => set({ wizard: { open: true, reconnect: reconnect ?? null } }),
   closeWizard: () => set({ wizard: { open: false, reconnect: null } }),

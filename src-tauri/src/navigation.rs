@@ -5,9 +5,13 @@
 //! without scripts, not even the parent's: the frontend can only give them a new window as
 //! target, and that request is turned into the system browser or a new message.
 
+use std::sync::atomic::Ordering;
 use tauri::plugin::{Builder, TauriPlugin};
-use tauri::{Emitter, Manager, Url, Wry};
+
+use tauri::{AppHandle, Emitter, Manager, Url, Wry};
 use tauri_plugin_opener::OpenerExt;
+
+use crate::state::AppState;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Destination {
@@ -30,6 +34,17 @@ fn destination(url: &Url, dev: Option<&Url>) -> Destination {
     }
 }
 
+/// Opens a new message as a `mailto:` link says. The page may still be loading, when the link
+/// started the app: then it waits for `frontend_ready`.
+pub fn compose(app: &AppHandle, url: &str) {
+    let state = app.state::<AppState>();
+    if state.frontend_ready.load(Ordering::Acquire) {
+        let _ = app.emit("compose-mailto", url);
+    } else if let Ok(mut waiting) = state.mailto.lock() {
+        *waiting = Some(url.to_owned());
+    }
+}
+
 pub fn plugin() -> TauriPlugin<Wry> {
     Builder::new("flymail-navigation")
         .on_navigation(|webview, url| {
@@ -47,7 +62,7 @@ pub fn plugin() -> TauriPlugin<Wry> {
                     }
                 }
                 Destination::Compose => {
-                    let _ = app.emit("compose-mailto", url.as_str());
+                    compose(app, url.as_str());
                 }
                 Destination::Nowhere => {
                     tracing::warn!(scheme = url.scheme(), "navigation refused");

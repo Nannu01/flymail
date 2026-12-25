@@ -256,6 +256,79 @@ pub(crate) fn occurrences(
     Ok(out)
 }
 
+/// An event to remind the user about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Reminder {
+    pub summary: String,
+    pub location: String,
+    pub start: i64,
+    pub all_day: bool,
+}
+
+/// The longest reminder there is, four weeks before.
+const FAR: i64 = 28 * 24 * 60 * 60 * 1000;
+/// Google calendars keep their usual reminder for themselves: this is what it is, unless the
+/// user changed it there.
+const USUAL: u32 = 10;
+
+/// The reminders whose time came after `from` and up to `to`; not those of events already
+/// over, or that the user declined.
+pub(crate) fn reminders_between(
+    conn: &Connection,
+    from: i64,
+    to: i64,
+) -> Result<Vec<Reminder>, StoreError> {
+    let mut of: HashMap<i64, Vec<u32>> = HashMap::new();
+    for e in pim::events_between(conn, from, to + FAR)? {
+        let minutes = e.record.fields.reminders.unwrap_or_else(|| vec![USUAL]);
+        if !minutes.is_empty() {
+            of.insert(e.id, minutes);
+        }
+    }
+    if of.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut out: Vec<Reminder> = Vec::new();
+    for o in occurrences(conn, from, to + FAR)? {
+        let Some(minutes) = of.get(&o.id.0) else {
+            continue;
+        };
+        if o.my_answer == Some(Answer::Declined) || o.end.0 < to {
+            continue;
+        }
+        // All-day events are dates: they start at the midnight of here.
+        let start = if o.all_day {
+            local_midnight(o.start.0)
+        } else {
+            o.start.0
+        };
+        let due = minutes.iter().any(|m| {
+            let at = start - i64::from(*m) * 60 * 1000;
+            at > from && at <= to
+        });
+        let r = Reminder {
+            summary: o.summary,
+            location: o.location,
+            start: o.start.0,
+            all_day: o.all_day,
+        };
+        // The same event may be in more than one calendar.
+        if due && !out.contains(&r) {
+            out.push(r);
+        }
+    }
+    Ok(out)
+}
+
+fn local_midnight(utc_midnight: i64) -> i64 {
+    use chrono::{Local, TimeZone, Utc};
+    Utc.timestamp_millis_opt(utc_midnight)
+        .single()
+        .and_then(|t| t.date_naive().and_hms_opt(0, 0, 0))
+        .and_then(|t| Local.from_local_datetime(&t).earliest())
+        .map_or(utc_midnight, |t| t.timestamp_millis())
+}
+
 pub(crate) fn told(state: &AppState, account: Option<i64>) {
     if let Some(mail) = state.mail.get() {
         mail.pim().wake(account, Some(Kind::Calendar));

@@ -95,9 +95,6 @@ pub struct ProfileSettings {
     pub grants: Vec<Grant>,
     /// Deleting for good needs this too, at every level.
     pub delete_permanently: bool,
-    pub sends_per_minute: u32,
-    /// Trashing, deleting and changes to many objects.
-    pub changes_per_minute: u32,
     /// A change to more objects than this needs approval at the level "with confirmation".
     pub bulk: u32,
 }
@@ -109,8 +106,6 @@ impl Default for ProfileSettings {
             level: Level::Confirm,
             grants: Vec::new(),
             delete_permanently: false,
-            sends_per_minute: 5,
-            changes_per_minute: 30,
             bulk: 10,
         }
     }
@@ -130,8 +125,6 @@ impl ProfileSettings {
     pub fn validated(mut self) -> Option<Self> {
         self.name = self.name.split_whitespace().collect::<Vec<_>>().join(" ");
         self.name = self.name.chars().take(60).collect();
-        self.sends_per_minute = self.sends_per_minute.clamp(1, 60);
-        self.changes_per_minute = self.changes_per_minute.clamp(1, 600);
         self.bulk = self.bulk.clamp(1, 1000);
         // Drafts exist only for mail.
         for g in &mut self.grants {
@@ -197,13 +190,13 @@ mod tests {
                     level: Level::Drafts,
                 },
             ],
-            sends_per_minute: 0,
+            bulk: 0,
             ..ProfileSettings::default()
         }
         .validated()
         .unwrap();
         assert_eq!(p.name, "Claude Desktop");
-        assert_eq!(p.sends_per_minute, 1);
+        assert_eq!(p.bulk, 1);
         assert_eq!(p.level_for(1, Area::Mail), Level::Full);
         assert_eq!(p.level_for(2, Area::Mail), Level::Read);
         assert_eq!(p.level_for(2, Area::Contacts), Level::Full);

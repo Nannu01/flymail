@@ -10,7 +10,7 @@ use rmcp::ServiceExt;
 use tokio::io::{BufReader, split};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
-use crate::engine::{Caller, Engine, Transport};
+use crate::engine::{CHECK, Caller, Engine, Transport};
 use crate::server::Server;
 
 const REFUSED: &str = "Il token non è valido: creane uno nuovo in Flymail, in Impostazioni → \
@@ -49,21 +49,49 @@ pub fn serve_local(engine: Arc<Engine>, data_dir: &Path) -> io::Result<DropGuard
     Ok(stop.drop_guard())
 }
 
+/// Counts a connection for as long as it lasts, however it ends.
+struct Open {
+    engine: Arc<Engine>,
+    profile: i64,
+}
+
+impl Open {
+    fn new(engine: &Arc<Engine>, profile: i64) -> Self {
+        engine.connection(profile, true);
+        Self {
+            engine: engine.clone(),
+            profile,
+        }
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.engine.connection(self.profile, false);
+    }
+}
+
 async fn talk(engine: Arc<Engine>, stream: Stream) -> io::Result<()> {
     let (from, mut to) = split(stream);
     let mut from = BufReader::new(from);
     let hello = read_hello(&mut from).await?;
     let caller = Caller::new(&hello.token, Transport::Stdio, None);
     let known = engine.profile(&caller).await.map_err(io::Error::other)?;
-    if known.is_none() {
+    let Some(profile) = known else {
         return answer(&mut to, Some(REFUSED)).await;
-    }
+    };
     answer(&mut to, None).await?;
+
     let server = Server {
-        engine,
+        engine: engine.clone(),
         caller: Some(caller),
     };
     let running = server.serve((from, to)).await.map_err(io::Error::other)?;
+    let check = running
+        .peer()
+        .peer_info()
+        .is_some_and(|i| i.client_info.name == CHECK);
+    let _open = (!check).then(|| Open::new(&engine, profile.id));
     running.waiting().await.map_err(io::Error::other)?;
     Ok(())
 }

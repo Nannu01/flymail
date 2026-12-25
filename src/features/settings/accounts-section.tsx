@@ -217,7 +217,7 @@ function AccountCard({ account, handle }: { account: Account; handle: React.Reac
               <span
                 className="rounded-full px-1.5 text-[10px] leading-4 font-semibold"
                 style={{
-                  color: "var(--warning)",
+                  color: "var(--warning-text)",
                   background: "color-mix(in oklch, var(--warning) 16%, transparent)",
                 }}
               >

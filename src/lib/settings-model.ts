@@ -12,7 +12,8 @@ import type {
   GestureSettings,
   HomeSettings_Serialize,
   Shortcut,
-  InboxSettings,
+  InboxSettings_Serialize,
+  NotificationSettings_Serialize,
   OklchColor,
   PrivacySettings,
   Settings_Serialize,
@@ -23,11 +24,12 @@ export type Appearance = Omit<AppearanceSettings_Serialize, "accent" | "uiScale"
   accent: Accent;
   uiScale: number;
 };
-export type Inbox = Required<InboxSettings>;
+export type Inbox = InboxSettings_Serialize;
 export type AvatarSources = Required<NonNullable<PrivacySettings["avatars"]>>;
 export type Privacy = {
   remoteImages: NonNullable<PrivacySettings["remoteImages"]>;
   avatars: AvatarSources;
+  cleanLinks: boolean;
 };
 export type Gestures = Omit<Required<GestureSettings>, "distance"> & { distance: number };
 export type ComposePrefs = Required<ComposeSettings>;
@@ -39,6 +41,7 @@ export type AppSettings = {
   contacts: ContactsSettings_Serialize;
   home: HomePrefs;
   agents: AgentSettings_Serialize;
+  notifications: NotificationSettings_Serialize;
   appearance: Appearance;
   inbox: Inbox;
   privacy: Privacy;
@@ -51,7 +54,25 @@ export type AppSettings = {
 export const DEFAULT_ACCENT: Accent = { l: 0.55, c: 0.19, h: 260 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  general: { start: "inbox", showHome: true },
+  general: {
+    start: "inbox",
+    showHome: true,
+    confirmBulk: true,
+    startHidden: true,
+    detailedLogs: false,
+  },
+  notifications: {
+    mail: true,
+    categories: ["people"],
+    muted: [],
+    preview: true,
+    events: true,
+    reminders: true,
+    sound: true,
+    quiet: false,
+    quietFrom: 22,
+    quietTo: 8,
+  },
   calendar: {
     view: "week",
     weekStart: 1,
@@ -75,6 +96,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
       { card: "counters", shown: true },
     ],
     rows: 10,
+    empty: false,
+    unread: ["people"],
     light: "sky",
     dark: "sky",
   },
@@ -92,10 +115,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
     reduceMotion: false,
     darkMail: true,
   },
-  inbox: { layout: "sections", perSection: 5, readGroup: true },
+  inbox: {
+    layout: "sections",
+    perSection: 5,
+    readGroup: true,
+    readAfter: 0,
+    afterAction: "next",
+    newestFirst: false,
+  },
   privacy: {
     remoteImages: "ask",
     avatars: { gravatar: true, libravatar: true, bimi: true, favicon: true },
+    cleanLinks: true,
   },
   updates: { autoCheck: true },
   gestures: {
@@ -112,6 +143,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     fullScreen: false,
     attachmentReminder: true,
     externalWarning: false,
+    replyAll: false,
   },
   shortcuts: { custom: [] },
   agents: { http: true, port: 47833, approvalMinutes: 5, keepRunning: false },
@@ -136,6 +168,7 @@ export function normalizeSettings(s: Partial<Settings_Serialize> | undefined): A
     calendar: { ...DEFAULT_SETTINGS.calendar, ...(s?.calendar ?? {}) },
     contacts: { ...DEFAULT_SETTINGS.contacts, ...(s?.contacts ?? {}) },
     agents: { ...DEFAULT_SETTINGS.agents, ...(s?.agents ?? {}) },
+    notifications: { ...DEFAULT_SETTINGS.notifications, ...(s?.notifications ?? {}) },
     home: { ...DEFAULT_SETTINGS.home, ...(s?.home ?? {}) },
     appearance: {
       ...a,
@@ -146,6 +179,7 @@ export function normalizeSettings(s: Partial<Settings_Serialize> | undefined): A
     privacy: {
       remoteImages: s?.privacy?.remoteImages ?? DEFAULT_SETTINGS.privacy.remoteImages,
       avatars: { ...DEFAULT_SETTINGS.privacy.avatars, ...(s?.privacy?.avatars ?? {}) },
+      cleanLinks: s?.privacy?.cleanLinks ?? DEFAULT_SETTINGS.privacy.cleanLinks,
     },
     updates: { ...DEFAULT_SETTINGS.updates, ...(s?.updates ?? {}) },
     gestures: {

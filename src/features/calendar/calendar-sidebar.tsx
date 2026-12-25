@@ -92,7 +92,7 @@ function MiniMonth() {
               <span
                 className={cn(
                   "mx-auto flex size-6 items-center justify-center rounded-full text-2xs tabular hover:bg-hover",
-                  d.getMonth() !== month.getMonth() && "text-muted-foreground/60",
+                  d.getMonth() !== month.getMonth() && "text-muted-foreground",
                   chosen && "bg-selection font-semibold",
                   today && "bg-primary font-semibold text-primary-foreground hover:bg-primary",
                 )}

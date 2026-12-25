@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-link-agent-client"
+description = "Enables the link_agent_client command without any pre-configured scope."
+commands.allow = ["link_agent_client"]
+
+[[permission]]
+identifier = "deny-link-agent-client"
+description = "Denies the link_agent_client command without any pre-configured scope."
+commands.deny = ["link_agent_client"]

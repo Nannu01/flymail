@@ -18,7 +18,7 @@ import { findThread } from "@/features/mail/data";
 import { listController } from "@/features/mail/list-controller";
 import { useMail } from "@/features/mail/store";
 import { useSettings } from "@/lib/settings";
-import { displayKeys, keyOf, keysFor } from "@/lib/shortcuts";
+import { displayKeys, keyOf, keysFor, withReplyAll } from "@/lib/shortcuts";
 import { api } from "@/lib/tauri";
 
 import { targetThreads } from "../shell/app-actions";
@@ -82,7 +82,8 @@ function useContext(): string | null {
 function Palette({ initial, onChoose }: { initial: string; onChoose: (i: Item) => void }) {
   const [text, setText] = useState(initial);
   const query = useDeferredValue(text);
-  const { custom } = useSettings().shortcuts;
+  const { shortcuts, compose } = useSettings();
+  const custom = withReplyAll(shortcuts.custom, compose.replyAll);
   const context = useContext();
   const { data: events } = useQuery({
     queryKey: calendarKeys.search(query.trim()),

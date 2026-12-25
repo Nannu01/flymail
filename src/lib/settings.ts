@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { DEFAULT_SETTINGS, type Appearance, type AppSettings } from "@/lib/settings-model";
@@ -10,6 +10,11 @@ const KEY = ["settings"] as const;
 export function useSettings(): AppSettings {
   const { data } = useQuery({ queryKey: KEY, queryFn: api.getSettings, staleTime: Infinity });
   return data ?? DEFAULT_SETTINGS;
+}
+
+/** The same, outside of components. */
+export function currentSettings(client: QueryClient): AppSettings {
+  return client.getQueryData<AppSettings>(KEY) ?? DEFAULT_SETTINGS;
 }
 
 /** Updates settings optimistically, then stores them; rolls back and warns on failure. */
@@ -30,7 +35,7 @@ export function useUpdateSettings() {
     onSuccess: (saved) => client.setQueryData(KEY, saved),
   });
 
-  const current = () => client.getQueryData<AppSettings>(KEY) ?? DEFAULT_SETTINGS;
+  const current = () => currentSettings(client);
   return {
     setAppearance: (patch: Partial<Appearance>) =>
       mutation.mutate({ ...current(), appearance: { ...current().appearance, ...patch } }),
@@ -38,6 +43,11 @@ export function useUpdateSettings() {
       mutation.mutate({ ...current(), general: { ...current().general, ...patch } }),
     setHome: (patch: Partial<AppSettings["home"]>) =>
       mutation.mutate({ ...current(), home: { ...current().home, ...patch } }),
+    setNotifications: (patch: Partial<AppSettings["notifications"]>) =>
+      mutation.mutate({
+        ...current(),
+        notifications: { ...current().notifications, ...patch },
+      }),
     setAgents: (patch: Partial<AppSettings["agents"]>) =>
       mutation.mutate(
         { ...current(), agents: { ...current().agents, ...patch } },

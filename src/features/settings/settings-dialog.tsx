@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check } from "lucide-react";
-import { useState } from "react";
+import { Check, Search } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -11,21 +11,25 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { AgentsSection } from "@/features/agents/agents-section";
 import { useMail } from "@/features/mail/store";
+import { AdvancedSection } from "@/features/settings/advanced-section";
 import { AccountsSection } from "@/features/settings/accounts-section";
 import { CalendarSection } from "@/features/settings/calendar-section";
 import { ComposeSection } from "@/features/settings/compose-section";
 import { GeneralSection } from "@/features/settings/general-section";
 import { GesturesSection } from "@/features/settings/gestures-section";
 import { InboxSection } from "@/features/settings/inbox-section";
+import { NotificationsSection } from "@/features/settings/notifications-section";
 import { PrivacySection } from "@/features/settings/privacy-section";
 import { Row } from "@/features/settings/row";
 import { HomeSection } from "@/features/settings/home-section";
 import { SECTIONS, type SectionId } from "@/features/settings/sections";
+import { searchSettings } from "@/features/settings/settings-index";
 import { ShortcutsSection } from "@/features/settings/shortcuts-section";
 import { SignaturesSection } from "@/features/settings/signatures-section";
 import { TemplatesSection } from "@/features/settings/templates-section";
@@ -48,6 +52,25 @@ export function SettingsDialog() {
     if (requested) setOpen(true);
   };
   const current = SECTIONS.find((s) => s.id === section)!;
+  const [query, setQuery] = useState("");
+  const results = query.trim() ? searchSettings(query) : null;
+  const page = useRef<HTMLDivElement>(null);
+  const setting = useMail((s) => s.setting);
+  useEffect(() => {
+    if (!open || setting === null) return;
+    // After the section is there.
+    const timer = setTimeout(() => {
+      const row = [...(page.current?.querySelectorAll("[data-setting]") ?? [])].find(
+        (el) => el.getAttribute("data-setting") === setting,
+      );
+      row?.scrollIntoView({ block: "center" });
+      row?.animate?.([{ background: "var(--selection)" }, { background: "transparent" }], {
+        duration: 1600,
+        easing: "ease-in",
+      });
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [open, setting, section]);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -62,22 +85,61 @@ export function SettingsDialog() {
           <DialogDescription className="sr-only">
             Personalizza l'aspetto e il comportamento di Flymail.
           </DialogDescription>
-          {SECTIONS.map(({ id, label, icon: Icon }) => (
+          <div className="relative mb-2 shrink-0">
+            <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-muted-foreground" />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                const first = results?.[0];
+                if (e.key === "Enter" && first) setOpen(true, first.section, first.label);
+                if (e.key === "Escape" && query) {
+                  // The first Escape empties the field, the next one closes the window.
+                  e.stopPropagation();
+                  setQuery("");
+                }
+              }}
+              placeholder="Cerca"
+              aria-label="Cerca nelle impostazioni"
+              className="h-8 rounded-lg pl-8 text-sm"
+            />
+          </div>
+          {results?.map(({ section: id, label }) => (
             <button
-              key={id}
-              onClick={() => pick(id)}
-              aria-current={section === id ? "page" : undefined}
+              key={`${id}:${label}`}
+              onClick={() => setOpen(true, id, label)}
               className={cn(
-                "flex h-8 items-center gap-2.5 rounded-lg px-2 text-left text-sm text-foreground/85 hover:bg-hover",
-                section === id && "bg-selection font-medium text-foreground",
+                "flex flex-col rounded-lg px-2 py-1.5 text-left text-sm hover:bg-hover",
+                setting === label && section === id && "bg-selection",
               )}
             >
-              <Icon className="size-4 text-muted-foreground" strokeWidth={1.75} />
               {label}
+              <span className="text-xs text-muted-foreground">
+                {SECTIONS.find((s) => s.id === id)?.label}
+              </span>
             </button>
           ))}
+          {results?.length === 0 && (
+            <p className="px-2 py-1 text-sm text-muted-foreground">Nessuna impostazione trovata.</p>
+          )}
+          {!results &&
+            SECTIONS.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => pick(id)}
+                aria-current={section === id ? "page" : undefined}
+                className={cn(
+                  "flex h-8 items-center gap-2.5 rounded-lg px-2 text-left text-sm text-foreground/85 hover:bg-hover",
+                  section === id && "bg-selection font-medium text-foreground",
+                )}
+              >
+                <Icon className="size-4 text-muted-foreground" strokeWidth={1.75} />
+                {label}
+              </button>
+            ))}
         </nav>
-        <div className="min-w-0 flex-1 overflow-y-auto px-8 py-7">
+        <div ref={page} className="min-w-0 flex-1 overflow-y-auto px-8 py-7">
           <h2 className="mb-6 font-display text-2xl font-semibold tracking-tight">
             {current.label}
           </h2>
@@ -95,12 +157,9 @@ export function SettingsDialog() {
           {section === "shortcuts" && <ShortcutsSection />}
           {section === "agents" && <AgentsSection />}
           {section === "updates" && <UpdatesSection />}
+          {section === "notifications" && <NotificationsSection />}
+          {section === "advanced" && <AdvancedSection />}
           {section === "about" && <AboutSection />}
-          {current.phase && (
-            <p className="text-sm text-muted-foreground">
-              Queste impostazioni arrivano con le funzioni della fase {current.phase}.
-            </p>
-          )}
         </div>
       </DialogContent>
     </Dialog>

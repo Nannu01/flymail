@@ -13,12 +13,20 @@ export const agentKeys = {
   approvals: ["agents", "approvals"] as const,
   activity: ["agents", "activity"] as const,
   server: ["agents", "server"] as const,
+  clients: ["agents", "clients"] as const,
 };
 
 export const useProfiles = () =>
   useQuery({ queryKey: agentKeys.profiles, queryFn: api.agents.profiles });
 export const useApprovals = () =>
   useQuery({ queryKey: agentKeys.approvals, queryFn: api.agents.approvals }).data ?? [];
+/** The programs Flymail can connect by itself. `live` follows them while they open and close. */
+export const useClients = (live = false) =>
+  useQuery({
+    queryKey: agentKeys.clients,
+    queryFn: api.agents.clients,
+    refetchInterval: live ? 2500 : false,
+  }).data;
 export const useServer = () =>
   useQuery({ queryKey: agentKeys.server, queryFn: api.agents.server }).data;
 
@@ -67,6 +75,10 @@ export function useAgentEvents() {
           forget = setTimeout(() => useAgentsUi.getState().setWorking(null), REMEMBER);
           // Written down just after the call ends.
           setTimeout(() => void client.invalidateQueries({ queryKey: agentKeys.activity }), 200);
+        }),
+        listen("agent-clients", () => {
+          void client.invalidateQueries({ queryKey: agentKeys.profiles });
+          void client.invalidateQueries({ queryKey: agentKeys.clients });
         }),
         listen("agents-changed", () => {
           void client.invalidateQueries({ queryKey: ["agents"] });

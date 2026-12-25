@@ -64,6 +64,9 @@ pub fn frontend_ready(app: AppHandle, state: State<'_, AppState>, eval_blocked: 
     {
         tracing::warn!(error = %e, "could not show the main window");
     }
+    if let Some(url) = state.mailto.lock().ok().and_then(|mut m| m.take()) {
+        crate::navigation::compose(&app, &url);
+    }
     if state.smoke_test {
         let ok = state.db.is_ok() && eval_blocked;
         tracing::info!(

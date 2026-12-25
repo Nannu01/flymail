@@ -161,7 +161,7 @@ function Card({
             </p>
           ))}
         {invite.conflicts.length > 0 && kind === "request" && !past && (
-          <p className="flex items-start gap-1.5 text-xs text-warning">
+          <p className="flex items-start gap-1.5 text-xs text-warning-text">
             <TriangleAlert className="mt-px size-3.5 shrink-0" />
             <span>
               Alla stessa ora hai{" "}

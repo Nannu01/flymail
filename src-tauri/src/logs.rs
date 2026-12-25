@@ -6,7 +6,9 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
+
+use tracing_subscriber::{EnvFilter, Registry, reload};
 
 const MAX_BYTES: u64 = 5 * 1024 * 1024;
 const FILES: u32 = 7;
@@ -68,14 +70,32 @@ impl Write for RotatingFile {
     }
 }
 
+const USUAL: &str = "info,tao=warn,wry=warn,rmcp=warn";
+const DETAILED: &str = "info,flymail=debug,flymail_lib=debug,flymail_mail=debug,\
+    flymail_calendar=debug,flymail_contacts=debug,flymail_mcp_server=debug,flymail_store=debug,\
+    tao=warn,wry=warn";
+
+static FILTER: OnceLock<reload::Handle<EnvFilter, Registry>> = OnceLock::new();
+
+/// Tells more in the logs, or as much as usual (`FLYMAIL_LOG` wins over both).
+pub fn detailed(on: bool) {
+    if std::env::var_os("FLYMAIL_LOG").is_some() {
+        return;
+    }
+    if let Some(filter) = FILTER.get() {
+        let _ = filter.reload(EnvFilter::new(if on { DETAILED } else { USUAL }));
+    }
+}
+
 /// Starts logging to standard output and, when the folder is writable, to files.
 pub fn init(data_dir: &Path) {
+    use tracing_subscriber::fmt;
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
-    use tracing_subscriber::{EnvFilter, fmt};
 
-    let filter = EnvFilter::try_from_env("FLYMAIL_LOG")
-        .unwrap_or_else(|_| EnvFilter::new("info,tao=warn,wry=warn,rmcp=warn"));
+    let filter = EnvFilter::try_from_env("FLYMAIL_LOG").unwrap_or_else(|_| EnvFilter::new(USUAL));
+    let (filter, handle) = reload::Layer::new(filter);
+    let _ = FILTER.set(handle);
     let file = RotatingFile::open(&data_dir.join("logs"), MAX_BYTES).ok();
     let _ = tracing_subscriber::registry()
         .with(filter)

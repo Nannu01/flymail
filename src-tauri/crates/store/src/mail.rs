@@ -993,6 +993,21 @@ pub fn index_message(tx: &Transaction<'_>, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Indexes again some messages, in order from `after`. Returns the last one and how many they
+/// were, or `None` at the end.
+pub fn reindex(tx: &Transaction<'_>, after: i64, count: u32) -> Result<Option<(i64, u32)>> {
+    let ids: Vec<i64> = tx
+        .prepare_cached("SELECT id FROM messages WHERE id > ?1 ORDER BY id LIMIT ?2")?
+        .query_map(params![after, count], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in &ids {
+        index_message(tx, *id)?;
+    }
+    Ok(ids
+        .last()
+        .map(|last| (*last, u32::try_from(ids.len()).unwrap_or(u32::MAX))))
+}
+
 // ---------------------------------------------------------------------------------------------
 // Bodies
 

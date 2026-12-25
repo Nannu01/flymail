@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use specta::Type;
 
+use crate::mail::Category;
+
 /// All user settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -26,6 +28,7 @@ pub struct Settings {
     pub contacts: ContactsSettings,
     pub home: HomeSettings,
     pub agents: AgentSettings,
+    pub notifications: NotificationSettings,
     /// Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16).
     pub shortcuts: Shortcuts,
 }
@@ -92,6 +95,7 @@ impl Default for GestureSettings {
 /// Settings → Composition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools, reason = "independent user toggles")]
 pub struct ComposeSettings {
     /// Seconds to change one's mind after "Invia" (0–30).
     pub undo_seconds: u8,
@@ -101,6 +105,8 @@ pub struct ComposeSettings {
     pub attachment_reminder: bool,
     /// Point out recipients outside the account's domain when replying to all.
     pub external_warning: bool,
+    /// The main reply button answers everybody.
+    pub reply_all: bool,
 }
 
 impl Default for ComposeSettings {
@@ -110,6 +116,7 @@ impl Default for ComposeSettings {
             full_screen: false,
             attachment_reminder: true,
             external_warning: false,
+            reply_all: false,
         }
     }
 }
@@ -127,10 +134,17 @@ pub enum StartView {
 /// Settings → General.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools, reason = "independent user toggles")]
 pub struct GeneralSettings {
     pub start: StartView,
     /// "Home" is in the sidebar.
     pub show_home: bool,
+    /// Ask before changing many conversations together.
+    pub confirm_bulk: bool,
+    /// Started with the computer, it stays in the tray without opening the window.
+    pub start_hidden: bool,
+    /// The log files tell more, to understand a problem.
+    pub detailed_logs: bool,
 }
 
 impl Default for GeneralSettings {
@@ -138,6 +152,9 @@ impl Default for GeneralSettings {
         Self {
             start: StartView::Inbox,
             show_home: true,
+            confirm_bulk: true,
+            start_hidden: true,
+            detailed_logs: false,
         }
     }
 }
@@ -225,6 +242,10 @@ pub struct HomeSettings {
     pub cards: Vec<HomeSlot>,
     /// Lines in each section (5–20).
     pub rows: u8,
+    /// Sections with nothing inside stay in their place.
+    pub empty: bool,
+    /// The categories in "Da leggere"; at least one.
+    pub unread: Vec<Category>,
     /// Backdrops of the two themes.
     pub light: Backdrop,
     pub dark: Backdrop,
@@ -244,6 +265,8 @@ impl Default for HomeSettings {
             layout: HomeLayout::Columns,
             cards: HOME_CARDS.map(|card| HomeSlot { card, shown: true }).into(),
             rows: 10,
+            empty: false,
+            unread: vec![Category::People],
             light: Backdrop::Sky,
             dark: Backdrop::Sky,
         }
@@ -265,6 +288,10 @@ impl HomeSettings {
             }
         }
         self.rows = self.rows.clamp(5, 20);
+        self.unread = in_order(&self.unread);
+        if self.unread.is_empty() {
+            self.unread.push(Category::People);
+        }
     }
 }
 
@@ -348,11 +375,23 @@ pub enum RemoteImages {
 }
 
 /// Settings → Privacy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PrivacySettings {
     pub remote_images: RemoteImages,
     pub avatars: AvatarSources,
+    /// Takes out of the links the parameters that only follow who opens them.
+    pub clean_links: bool,
+}
+
+impl Default for PrivacySettings {
+    fn default() -> Self {
+        Self {
+            remote_images: RemoteImages::default(),
+            avatars: AvatarSources::default(),
+            clean_links: true,
+        }
+    }
 }
 
 /// Services asked for sender pictures (`docs/SECURITY.md` §4.1). Each one can be turned off:
@@ -391,6 +430,81 @@ pub enum InboxLayout {
     Classic,
 }
 
+/// Each category once, in the usual order.
+fn in_order(chosen: &[Category]) -> Vec<Category> {
+    Category::ALL
+        .into_iter()
+        .filter(|c| chosen.contains(c))
+        .collect()
+}
+
+/// Settings → Notifications (`docs/UI_SPEC.md` §18).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools, reason = "independent user toggles")]
+pub struct NotificationSettings {
+    /// New mail.
+    pub mail: bool,
+    /// Only of these categories.
+    pub categories: Vec<Category>,
+    /// Accounts that stay silent.
+    #[specta(type = Vec<specta_typescript::Number>)]
+    pub muted: Vec<i64>,
+    /// Subject and start of the message, not only who wrote.
+    pub preview: bool,
+    /// Reminders of the events.
+    pub events: bool,
+    /// Conversations that come back with "Ricorda dopo".
+    pub reminders: bool,
+    pub sound: bool,
+    /// Quiet hours: from `quiet_from` to `quiet_to`, also across midnight.
+    pub quiet: bool,
+    pub quiet_from: u8,
+    pub quiet_to: u8,
+}
+
+impl Default for NotificationSettings {
+    fn default() -> Self {
+        Self {
+            mail: true,
+            categories: vec![Category::People],
+            muted: Vec::new(),
+            preview: true,
+            events: true,
+            reminders: true,
+            sound: true,
+            quiet: false,
+            quiet_from: 22,
+            quiet_to: 8,
+        }
+    }
+}
+
+impl NotificationSettings {
+    /// Whether an hour of the day is a quiet one.
+    #[must_use]
+    pub fn silent_at(&self, hour: u8) -> bool {
+        let (from, to) = (self.quiet_from, self.quiet_to);
+        self.quiet
+            && if from <= to {
+                (from..to).contains(&hour)
+            } else {
+                hour >= from || hour < to
+            }
+    }
+}
+
+/// What is shown after the open conversation leaves the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum AfterAction {
+    #[default]
+    Next,
+    Previous,
+    /// Nothing: back to the list.
+    List,
+}
+
 /// Settings → Inbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
@@ -400,6 +514,11 @@ pub struct InboxSettings {
     pub per_section: u8,
     /// Read messages of every category gather in a "Lette" group at the bottom.
     pub read_group: bool,
+    /// Seconds before an open message becomes read; `null` for never by itself.
+    pub read_after: Option<u8>,
+    pub after_action: AfterAction,
+    /// In a conversation the latest message comes first.
+    pub newest_first: bool,
 }
 
 impl Default for InboxSettings {
@@ -408,6 +527,9 @@ impl Default for InboxSettings {
             layout: InboxLayout::Sections,
             per_section: 5,
             read_group: true,
+            read_after: Some(0),
+            after_action: AfterAction::Next,
+            newest_first: false,
         }
     }
 }
@@ -563,6 +685,11 @@ impl Settings {
             1.0
         };
         self.inbox.per_section = self.inbox.per_section.clamp(3, 20);
+        self.inbox.read_after = self.inbox.read_after.map(|s| s.min(30));
+        let n = &mut self.notifications;
+        n.categories = in_order(&n.categories);
+        n.quiet_from = n.quiet_from.min(23);
+        n.quiet_to = n.quiet_to.min(23);
         let c = &mut self.calendar;
         if !matches!(c.week_start, 0 | 1 | 6) {
             c.week_start = 1;
@@ -686,10 +813,14 @@ mod tests {
                 "reduceMotion": true,
                 "darkMail": false
             },
-            "inbox": { "layout": "tabs", "perSection": 8, "readGroup": false },
+            "inbox": {
+                "layout": "tabs", "perSection": 8, "readGroup": false, "readAfter": null,
+                "afterAction": "list", "newestFirst": true
+            },
             "privacy": {
                 "remoteImages": "block",
-                "avatars": { "gravatar": false, "libravatar": true, "bimi": true, "favicon": false }
+                "avatars": { "gravatar": false, "libravatar": true, "bimi": true, "favicon": false },
+                "cleanLinks": false
             },
             "updates": { "autoCheck": false },
             "gestures": {
@@ -698,9 +829,17 @@ mod tests {
             },
             "compose": {
                 "undoSeconds": 20, "fullScreen": true, "attachmentReminder": false,
-                "externalWarning": true
+                "externalWarning": true, "replyAll": true
             },
-            "general": { "start": "home", "showHome": true },
+            "general": {
+                "start": "home", "showHome": true, "confirmBulk": false, "startHidden": false,
+                "detailedLogs": true
+            },
+            "notifications": {
+                "mail": true, "categories": ["people", "newsletters"], "muted": [3],
+                "preview": false, "events": false, "reminders": true, "sound": false,
+                "quiet": true, "quietFrom": 23, "quietTo": 7
+            },
             "calendar": {
                 "view": "month", "weekStart": 0, "dayStart": 9, "dayEnd": 18, "weekends": false,
                 "weekNumbers": true, "duration": 30, "reminder": 10, "defaultCalendar": 4,
@@ -714,7 +853,8 @@ mod tests {
                     { "card": "counters", "shown": false }, { "card": "starred", "shown": true },
                     { "card": "reminders", "shown": true }
                 ],
-                "rows": 15, "light": "dunes", "dark": "stars"
+                "rows": 15, "empty": true, "unread": ["people", "communications"],
+                "light": "dunes", "dark": "stars"
             },
             "agents": {
                 "http": false, "port": 50000, "approvalMinutes": 10, "keepRunning": true
@@ -778,6 +918,31 @@ mod tests {
         assert_eq!(cards.len(), HOME_CARDS.len());
         assert_eq!((cards[0].card, cards[0].shown), (HomeCard::Calendar, false));
         assert_eq!(cards[1].card, HomeCard::Mail);
+    }
+
+    #[test]
+    fn quiet_hours_cross_midnight() {
+        let mut n = NotificationSettings::default();
+        assert!(!n.silent_at(23), "off");
+        n.quiet = true;
+        let night: Vec<u8> = (0..24).filter(|h| n.silent_at(*h)).collect();
+        assert_eq!(night, [0, 1, 2, 3, 4, 5, 6, 7, 22, 23]);
+        (n.quiet_from, n.quiet_to) = (13, 15);
+        assert!(n.silent_at(13) && n.silent_at(14) && !n.silent_at(15) && !n.silent_at(0));
+    }
+
+    #[test]
+    fn the_home_always_shows_some_mail() {
+        let of = |list: Value| {
+            Settings::from_overrides([("home.unread", list)])
+                .home
+                .unread
+        };
+        assert_eq!(of(json!([])), [Category::People]);
+        assert_eq!(
+            of(json!(["newsletters", "people", "people"])),
+            [Category::People, Category::Newsletters]
+        );
     }
 
     #[test]

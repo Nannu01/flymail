@@ -15,10 +15,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { composeMailto } from "@/features/compose/store";
 import type { Oklch } from "@/lib/oklch";
+import { useSettings } from "@/lib/settings";
 import { openExternal } from "@/lib/tauri";
 import { useEffectiveTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
+import { cleanLink } from "./clean-link";
 import { darken, parseRgb } from "./dark-mail";
 import { linkTitle } from "./link-title";
 import type { MessageBody } from "./types";
@@ -64,6 +66,9 @@ function painted(color: string): Oklch | null {
   return parseRgb(`rgb(${r}, ${g}, ${b})`)?.color ?? null;
 }
 
+/** The colors found by the last message: the next one shows its text a frame earlier. */
+let lastTheme: Theme | null = null;
+
 export function MessageFrame({
   body,
   title,
@@ -75,12 +80,13 @@ export function MessageFrame({
   original?: boolean;
 }) {
   const dark = useEffectiveTheme() === "dark";
+  const { cleanLinks } = useSettings().privacy;
   const adapt = dark && !original && !body.plain;
   const host = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const probe = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(80);
-  const [theme, setTheme] = useState<Theme | null>(null);
+  const [theme, setTheme] = useState(() => (lastTheme?.dark === dark ? lastTheme : null));
 
   // Colors of the app's theme, resolved (the iframe does not see our CSS variables).
   useEffect(() => {
@@ -91,15 +97,16 @@ export function MessageFrame({
       return span ? getComputedStyle(span).color : "inherit";
     };
     // After the theme of the page has changed.
-    const id = requestAnimationFrame(() =>
-      setTheme({
+    const id = requestAnimationFrame(() => {
+      lastTheme = {
         text: color(".t-text"),
         link: color(".t-link"),
         muted: color(".t-muted"),
         paper: color(".t-paper"),
         dark,
-      }),
-    );
+      };
+      setTheme(lastTheme);
+    });
     return () => cancelAnimationFrame(id);
   }, [dark]);
 
@@ -141,6 +148,7 @@ export function MessageFrame({
       observer = new ResizeObserver(measure);
       observer.observe(doc.documentElement);
       for (const a of doc.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+        if (cleanLinks) a.setAttribute("href", cleanLink(a.getAttribute("href") ?? ""));
         a.target = "_blank";
         a.rel = "noopener noreferrer";
         a.title = linkTitle(a.textContent ?? "", a.href);
@@ -162,7 +170,7 @@ export function MessageFrame({
       iframe.removeEventListener("load", onLoad);
       observer?.disconnect();
     };
-  }, [srcDoc, version]);
+  }, [srcDoc, version, cleanLinks]);
 
   useEffect(() => {
     const iframe = frame.current;

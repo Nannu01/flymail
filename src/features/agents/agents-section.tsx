@@ -1,6 +1,6 @@
 /** Settings → Agenti (MCP) (docs/MCP.md, docs/UI_SPEC.md §12 and §13). */
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, ChevronRight, OctagonX, Plus } from "lucide-react";
+import { Bot, ChevronRight, OctagonX, Plug, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -27,21 +27,24 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Row } from "@/features/settings/row";
-import type { AgentProfile_Serialize, ServerStatus_Serialize } from "@/lib/bindings";
+import type { AgentClient, AgentProfile_Serialize, ServerStatus_Serialize } from "@/lib/bindings";
 import { isMac } from "@/lib/platform";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
 import { Activity } from "./activity";
-import { useProfiles, useServer, useStopAgents } from "./data";
-import { levelLabel, NEW_PROFILE } from "./levels";
+import { CLIENTS } from "./clients";
+import { Connect, Connection } from "./connect";
+import { useClients, useProfiles, useServer, useStopAgents } from "./data";
+import { levelLabel } from "./levels";
 import { ProfileEditor } from "./profile-editor";
 import { TokenView } from "./token-view";
 
 type View =
   | { kind: "list" }
-  | { kind: "new" }
+  | { kind: "connect" }
+  | { kind: "link"; client: AgentClient }
   | { kind: "edit"; id: number }
   | { kind: "token"; name: string; token: string };
 
@@ -51,7 +54,10 @@ export function AgentsSection() {
   const [view, setView] = useState<View>({ kind: "list" });
   const top = useRef<HTMLDivElement>(null);
   // Each page starts from its top, wherever the button that opened it was.
-  useEffect(() => top.current?.scrollIntoView({ block: "start" }), [view.kind]);
+  useEffect(() => {
+    // Not returned: in new browsers it is a promise, which React would take for a clean-up.
+    top.current?.scrollIntoView?.({ block: "start" });
+  }, [view.kind]);
   return (
     <div ref={top} className="scroll-mt-28">
       <Page view={view} setView={setView} />
@@ -61,6 +67,7 @@ export function AgentsSection() {
 
 function Page({ view, setView }: { view: View; setView: (v: View) => void }) {
   const profiles = useProfiles().data ?? [];
+  const clients = useClients() ?? [];
   const client = useQueryClient();
   const back = () => setView({ kind: "list" });
   const refresh = () => client.invalidateQueries({ queryKey: ["agents"] });
@@ -69,24 +76,15 @@ function Page({ view, setView }: { view: View; setView: (v: View) => void }) {
   };
 
   if (view.kind === "token") return <TokenView name={view.name} token={view.token} onDone={back} />;
-  if (view.kind === "new")
+  if (view.kind === "connect")
     return (
-      <ProfileEditor
-        title="Nuovo profilo"
-        initial={NEW_PROFILE}
-        saveLabel="Crea il profilo"
+      <Connect
         onBack={back}
-        onSave={(p) =>
-          api.agents
-            .create(p)
-            .then(async ({ token }) => {
-              await refresh();
-              setView({ kind: "token", name: p.name.trim(), token });
-            })
-            .catch(failed)
-        }
+        onLinked={(client) => setView({ kind: "link", client })}
+        onToken={(name, token) => setView({ kind: "token", name, token })}
       />
     );
+  if (view.kind === "link") return <Connection client={view.client} onDone={back} />;
   const editing = view.kind === "edit" ? profiles.find((p) => p.id === view.id) : undefined;
   if (editing)
     return (
@@ -107,8 +105,10 @@ function Page({ view, setView }: { view: View; setView: (v: View) => void }) {
             .catch(failed)
         }
       >
+        <LinkedTo profile={editing.id} onOpen={(client) => setView({ kind: "link", client })} />
         <TokenActions
           profile={editing}
+          linked={clients.some((c) => c.linked && c.profile === editing.id)}
           onToken={(token) => {
             void refresh();
             setView({ kind: "token", name: editing.settings.name, token });
@@ -142,7 +142,8 @@ function Page({ view, setView }: { view: View; setView: (v: View) => void }) {
         <TabsContent value="profiles" className="pt-3">
           <Profiles
             profiles={profiles}
-            onNew={() => setView({ kind: "new" })}
+            onNew={() => setView({ kind: "connect" })}
+            onLink={(client) => setView({ kind: "link", client })}
             onOpen={(id) => setView({ kind: "edit", id })}
           />
         </TabsContent>
@@ -160,24 +161,27 @@ function Page({ view, setView }: { view: View; setView: (v: View) => void }) {
 function Profiles({
   profiles,
   onNew,
+  onLink,
   onOpen,
 }: {
   profiles: AgentProfile_Serialize[];
   onNew: () => void;
+  onLink: (client: AgentClient) => void;
   onOpen: (id: number) => void;
 }) {
   const client = useQueryClient();
+  const clients = useClients() ?? [];
   const stop = useStopAgents();
   if (profiles.length === 0)
     return (
       <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center">
         <Bot className="size-7 text-muted-foreground" strokeWidth={1.5} />
         <p className="max-w-sm text-sm text-muted-foreground">
-          Nessun agente collegato. Crea un profilo: Flymail ti dà un token e i comandi già pronti
-          per Claude Desktop e Claude Code.
+          Nessun agente collegato. Scegli il programma e quanta libertà dargli: alla configurazione
+          di Claude pensa Flymail.
         </p>
         <Button size="sm" onClick={onNew}>
-          <Plus /> Nuovo profilo
+          <Plug /> Collega Claude
         </Button>
       </div>
     );
@@ -189,41 +193,57 @@ function Profiles({
   return (
     <div>
       <ul className="divide-y rounded-xl border">
-        {profiles.map((p) => (
-          <li key={p.id} className="flex items-center gap-3 px-3 py-2.5">
-            <span
-              className={cn(
-                "flex size-9 shrink-0 items-center justify-center rounded-lg",
-                p.suspended ? "bg-muted text-muted-foreground" : "bg-primary/10 text-primary",
-              )}
-            >
-              <Bot className="size-[18px]" strokeWidth={1.75} />
-            </span>
-            <button
-              onClick={() => onOpen(p.id)}
-              className="group flex min-w-0 flex-1 items-center gap-2 text-left"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{p.settings.name}</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {p.suspended ? "Sospeso" : levelLabel(p.settings.level)}
-                  {p.settings.grants.length > 0 && " · con eccezioni"} ·{" "}
-                  {p.lastUsedAt === null ? "mai usato" : `usato il ${day.format(p.lastUsedAt)}`}
-                </span>
+        {profiles.map((p) => {
+          const uses = clients.filter((c) => c.linked && c.profile === p.id);
+          const pending = p.seen ? undefined : uses.find((c) => c.running !== false);
+          return (
+            <li key={p.id} className="flex items-center gap-3 px-3 py-2.5">
+              <span
+                className={cn(
+                  "flex size-9 shrink-0 items-center justify-center rounded-lg",
+                  p.suspended ? "bg-muted text-muted-foreground" : "bg-primary/10 text-primary",
+                )}
+              >
+                <Bot className="size-[18px]" strokeWidth={1.75} />
               </span>
-              <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-            </button>
-            <Switch
-              checked={!p.suspended}
-              aria-label={`${p.settings.name} attivo`}
-              onCheckedChange={(on) => suspend(p.id, !on)}
-            />
-          </li>
-        ))}
+              <button
+                onClick={() => onOpen(p.id)}
+                className="group flex min-w-0 flex-1 items-center gap-2 text-left"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2 text-sm font-medium">
+                    <span className="truncate">{p.settings.name}</span>
+                    {p.seen?.open && !p.suspended && (
+                      <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-success">
+                        <span className="size-1.5 rounded-full bg-success" /> Collegato
+                      </span>
+                    )}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {p.suspended ? "Sospeso" : levelLabel(p.settings.level)}
+                    {p.settings.grants.length > 0 && " · con eccezioni"} ·{" "}
+                    {p.lastUsedAt === null ? "mai usato" : `usato il ${day.format(p.lastUsedAt)}`}
+                  </span>
+                </span>
+                <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+              </button>
+              {pending && !p.suspended && p.lastUsedAt === null && (
+                <Button variant="outline" size="sm" onClick={() => onLink(pending.client)}>
+                  Completa
+                </Button>
+              )}
+              <Switch
+                checked={!p.suspended}
+                aria-label={`${p.settings.name} attivo`}
+                onCheckedChange={(on) => suspend(p.id, !on)}
+              />
+            </li>
+          );
+        })}
       </ul>
       <div className="mt-3 flex items-center gap-2">
         <Button variant="outline" size="sm" onClick={onNew}>
-          <Plus /> Nuovo profilo
+          <Plus /> Collega un agente
         </Button>
         {profiles.some((p) => !p.suspended) && (
           <Button
@@ -240,12 +260,35 @@ function Profiles({
   );
 }
 
+/** The programs that use a profile, and whether they come in. */
+function LinkedTo({ profile, onOpen }: { profile: number; onOpen: (client: AgentClient) => void }) {
+  const clients = (useClients() ?? []).filter((c) => c.linked && c.profile === profile);
+  if (clients.length === 0) return null;
+  return (
+    <div className="mt-8 border-t pt-2">
+      {clients.map(({ client }) => (
+        <Row
+          key={client}
+          label={CLIENTS[client].name}
+          hint="Usa questo profilo: Flymail è già nella sua configurazione."
+        >
+          <Button variant="outline" size="sm" onClick={() => onOpen(client)}>
+            Controlla il collegamento
+          </Button>
+        </Row>
+      ))}
+    </div>
+  );
+}
+
 function TokenActions({
   profile,
+  linked,
   onToken,
   onRevoked,
 }: {
   profile: AgentProfile_Serialize;
+  linked: boolean;
   onToken: (token: string) => void;
   onRevoked: () => void;
 }) {
@@ -261,7 +304,11 @@ function TokenActions({
         <Confirm
           trigger="Nuovo token…"
           title="Creare un nuovo token?"
-          text={`Gli agenti che usano quello di adesso si scollegano, finché non metti il nuovo nella loro configurazione.`}
+          text={
+            linked
+              ? "Flymail lo mette da solo nella configurazione di Claude, che poi va riavviato. Gli altri programmi si scollegano finché non lo aggiorni tu."
+              : "Gli agenti che usano quello di adesso si scollegano, finché non metti il nuovo nella loro configurazione."
+          }
           action="Crea"
           onConfirm={() =>
             void api.agents

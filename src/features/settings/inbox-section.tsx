@@ -13,7 +13,9 @@ import type { Inbox } from "@/lib/settings-model";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
+import { Choice } from "./choice";
 import { Row } from "./row";
+import { Toggle } from "./toggle";
 
 const LAYOUTS: { value: Inbox["layout"]; label: string; hint: string; icon: LucideIcon }[] = [
   {
@@ -29,6 +31,14 @@ const LAYOUTS: { value: Inbox["layout"]; label: string; hint: string; icon: Luci
     icon: LayoutList,
   },
   { value: "classic", label: "Classica", hint: "Tutto in ordine di data.", icon: List },
+];
+
+const READ_AFTER = [
+  { value: 0, label: "Subito" },
+  { value: 2, label: "Dopo 2 secondi" },
+  { value: 5, label: "Dopo 5 secondi" },
+  { value: 10, label: "Dopo 10 secondi" },
+  { value: null, label: "Mai da sola" },
 ];
 
 export function InboxSection() {
@@ -83,6 +93,34 @@ export function InboxSection() {
           </>
         )}
       </div>
+      <div>
+        <Row label="Segna come letta" hint="Quando apri una conversazione.">
+          <Choice
+            label="Segna come letta"
+            value={inbox.readAfter}
+            options={READ_AFTER}
+            onChange={(readAfter) => setInbox({ readAfter })}
+          />
+        </Row>
+        <Row label="Dopo averla archiviata o cestinata" hint="Che cosa mostrare al suo posto.">
+          <Choice
+            label="Dopo averla archiviata o cestinata"
+            value={inbox.afterAction}
+            options={[
+              { value: "next", label: "La successiva" },
+              { value: "previous", label: "La precedente" },
+              { value: "list", label: "Solo l'elenco" },
+            ]}
+            onChange={(afterAction) => setInbox({ afterAction })}
+          />
+        </Row>
+        <Toggle
+          label="Messaggi più recenti in alto"
+          hint="Nelle conversazioni con più messaggi."
+          checked={inbox.newestFirst}
+          onChange={(newestFirst) => setInbox({ newestFirst })}
+        />
+      </div>
       <Rules />
     </div>
   );
@@ -113,14 +151,14 @@ function Rules() {
       ) : (
         <ul className="divide-y rounded-[10px] border">
           {rules.map((r) => {
-            const { label, icon: Icon } = CATEGORY_INFO[r.category];
+            const { label, icon: Icon, tone } = CATEGORY_INFO[r.category];
             return (
               <li key={r.id} className="flex items-center gap-3 py-1.5 pr-1.5 pl-3 text-sm">
                 <span className="min-w-0 flex-1 truncate">
                   {r.scope === "domain" ? `Tutti da @${r.value}` : r.value}
                 </span>
                 <span className="flex items-center gap-1.5 text-muted-foreground">
-                  <Icon className="size-4" strokeWidth={1.75} /> {label}
+                  <Icon className={cn("size-4", tone)} strokeWidth={1.75} /> {label}
                 </span>
                 <Button
                   variant="ghost"

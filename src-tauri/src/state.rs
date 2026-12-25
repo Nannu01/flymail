@@ -25,8 +25,12 @@ pub struct AppState {
     pub agents: OnceLock<Arc<crate::agents::Agents>>,
     /// Background sync, started once the database is open.
     pub mail: OnceLock<Arc<crate::sync::Supervisor>>,
+    /// Native notifications, started once the database is open.
+    pub notifier: OnceLock<Arc<crate::notify::Notifier>>,
     /// Cancels the Google consent in progress, if any.
     pub pending_auth: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    /// A `mailto:` link that arrived before the page was ready.
+    pub mailto: Mutex<Option<String>>,
     /// Messages whose remote images the user chose to load once (not remembered).
     pub images_once: Mutex<HashSet<i64>>,
     /// Recently downloaded attachments, so previews and saves do not download twice.

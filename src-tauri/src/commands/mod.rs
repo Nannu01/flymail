@@ -5,6 +5,7 @@
 #![allow(clippy::needless_pass_by_value)]
 
 pub mod accounts;
+pub mod advanced;
 pub mod agents;
 pub mod app;
 pub mod calendar;

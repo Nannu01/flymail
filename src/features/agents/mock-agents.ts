@@ -1,8 +1,10 @@
 /** In-memory agents for the browser preview and the unit tests. */
 import type {
+  AgentClient,
   AgentCall_Serialize,
   AgentProfile_Serialize,
   Approval_Serialize,
+  ClientStatus_Serialize,
   FreshToken,
   ProfileSettings,
   ServerStatus_Serialize,
@@ -26,6 +28,7 @@ let profiles: AgentProfile_Serialize[] = [
     suspended: false,
     createdAt: now - 20 * 24 * 60 * MINUTE,
     lastUsedAt: now - 3 * MINUTE,
+    seen: null,
   },
   {
     id: 2,
@@ -34,8 +37,26 @@ let profiles: AgentProfile_Serialize[] = [
     suspended: true,
     createdAt: now - 4 * 24 * 60 * MINUTE,
     lastUsedAt: null,
+    seen: null,
   },
 ];
+
+let clients: ClientStatus_Serialize[] = [
+  { client: "claudeDesktop", installed: true, running: true, linked: false, profile: null },
+  { client: "claudeCode", installed: true, running: null, linked: false, profile: null },
+];
+/** As when the program comes in, and then does something. */
+function arrive(profile: number | null, did: string | null) {
+  profiles = profiles.map((p) =>
+    p.id === profile
+      ? {
+          ...p,
+          lastUsedAt: Date.now(),
+          seen: { client: "claude-ai", at: Date.now(), did, open: true },
+        }
+      : p,
+  );
+}
 
 let approvals: Approval_Serialize[] = [
   {
@@ -118,6 +139,7 @@ export const mockAgents = {
       suspended: false,
       createdAt: Date.now(),
       lastUsedAt: null,
+      seen: null,
     });
     return { profile: id, token: fresh };
   },
@@ -131,6 +153,17 @@ export const mockAgents = {
   },
   revoke(id: number) {
     profiles = profiles.filter((p) => p.id !== id);
+    clients = clients.map((c) => (c.profile === id ? { ...c, linked: false, profile: null } : c));
+  },
+  clients: () => structuredClone(clients),
+  link(client: AgentClient, profile: number) {
+    clients = clients.map((c) => (c.client === client ? { ...c, linked: true, profile } : c));
+  },
+  async restartClaude() {
+    await new Promise((r) => setTimeout(r, 1200));
+    const profile = clients.find((c) => c.client === "claudeDesktop")!.profile;
+    arrive(profile, null);
+    setTimeout(() => arrive(profile, "Cerca nella posta"), 9000);
   },
   suspend(id: number, suspended: boolean) {
     profiles = profiles.map((p) => (p.id === id ? { ...p, suspended } : p));

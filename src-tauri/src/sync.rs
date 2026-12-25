@@ -30,7 +30,7 @@ use zeroize::Zeroizing;
 
 use crate::error::{self, CommandError, ErrorKind};
 use crate::pim::{Pim, Sources};
-use crate::state;
+use crate::state::{self, AppState};
 
 /// Names of the passwords in the keychain.
 pub const IMAP_PASSWORD: &str = "imap-password";
@@ -204,10 +204,20 @@ impl Supervisor {
     async fn set_status(&self, account: i64, status: &'static str, detail: Option<String>) {
         let result = self
             .store
-            .write(move |tx| repo::set_account_status(tx, account, status, detail.as_deref()))
+            .write(move |tx| {
+                let before = repo::get_account(tx, account)?;
+                repo::set_account_status(tx, account, status, detail.as_deref())?;
+                Ok(before)
+            })
             .await;
-        if let Err(e) = result {
-            tracing::warn!(account, error = %e, "cannot save the account status");
+        match result {
+            Ok(Some(before)) if status == "auth_required" && before.status != status => {
+                if let Some(notifier) = self.app.state::<AppState>().notifier.get() {
+                    notifier.needs_sign_in(&before.label).await;
+                }
+            }
+            Ok(_) => {}
+            Err(e) => tracing::warn!(account, error = %e, "cannot save the account status"),
         }
         let _ = self.app.emit(
             "accounts-changed",
@@ -363,6 +373,9 @@ impl Supervisor {
                 );
             }
             SyncEvent::Changed { account } => {
+                if let Some(notifier) = app.state::<AppState>().notifier.get() {
+                    notifier.mail_changed(account);
+                }
                 let _ = app.emit(
                     "mail-changed",
                     AccountEvent {
@@ -558,7 +571,10 @@ impl Supervisor {
             match woken {
                 Ok(threads) if !threads.is_empty() => {
                     self.flush();
-                    let _ = self.app.emit("reminders", threads);
+                    let _ = self.app.emit("reminders", threads.clone());
+                    if let Some(notifier) = self.app.state::<AppState>().notifier.get() {
+                        notifier.came_back(threads).await;
+                    }
                 }
                 Ok(_) => {}
                 Err(e) => tracing::warn!(error = %e, "cannot check the reminders"),

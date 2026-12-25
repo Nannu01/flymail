@@ -5,7 +5,7 @@ use flymail_core::agents::{Area, Details, Level};
 use flymail_core::mail::Address;
 use flymail_mail::compose::{plain_text, valid_address};
 use flymail_mail::sanitize::clean_html;
-use flymail_mcp_server::{Limit, Plan, Prefix, Reply, ToolError, ToolResult};
+use flymail_mcp_server::{Plan, Prefix, Reply, ToolError, ToolResult};
 use flymail_store::compose::{self as drafts, DraftRow, File};
 use flymail_store::mail::{self as repo, AttachmentRow};
 use serde::Deserialize;
@@ -75,20 +75,22 @@ fn body(text: Option<&str>, html: Option<&str>) -> ToolResult<Option<String>> {
     match (text, html) {
         (Some(_), Some(_)) => Err(ToolError::invalid("body_text or body_html, not both")),
         (Some(text), None) => Ok(Some(paragraphs(text))),
-        (None, Some(html)) => {
-            // As for the messages received: no scripts, no forms, nothing hidden.
-            let clean = clean_html(html, 0);
-            let mut out = clean.html;
-            for (i, url) in clean.remote_images.iter().enumerate() {
-                out = out.replace(
-                    &format!("src=\"flymail-img:0/{i}\""),
-                    &format!("src=\"{}\"", escape(url)),
-                );
-            }
-            Ok(Some(out))
-        }
+        (None, Some(html)) => Ok(Some(safe_html(html))),
         (None, None) => Ok(None),
     }
+}
+
+/// HTML written elsewhere, as for the messages received: no scripts, no forms, nothing hidden.
+pub(crate) fn safe_html(html: &str) -> String {
+    let clean = clean_html(html, 0);
+    let mut out = clean.html;
+    for (i, url) in clean.remote_images.iter().enumerate() {
+        out = out.replace(
+            &format!("src=\"flymail-img:0/{i}\""),
+            &format!("src=\"{}\"", escape(url)),
+        );
+    }
+    out
 }
 
 fn paragraphs(text: &str) -> String {
@@ -324,7 +326,7 @@ async fn finish(
     });
     Ok(if leaves {
         plan.need(account, Area::Mail, Level::Confirm)
-            .sensitive(Limit::Sends)
+            .sensitive()
             .about(summary, details)
     } else {
         plan.need(account, Area::Mail, Level::Drafts)
@@ -467,7 +469,7 @@ async fn send_existing(ctx: Ctx, id: &str) -> ToolResult<Plan> {
     // If the draft changes while the user reads, it does not leave (see `compose::send`).
     Ok(Plan::new(move || async move { go(&ctx, draft).await })
         .need(account, Area::Mail, Level::Confirm)
-        .sensitive(Limit::Sends)
+        .sensitive()
         .touching(vec![target])
         .about(summary, details))
 }

@@ -9,6 +9,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 
+import { Choice } from "./choice";
 import { Row } from "./row";
 
 const UNDO = [0, 5, 10, 20, 30];
@@ -39,6 +40,17 @@ export function ComposeSection() {
               ))}
           </SelectContent>
         </Select>
+      </Row>
+      <Row label="Risposta predefinita" hint="Il primo pulsante della conversazione e il tasto R.">
+        <Choice
+          label="Risposta predefinita"
+          value={c.replyAll ? "all" : "one"}
+          options={[
+            { value: "one", label: "Rispondi" },
+            { value: "all", label: "Rispondi a tutti" },
+          ]}
+          onChange={(v) => setCompose({ replyAll: v === "all" })}
+        />
       </Row>
       <Row
         label="Apri a schermo intero"

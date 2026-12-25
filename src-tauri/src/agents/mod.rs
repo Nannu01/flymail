@@ -2,7 +2,8 @@
 //! the tools do (`docs/ARCHITECTURE.md` §4.9).
 
 mod calendar;
-mod compose;
+pub mod clients;
+pub mod compose;
 mod contacts;
 mod ctx;
 mod mail;
@@ -107,6 +108,9 @@ impl Host for AppHost {
             return;
         };
         match event {
+            Event::ClientsChanged => {
+                let _ = app.emit("agent-clients", ());
+            }
             Event::ApprovalsChanged => {
                 let _ = app.emit("agent-approvals", ());
             }
@@ -311,7 +315,7 @@ impl Agents {
 }
 
 /// The program that clients start for stdio, next to the app.
-fn sidecar() -> PathBuf {
+pub fn sidecar() -> PathBuf {
     let name = if cfg!(windows) {
         "flymail-mcp.exe"
     } else {

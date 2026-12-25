@@ -1167,3 +1167,159 @@ async fn use_mail(store: &Store, account: i64, mail: bool) -> (usize, Services) 
         .await
         .unwrap()
 }
+
+#[tokio::test]
+async fn new_mail_is_what_came_after() {
+    use flymail_store::notify;
+
+    let (_dir, store) = open();
+    let id = account(&store).await;
+    let empty = store.read(notify::latest_received).await.unwrap();
+    assert!(empty.is_empty());
+    let mut list = message("4", "d", 40, "News@x.it", &["INBOX", "UNREAD"]);
+    list.category = Category::Newsletters;
+    let mut unnamed = message("5", "e", 50, "bot@x.it", &["INBOX", "UNREAD"]);
+    unnamed.from.as_mut().unwrap().name = None;
+    write(
+        &store,
+        id,
+        vec![
+            message("1", "a", 10, "anna@x.it", &["INBOX", "UNREAD"]),
+            message("2", "b", 20, "bruno@x.it", &["INBOX"]),
+            message("3", "c", 30, "ME@gmail.com", &["INBOX", "SENT", "UNREAD"]),
+            list,
+            unnamed,
+            message("6", "f", 60, "carla@x.it", &["Label_1", "UNREAD"]),
+        ],
+    )
+    .await;
+    let latest = store.read(notify::latest_received).await.unwrap();
+    assert_eq!(latest[&id], 50, "archived mail is not news");
+    let after = |at| store.read(move |c| notify::new_messages(c, id, at));
+    let all = after(0).await.unwrap();
+    // Not what was read, written by the user or kept out of the inbox.
+    let from: Vec<_> = all.iter().map(|m| m.from.as_str()).collect();
+    assert_eq!(from, ["anna", "News", "bot@x.it"]);
+    assert_eq!(all[1].category, Category::Newsletters);
+    assert_eq!(after(10).await.unwrap().len(), 2);
+    assert!(after(50).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_index_can_be_written_again() {
+    let (_dir, store) = open();
+    let id = account(&store).await;
+    let many = (0..5)
+        .map(|n| message(&n.to_string(), &format!("t{n}"), n, "anna@x.it", &["INBOX"]))
+        .collect();
+    write(&store, id, many).await;
+    let found = || {
+        store.read(|c| {
+            Ok(c.query_row(
+                "SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH 'oggetto'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )?)
+        })
+    };
+    store
+        .write(|tx| Ok(tx.execute("DELETE FROM messages_fts", [])?))
+        .await
+        .unwrap();
+    assert_eq!(found().await.unwrap(), 0);
+    let (mut after, mut done) = (0, 0);
+    while let Some((last, n)) = store
+        .write(move |tx| mail::reindex(tx, after, 2))
+        .await
+        .unwrap()
+    {
+        (after, done) = (last, done + n);
+    }
+    assert_eq!(done, 5);
+    assert_eq!(found().await.unwrap(), 5);
+}
+
+#[tokio::test]
+async fn settings_travel_and_the_rest_stays() {
+    use flymail_core::Settings;
+    use flymail_store::compose::{self, SignatureRow, TemplateRow};
+    use flymail_store::portable::{self, Portable};
+    use flymail_store::settings;
+
+    let (_dir, from) = open();
+    from.write(|tx| {
+        let mut s = Settings::default();
+        s.home.rows = 7;
+        s.calendar.default_calendar = Some(9);
+        s.notifications.muted = vec![3];
+        s.agents.port = 50_000;
+        settings::save(tx, s)?;
+        compose::save_signature(
+            tx,
+            &SignatureRow {
+                id: 0,
+                name: "Lavoro".into(),
+                body_html: "<p>Ciao<script>x</script></p>".into(),
+                above_quote: true,
+            },
+        )?;
+        compose::save_template(
+            tx,
+            &TemplateRow {
+                id: 0,
+                name: "Ricevimento".into(),
+                subject: "Orario".into(),
+                body_html: "<p>Quando?</p>".into(),
+                attachments: vec![],
+                account_id: None,
+            },
+        )?;
+        tx.execute(
+            "INSERT INTO category_rules (scope, value, category, created_at)
+             VALUES ('domain', 'x.it', 'newsletters', 1)",
+            [],
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let file = from.read(portable::export).await.unwrap();
+    let text = serde_json::to_string(&file).unwrap();
+    for local in ["defaultCalendar", "muted", "50000"] {
+        assert!(!text.contains(local), "{local}: {text}");
+    }
+    let file: Portable = serde_json::from_str(&text).unwrap();
+
+    let (_dir, to) = open();
+    to.write(|tx| {
+        let mut s = Settings::default();
+        s.agents.port = 40_000;
+        s.home.rows = 12;
+        s.inbox.per_section = 9;
+        settings::save(tx, s)?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let clean = |html: &str| html.replace("<script>x</script>", "");
+    let copy = file.clone();
+    let first = to
+        .write(move |tx| portable::import(tx, &copy, clean))
+        .await
+        .unwrap();
+    assert_eq!((first.signatures, first.templates, first.rules), (1, 1, 1));
+    // Twice is like once.
+    let again = to
+        .write(move |tx| portable::import(tx, &file, clean))
+        .await
+        .unwrap();
+    assert_eq!(again, portable::Imported::default());
+    let (s, signatures) = to
+        .read(|c| Ok((settings::load(c)?, compose::list_signatures(c)?)))
+        .await
+        .unwrap();
+    assert_eq!(s.home.rows, 7);
+    assert_eq!(s.agents.port, 40_000, "each computer has its own agents");
+    assert_eq!(s.inbox.per_section, 5, "as in the file: not changed there");
+    assert_eq!(signatures[0].body_html, "<p>Ciao</p>");
+}

@@ -18,41 +18,9 @@ import { useAccounts } from "@/features/mail/data";
 import { Row } from "@/features/settings/row";
 import type { Area, Level, ProfileSettings } from "@/lib/bindings";
 
-import { AREAS, isFull, levelLabel, LEVELS, levelsFor, withGrant } from "./levels";
+import { AREAS, asks, isFull, levelLabel, LEVELS, levelsFor, withGrant } from "./levels";
 
 const DEFAULT = "default";
-
-function NumberRow({
-  label,
-  hint,
-  value,
-  max,
-  onChange,
-}: {
-  label: string;
-  hint: string;
-  value: number;
-  max: number;
-  onChange: (v: number) => void;
-}) {
-  const id = `agent-${label}`;
-  return (
-    <Row label={label} hint={hint} htmlFor={id}>
-      <Input
-        id={id}
-        type="number"
-        min={1}
-        max={max}
-        className="w-24 tabular"
-        value={value}
-        onChange={(e) => {
-          const v = Math.round(e.target.valueAsNumber);
-          if (Number.isFinite(v)) onChange(Math.min(max, Math.max(1, v)));
-        }}
-      />
-    </Row>
-  );
-}
 
 export function ProfileEditor({
   title,
@@ -193,27 +161,26 @@ export function ProfileEditor({
             onCheckedChange={(deletePermanently) => change({ deletePermanently })}
           />
         </Row>
-        <NumberRow
-          label="Invii al minuto"
-          hint="Oltre, l'agente deve aspettare."
-          value={p.sendsPerMinute}
-          max={60}
-          onChange={(sendsPerMinute) => change({ sendsPerMinute })}
-        />
-        <NumberRow
-          label="Eliminazioni e modifiche di massa al minuto"
-          hint="Oltre, l'agente deve aspettare."
-          value={p.changesPerMinute}
-          max={600}
-          onChange={(changesPerMinute) => change({ changesPerMinute })}
-        />
-        <NumberRow
-          label="Modifica di massa"
-          hint="Con il livello «Con conferma», cambiare più conversazioni di così richiede la tua approvazione."
-          value={p.bulk}
-          max={1000}
-          onChange={(bulk) => change({ bulk })}
-        />
+        {asks(p) && (
+          <Row
+            label="Molte conversazioni insieme"
+            hint="Per cambiarne più di così, l'agente ti chiede conferma."
+            htmlFor="agent-bulk"
+          >
+            <Input
+              id="agent-bulk"
+              type="number"
+              min={1}
+              max={1000}
+              className="w-24 tabular"
+              value={p.bulk}
+              onChange={(e) => {
+                const v = Math.round(e.target.valueAsNumber);
+                if (Number.isFinite(v)) change({ bulk: Math.min(1000, Math.max(1, v)) });
+              }}
+            />
+          </Row>
+        )}
       </div>
 
       <div className="mt-5 flex gap-2">

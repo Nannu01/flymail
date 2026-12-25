@@ -68,6 +68,24 @@ fn block(b: Block) -> ContentBlock {
     }
 }
 
+impl Server {
+    fn caller(&self, context: &RequestContext<RoleServer>) -> Option<Caller> {
+        let of_request = context
+            .extensions
+            .get::<Parts>()
+            .and_then(|p| p.extensions.get::<Caller>());
+        let mut caller = of_request.or(self.caller.as_ref()).cloned()?;
+        // Without a session the HTTP requests carry only the User-Agent, already there.
+        if caller.client.is_none()
+            && let Some(c) = context.client_info()
+        {
+            let named: String = format!("{} {}", c.name, c.version);
+            caller.client = Some(named.chars().take(80).collect());
+        }
+        Some(caller)
+    }
+}
+
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         let mut info = ServerConfig::new(ServerCapabilities::builder().enable_tools().build());
@@ -79,8 +97,11 @@ impl ServerHandler for Server {
     async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
+        if let Some(caller) = self.caller(&context) {
+            self.engine.arrived(&caller).await;
+        }
         // All of them: one the profile may not use answers which level it needs.
         Ok(ListToolsResult::with_all_items(
             catalog().iter().map(described).collect(),
@@ -92,20 +113,9 @@ impl ServerHandler for Server {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let of_request = context
-            .extensions
-            .get::<Parts>()
-            .and_then(|p| p.extensions.get::<Caller>());
-        let Some(mut caller) = of_request.or(self.caller.as_ref()).cloned() else {
+        let Some(caller) = self.caller(&context) else {
             return Err(ErrorData::invalid_request("no token", None));
         };
-        // Without a session the HTTP requests carry only the User-Agent, already there.
-        if caller.client.is_none()
-            && let Some(c) = context.client_info()
-        {
-            let named: String = format!("{} {}", c.name, c.version);
-            caller.client = Some(named.chars().take(80).collect());
-        }
         let Some(tool) = find(&request.name) else {
             return Err(ErrorData::invalid_params(
                 format!("there is no tool \"{}\"", request.name),

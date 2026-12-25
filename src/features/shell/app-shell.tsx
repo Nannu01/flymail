@@ -10,6 +10,7 @@ import { Commander } from "@/features/command/commander";
 import { ComposeLayer } from "@/features/compose/compose-layer";
 import { ContactsSection } from "@/features/contacts/contacts-view";
 import { HomeSection } from "@/features/home/home-view";
+import { ConfirmBulk } from "@/features/mail/confirm-bulk";
 import { useMailEvents } from "@/features/mail/data";
 import { PickerDialog } from "@/features/mail/picker";
 import { Reader } from "@/features/mail/reader";
@@ -45,6 +46,7 @@ export function AppShell() {
         <ComposeLayer />
       </main>
       <PickerDialog />
+      <ConfirmBulk />
       <ScopeDialog />
       <Commander />
       <SettingsDialog />

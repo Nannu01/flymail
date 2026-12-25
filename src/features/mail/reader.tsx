@@ -58,7 +58,7 @@ import type { CommandError, MessageBody, ThreadAction } from "@/lib/bindings";
 import { formatSize } from "@/lib/attachments";
 import { listDate, longDate } from "@/lib/format";
 import { useSettings } from "@/lib/settings";
-import { displayKeys, keysFor, type ShortcutId } from "@/lib/shortcuts";
+import { displayKeys, keysFor, withReplyAll, type ShortcutId } from "@/lib/shortcuts";
 import { api, isTauri, protocolUrl } from "@/lib/tauri";
 import { useEffectiveTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -82,8 +82,8 @@ import {
   type ThreadSummary,
 } from "./types";
 
-/** Passing over a conversation with the arrows does not mark it as read. */
-const READ_AFTER = 500;
+/** "Subito": passing over a conversation with the arrows does not mark it as read. */
+const AT_ONCE = 500;
 
 const attachmentUrl = (id: number) => protocolUrl("flymail-att", String(id));
 
@@ -113,7 +113,8 @@ export function Reader({ onBack }: { onBack?: () => void }) {
             className="flex min-h-0 flex-1 flex-col"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            // The next conversation must not wait for this one to fade away.
+            exit={{ opacity: 0, transition: { duration: 0 } }}
             transition={{ duration: 0.12 }}
           >
             <Toolbar thread={thread} messages={detail.data.messages} onBack={onBack} />
@@ -128,7 +129,8 @@ export function Reader({ onBack }: { onBack?: () => void }) {
             className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            // Between two conversations it is there for an instant.
+            exit={{ opacity: 0, transition: { duration: 0 } }}
           >
             {selectedId !== null && detail.isLoading ? (
               <Loader2 className="size-6 animate-spin" />
@@ -148,18 +150,22 @@ export function Reader({ onBack }: { onBack?: () => void }) {
 /** Opening a conversation marks it as read, once: "Segna come non letto" stays. */
 function useMarkRead(selectedId: number | null, thread: ThreadSummary | null) {
   const actions = useMailActions();
+  const { readAfter } = useSettings().inbox;
   const handled = useRef<number | null>(null);
   const loaded = thread !== null && thread.id === selectedId;
   const unread = loaded && thread.unread;
   useEffect(() => {
     if (selectedId === null) handled.current = null;
-    if (!loaded || handled.current === selectedId) return;
-    const id = setTimeout(() => {
-      handled.current = selectedId;
-      if (unread) void actions.run([selectedId!], { kind: "read" }, { quiet: true });
-    }, READ_AFTER);
+    if (!loaded || readAfter === null || handled.current === selectedId) return;
+    const id = setTimeout(
+      () => {
+        handled.current = selectedId;
+        if (unread) void actions.run([selectedId!], { kind: "read" }, { quiet: true });
+      },
+      readAfter * 1000 || AT_ONCE,
+    );
     return () => clearTimeout(id);
-  }, [selectedId, loaded, unread, actions]);
+  }, [selectedId, loaded, unread, readAfter, actions]);
 }
 
 function ToolButton({
@@ -214,7 +220,8 @@ function Toolbar({
 }) {
   const actions = useMailActions();
   const setPicker = useMail((s) => s.setPicker);
-  const { custom } = useSettings().shortcuts;
+  const { shortcuts, compose } = useSettings();
+  const custom = withReplyAll(shortcuts.custom, compose.replyAll);
   const folders = useFolders();
   const folderId = useMail((s) => s.folderId);
   const role = folders.find((f) => f.key === folderId)?.role ?? "custom";
@@ -287,16 +294,16 @@ function Toolbar({
         onClick={() => void actions.toggleStar(thread)}
       />
       <Separator orientation="vertical" className="mx-1 !h-5" />
-      <ToolButton
-        label={name("Rispondi", "reply")}
-        icon={Reply}
-        onClick={() => answer("reply", messages)}
-      />
-      <ToolButton
-        label={name("Rispondi a tutti", "replyAll")}
-        icon={ReplyAll}
-        onClick={() => answer("replyAll", messages)}
-      />
+      {(compose.replyAll ? (["replyAll", "reply"] as const) : (["reply", "replyAll"] as const)).map(
+        (mode) => (
+          <ToolButton
+            key={mode}
+            label={name(mode === "reply" ? "Rispondi" : "Rispondi a tutti", mode)}
+            icon={mode === "reply" ? Reply : ReplyAll}
+            onClick={() => answer(mode, messages)}
+          />
+        ),
+      )}
       <ToolButton
         label={name("Inoltra", "forward")}
         icon={Forward}
@@ -332,6 +339,7 @@ function Toolbar({
 
 function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Message[] }) {
   const { accounts } = useAccounts();
+  const { newestFirst } = useSettings().inbox;
   const account = accounts.find((a) => a.id === thread.accountId);
   const last = messages[messages.length - 1];
   // The last message and the unread ones start open; the others are one line each.
@@ -343,13 +351,15 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
   const hidden = showAll ? [] : messages.slice(1, -2).filter((m) => !open.has(m.id));
   const hiddenIds = new Set(hidden.map((m) => m.id));
   const article = useRef<HTMLElement>(null);
+  const category = CATEGORY_INFO[thread.category];
+  const CategoryIcon = category.icon;
   const current = useRef(messages.length - 1);
 
   useEffect(() => {
     readerController.current = {
       reply: (mode) => answer(mode, messages),
       step: (delta) => {
-        const next = current.current + delta;
+        const next = current.current + (newestFirst ? -delta : delta);
         const m = messages[next];
         if (!m) return false;
         current.current = next;
@@ -367,7 +377,40 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
     return () => {
       readerController.current = null;
     };
-  }, [messages]);
+  }, [messages, newestFirst]);
+
+  const shown = messages.map((m, i) => {
+    if (hiddenIds.has(m.id)) {
+      if (m.id !== hidden[0]!.id) return null;
+      return (
+        <button
+          key="more"
+          onClick={() => setShowAll(true)}
+          className="flex items-center gap-3 rounded-xl border border-dashed px-4 py-2 text-left text-sm text-muted-foreground hover:bg-hover"
+        >
+          {hidden.length} messaggi precedenti
+        </button>
+      );
+    }
+    return open.has(m.id) ? (
+      <MessageView
+        key={m.id}
+        message={m}
+        account={account}
+        onCollapse={
+          i < messages.length - 1
+            ? () => setOpen((s) => new Set([...s].filter((x) => x !== m.id)))
+            : undefined
+        }
+      />
+    ) : (
+      <CollapsedMessage
+        key={m.id}
+        message={m}
+        onOpen={() => setOpen((s) => new Set(s).add(m.id))}
+      />
+    );
+  });
 
   return (
     <article ref={article} className="mx-auto flex max-w-3xl flex-col gap-4 px-8 pt-6 pb-10">
@@ -379,10 +422,11 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
           {account && <AccountBadge account={account} />}
           <Badge
             variant="secondary"
-            className="rounded-full font-normal"
+            className="gap-1 rounded-full font-normal"
             title={last?.categoryReason ? `Motivo: ${last.categoryReason}` : undefined}
           >
-            {CATEGORY_INFO[thread.category].label}
+            <CategoryIcon className={category.tone} strokeWidth={2} />
+            {category.label}
           </Badge>
           {thread.snoozedUntil !== null && (
             <Badge variant="secondary" className="gap-1 rounded-full font-normal text-primary">
@@ -393,38 +437,7 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
         </div>
       </header>
 
-      {messages.map((m, i) => {
-        if (hiddenIds.has(m.id)) {
-          if (m.id !== hidden[0]!.id) return null;
-          return (
-            <button
-              key="more"
-              onClick={() => setShowAll(true)}
-              className="flex items-center gap-3 rounded-xl border border-dashed px-4 py-2 text-left text-sm text-muted-foreground hover:bg-hover"
-            >
-              {hidden.length} messaggi precedenti
-            </button>
-          );
-        }
-        return open.has(m.id) ? (
-          <MessageView
-            key={m.id}
-            message={m}
-            account={account}
-            onCollapse={
-              i < messages.length - 1
-                ? () => setOpen((s) => new Set([...s].filter((x) => x !== m.id)))
-                : undefined
-            }
-          />
-        ) : (
-          <CollapsedMessage
-            key={m.id}
-            message={m}
-            onOpen={() => setOpen((s) => new Set(s).add(m.id))}
-          />
-        );
-      })}
+      {newestFirst ? shown.reverse() : shown}
     </article>
   );
 }

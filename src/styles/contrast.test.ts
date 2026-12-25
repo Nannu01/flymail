@@ -53,6 +53,14 @@ describe.each(themes)("$theme theme", ({ theme, scope }) => {
     expect(contrastRatio(t("muted-foreground"), bg)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it.each(["communications", "notifications", "newsletters"])(
+    "the icons of %s stand out",
+    (name) => {
+      for (const bg of [island, t("hover")])
+        expect(contrastRatio(t(name), bg)).toBeGreaterThanOrEqual(3);
+    },
+  );
+
   it("error text is AA on islands", () => {
     expect(contrastRatio(t("destructive"), island)).toBeGreaterThanOrEqual(4.5);
   });

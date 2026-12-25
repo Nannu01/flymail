@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use flymail_core::agents::{Area, Details, Grant, Level, ProfileSettings};
 use flymail_mcp_server::{
-    Block, Caller, Code, Engine, Event, Host, Limit, NewToken, Plan, Reply, ToolResult, ToolSpec,
+    Block, Caller, Code, Engine, Event, Host, NewToken, Plan, Reply, ToolResult, ToolSpec,
     Transport, fence, find, serve_http, serve_local,
 };
 use flymail_store::agents::{self, AuditQuery, ProfileRow};
@@ -49,14 +49,10 @@ impl Host for App {
             })
         });
         let plan = match tool.name {
-            "send_message" => plan
-                .need(account, Area::Mail, Level::Confirm)
-                .sensitive(Limit::Sends),
+            "send_message" => plan.need(account, Area::Mail, Level::Confirm).sensitive(),
             "delete_permanently" => Plan {
                 permanent: true,
-                ..plan
-                    .need(account, Area::Mail, Level::Confirm)
-                    .sensitive(Limit::Changes)
+                ..plan.need(account, Area::Mail, Level::Confirm).sensitive()
             },
             "archive" => Plan {
                 count,
@@ -281,17 +277,13 @@ async fn sensitive_actions_wait_for_the_user() {
 }
 
 #[tokio::test]
-async fn limits_and_the_emergency_stop() {
+async fn the_emergency_stop() {
     let t = Test::new().await;
-    let (_, token) = t
-        .profile(ProfileSettings {
-            sends_per_minute: 2,
-            ..at(Level::Full)
-        })
-        .await;
+    let (_, token) = t.profile(at(Level::Full)).await;
     let none = json!({});
-    for expected in [Ok(()), Ok(()), Err(Code::RateLimited)] {
-        assert_eq!(t.call(&token, "send_message", none.clone()).await, expected);
+    // At the highest level nothing asks, however many.
+    for _ in 0..40 {
+        assert_eq!(t.call(&token, "send_message", none.clone()).await, Ok(()));
     }
     let (_, careful) = t.profile(at(Level::Confirm)).await;
     let stop = async {
@@ -417,4 +409,17 @@ async fn stdio_speaks_the_whole_protocol() {
     assert_eq!(rows[0].transport, "stdio");
     assert!(rows[0].client.is_some(), "who the client says it is");
     client.cancel().await.unwrap();
+}
+
+/// Some clients call a tool without asking first for the list.
+#[tokio::test]
+async fn a_client_is_seen_from_its_first_call() {
+    let t = Test::new().await;
+    let (id, token) = t.profile(at(Level::Read)).await;
+    assert!(t.engine.seen().is_empty());
+    assert_eq!(t.call(&token, "get_message", json!({})).await, Ok(()));
+    let seen = t.engine.seen()[&id].clone();
+    assert_eq!(seen.client.as_deref(), Some("prova 1"));
+    assert_eq!(seen.tool, Some("get_message"));
+    assert!(seen.at > 0);
 }

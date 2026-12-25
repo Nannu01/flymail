@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use flymail_core::agents::{Area, Details, Level};
 use flymail_core::mail::{Address, Category};
 use flymail_mail::compose::plain_text;
-use flymail_mcp_server::{Block, Limit, Plan, Prefix, Reply, ToolError, ToolResult};
+use flymail_mcp_server::{Block, Plan, Prefix, Reply, ToolError, ToolResult};
 use flymail_store::mail::{
     self as repo, AttachmentRow, FolderRow, MessageRow, ThreadQuery, ThreadRow,
 };
@@ -611,11 +611,7 @@ pub async fn act(ctx: Ctx, raw: Map<String, Value>) -> ToolResult<Plan> {
     };
     let sensitive = action == Action::Trash;
     let plan = acting(ctx, &threads, verb, vec![action]);
-    Ok(if sensitive {
-        plan.sensitive(Limit::Changes)
-    } else {
-        plan
-    })
+    Ok(if sensitive { plan.sensitive() } else { plan })
 }
 
 pub async fn star(ctx: Ctx, raw: Map<String, Value>) -> ToolResult<Plan> {
@@ -672,7 +668,7 @@ pub async fn delete_permanently(ctx: Ctx, raw: Map<String, Value>) -> ToolResult
         permanent: true,
         ..plan
     }
-    .sensitive(Limit::Changes))
+    .sensitive())
 }
 
 /// A folder of the account of all these conversations.
@@ -712,11 +708,7 @@ pub async fn move_to_folder(ctx: Ctx, raw: Map<String, Value>) -> ToolResult<Pla
     let sensitive = action == Action::Trash;
     let verb = format!("Spostare in «{}»", folder.name);
     let plan = acting(ctx, &threads, &verb, vec![action]);
-    Ok(if sensitive {
-        plan.sensitive(Limit::Changes)
-    } else {
-        plan
-    })
+    Ok(if sensitive { plan.sensitive() } else { plan })
 }
 
 pub async fn set_labels(ctx: Ctx, raw: Map<String, Value>) -> ToolResult<Plan> {

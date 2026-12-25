@@ -19,6 +19,7 @@ import type { AvatarSources, Privacy } from "@/lib/settings-model";
 import { api } from "@/lib/tauri";
 
 import { Row } from "./row";
+import { Toggle } from "./toggle";
 
 const SOURCES: { key: keyof AvatarSources; label: string; hint: string }[] = [
   {
@@ -81,6 +82,12 @@ export function PrivacySection() {
             </SelectContent>
           </Select>
         </Row>
+        <Toggle
+          label="Link senza tracciamento"
+          hint="Toglie dai link dei messaggi le parti che dicono chi ha cliccato, come utm_source."
+          checked={privacy.cleanLinks}
+          onChange={(cleanLinks) => setPrivacy({ cleanLinks })}
+        />
         <AllowedSenders />
       </div>
 

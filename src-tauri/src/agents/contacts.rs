@@ -260,5 +260,5 @@ pub async fn delete(ctx: Ctx, raw: Map<String, Value>) -> ToolResult<Plan> {
     .touching(vec![a.contact_id])
     .about(summary, details(&c.fields))
     // It does not come back, on any device.
-    .sensitive(flymail_mcp_server::Limit::Changes))
+    .sensitive())
 }

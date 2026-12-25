@@ -81,13 +81,15 @@ function Section({
     useSectionThreads(props.folder, category, filter, props.inbox.perSection),
     filter === "all" ? "off" : "keep",
   );
-  const { label, icon } = CATEGORY_INFO[category];
+  const { label, icon, tone, pill } = CATEGORY_INFO[category];
 
   return (
     <div role="group" aria-label={label} data-inbox-section>
       <SectionHeader
         label={label}
         icon={icon}
+        tone={tone}
+        pill={pill}
         unread={unread}
         collapsed={collapsed}
         onToggle={() => setCollapsed((c) => !c)}
@@ -101,12 +103,15 @@ function Section({
           </button>
         )}
       </SectionHeader>
-      {!collapsed &&
-        threads.map((t) => (
-          <div key={t.id} style={{ height: rowHeight(t, props.appearance) }}>
-            <SectionRow {...props} thread={t} />
-          </div>
-        ))}
+      {!collapsed && threads.length > 0 && (
+        <div role="listbox" aria-label={label} aria-multiselectable data-section-list>
+          {threads.map((t) => (
+            <div key={t.id} role="presentation" style={{ height: rowHeight(t, props.appearance) }}>
+              <SectionRow {...props} thread={t} />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -184,10 +189,21 @@ function ReadSection(props: Props) {
         collapsed={collapsed}
         onToggle={() => setCollapsed((c) => !c)}
       />
-      <div ref={bodyRef} style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+      <div
+        ref={bodyRef}
+        // Without rows it would be a list of nothing.
+        {...(virtualizer.getVirtualItems().length > 0 && {
+          role: "listbox",
+          "aria-label": "Lette",
+          "aria-multiselectable": true,
+          "data-section-list": "",
+        })}
+        style={{ height: virtualizer.getTotalSize(), position: "relative" }}
+      >
         {virtualizer.getVirtualItems().map((item) => (
           <div
             key={item.key}
+            role="presentation"
             style={{
               position: "absolute",
               top: 0,
@@ -229,6 +245,8 @@ function SectionRow({
 function SectionHeader({
   label,
   icon: Icon,
+  tone = "text-muted-foreground",
+  pill,
   unread,
   collapsed,
   onToggle,
@@ -236,6 +254,8 @@ function SectionHeader({
 }: {
   label: string;
   icon: LucideIcon;
+  tone?: string;
+  pill?: string;
   unread: number;
   collapsed: boolean;
   onToggle: () => void;
@@ -248,9 +268,18 @@ function SectionHeader({
         aria-expanded={!collapsed}
         className="group flex min-w-0 flex-1 items-center gap-2 text-left"
       >
-        <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+        <Icon className={cn("size-4 shrink-0", tone)} strokeWidth={2} />
         <span className="truncate text-sm font-semibold">{label}</span>
-        {unread > 0 && <span className="text-xs font-semibold text-primary tabular">{unread}</span>}
+        {unread > 0 && (
+          <span
+            className={cn(
+              "min-w-5 rounded-full px-1.5 text-center text-2xs font-semibold tabular",
+              pill,
+            )}
+          >
+            {unread}
+          </span>
+        )}
         <ChevronDown
           className={cn(
             "size-3.5 text-muted-foreground opacity-0 transition group-hover:opacity-100",

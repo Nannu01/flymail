@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { conflict, displayKeys, keyOf, SHORTCUT_IDS, shortcutMap } from "./shortcuts";
+import { conflict, displayKeys, keyOf, SHORTCUT_IDS, shortcutMap, withReplyAll } from "./shortcuts";
 
 const press = (key: string, extra: Partial<KeyboardEvent> = {}) =>
   keyOf({
@@ -44,5 +44,14 @@ describe("shortcuts", () => {
     expect(displayKeys("mod+shift+f", true)).toBe("⌘⇧F");
     expect(displayKeys("mod+shift+f", false)).toBe("Ctrl+Maiusc+F");
     expect(displayKeys("g i", true)).toBe("G poi I");
+  });
+
+  it("swaps the two answers for who usually answers everybody", () => {
+    expect(withReplyAll([], false)).toEqual([]);
+    expect(shortcutMap(withReplyAll([], true)).get("r")).toContain("replyAll");
+    const mine = [{ action: "reply", keys: "x" }];
+    const map = shortcutMap(withReplyAll(mine, true));
+    expect(map.get("x")).toContain("replyAll");
+    expect(map.get("a")).toContain("reply");
   });
 });

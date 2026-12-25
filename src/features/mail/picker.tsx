@@ -173,7 +173,7 @@ function Choices({ picker, close }: { picker: Picker; close: () => void }) {
         <CommandList>
           <CommandGroup>
             {CATEGORY_ORDER.map((c) => {
-              const { label, icon: Icon } = CATEGORY_INFO[c];
+              const { label, icon: Icon, tone } = CATEGORY_INFO[c];
               return (
                 <CommandItem
                   key={c}
@@ -189,7 +189,7 @@ function Choices({ picker, close }: { picker: Picker; close: () => void }) {
                     invalidateMail(client);
                   }}
                 >
-                  <Icon strokeWidth={1.75} /> {label}
+                  <Icon className={tone} strokeWidth={1.75} /> {label}
                 </CommandItem>
               );
             })}

@@ -41,13 +41,6 @@ impl Need {
     }
 }
 
-/// Which limit a call counts for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Limit {
-    Sends,
-    Changes,
-}
-
 pub type Run = Box<dyn FnOnce() -> BoxFuture<'static, ToolResult<Reply>> + Send>;
 
 pub struct Plan {
@@ -59,7 +52,6 @@ pub struct Plan {
     pub sensitive: bool,
     /// Objects it changes: many need approval too.
     pub count: usize,
-    pub limit: Option<Limit>,
     /// What it touches, for the activity.
     pub targets: Vec<String>,
     /// For the user, in Italian: "Inviare «Re: esame» a prof@polito.it".
@@ -88,7 +80,6 @@ impl Plan {
             permanent: false,
             sensitive: false,
             count: 0,
-            limit: None,
             targets: Vec::new(),
             summary: String::new(),
             details: Details::default(),
@@ -123,9 +114,8 @@ impl Plan {
     }
 
     #[must_use]
-    pub fn sensitive(mut self, limit: Limit) -> Self {
+    pub fn sensitive(mut self) -> Self {
         self.sensitive = true;
-        self.limit = Some(limit);
         self
     }
 }

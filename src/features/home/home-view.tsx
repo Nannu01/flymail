@@ -1,5 +1,16 @@
 /** The Home: what matters today, instead of the whole inbox (docs/UI_SPEC.md §10.1). */
-import { ArrowRight, CalendarCheck, Inbox, Palette, PenLine, Sparkles, Video } from "lucide-react";
+import {
+  AlarmClock,
+  ArrowRight,
+  CalendarCheck,
+  CalendarDays,
+  Inbox,
+  Palette,
+  PenLine,
+  Sparkles,
+  Star,
+  Video,
+} from "lucide-react";
 import { useMemo } from "react";
 
 import { SenderAvatar } from "@/components/mail/sender-avatar";
@@ -25,6 +36,7 @@ import {
   useCategoryCounts,
   useFolders,
   useMailAccounts,
+  useCategoryThreads,
   useSectionThreads,
   useSnoozed,
 } from "@/features/mail/data";
@@ -63,8 +75,8 @@ export function HomeSection() {
   const theme = useEffectiveTheme();
   const { rows } = home;
   const counts = useCategoryCounts(inbox);
-  const people = useSectionThreads(inbox, "people", "unread", rows);
-  const read = useSectionThreads(inbox, "people", "read", rows);
+  const people = useCategoryThreads(inbox, home.unread, "unread", rows);
+  const read = useCategoryThreads(inbox, home.unread, "read", rows);
   const starredFolder = folders.find((f) => f.key === "all:starred");
   const starred = useSectionThreads(starredFolder, null, "all", rows);
   const waiting = useSnoozed();
@@ -76,7 +88,10 @@ export function HomeSection() {
         .slice(0, rows),
     [waiting, rows],
   );
-  const unread = counts.get("people")?.unread ?? people.length;
+  const unread =
+    counts.size > 0
+      ? home.unread.reduce((n, c) => n + (counts.get(c)?.unread ?? 0), 0)
+      : people.length;
   const commandKey = keysFor("commands", shortcuts.custom)[0];
   const setCommander = useMail((s) => s.setCommander);
   const setFolder = useMail((s) => s.setFolder);
@@ -86,26 +101,41 @@ export function HomeSection() {
   const coming = useMemo(() => events.filter((e) => e.allDay || e.end > now), [events, now]);
   const later = coming.filter((e) => !e.allDay && touches(e, new Date(today)));
 
-  const cards: Record<HomeCard, React.ReactNode> = {
-    mail: (
-      <Messages
-        threads={people}
-        read={read.slice(0, Math.max(0, rows - people.length))}
-        inbox={mailAccounts.length > 1 ? "Inbox unificata" : "Posta in arrivo"}
-      />
-    ),
-    calendar: <Coming events={coming} now={now} rows={rows} />,
-    // Nothing there, nothing to show.
-    starred: starred.length > 0 && <Starred threads={starred} />,
-    reminders: reminders.length > 0 && <Reminders threads={reminders} />,
-    counters: <Counters counts={counts} />,
+  // What has something inside.
+  const full: Record<HomeCard, boolean> = {
+    mail: people.length + read.length > 0,
+    calendar: coming.length > 0,
+    starred: starred.length > 0,
+    reminders: reminders.length > 0,
+    counters: true,
   };
-  const shown = home.cards.filter((c) => c.shown && cards[c.card]).map((c) => c.card);
-  const card = (c: HomeCard) => (
-    <div key={c} className={cn("min-w-0", c === "counters" && "lg:col-span-full")}>
-      {cards[c]}
-    </div>
-  );
+  const card = (c: HomeCard) => {
+    switch (c) {
+      case "mail":
+        return (
+          <Messages
+            key={c}
+            threads={people}
+            read={read.slice(0, Math.max(0, rows - people.length))}
+            onlyPeople={home.unread.length === 1 && home.unread[0] === "people"}
+            inbox={mailAccounts.length > 1 ? "Inbox unificata" : "Posta in arrivo"}
+          />
+        );
+      case "calendar":
+        return <Coming key={c} events={coming} now={now} rows={rows} />;
+      case "starred":
+        return <Starred key={c} threads={starred} />;
+      case "reminders":
+        return <Reminders key={c} threads={reminders} />;
+      case "counters":
+        return null;
+    }
+  };
+  const chosen = home.cards.filter((c) => c.shown);
+  const shown = chosen
+    .map((c) => c.card)
+    .filter((c) => c !== "counters" && (home.empty || full[c]));
+  const side = home.layout === "side" && shown.length > 1;
 
   return (
     <section
@@ -113,64 +143,82 @@ export function HomeSection() {
       className="group/home relative h-full overflow-hidden rounded-island border shadow-island"
     >
       <Backdrop id={home[theme]} theme={theme} moment={momentOf(now)} />
-      <div className="relative h-full overflow-y-auto">
-        <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-12" />
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="absolute top-3 right-3 text-muted-foreground"
-          aria-label="Personalizza la Home"
-          title="Personalizza la Home"
-          onClick={() => openSettings(true, "home")}
-        >
-          <Palette />
-        </Button>
-        <div
-          className={cn(
-            "mx-auto flex min-h-full flex-col px-8 pt-16 pb-10",
-            home.layout === "single" ? "max-w-3xl" : "max-w-6xl",
-          )}
-        >
-          <header className="flex flex-col items-center gap-1 text-center">
-            <p className="text-sm font-medium text-muted-foreground">{capital(DATE.format(now))}</p>
-            <h1 className="font-display text-4xl font-semibold tracking-tight">
-              {greeting(now, accounts[0]?.displayName)}
-            </h1>
-            <p className="pt-1 text-base text-muted-foreground">{summary(unread, later.length)}</p>
-            <div className="flex flex-wrap justify-center gap-2 pt-5">
-              <button
-                type="button"
-                onClick={() => setCommander(true)}
-                className="flex h-9 w-80 items-center gap-2 rounded-full border bg-island/70 px-4 text-sm text-muted-foreground backdrop-blur hover:text-foreground"
-              >
-                <Sparkles className="size-4" strokeWidth={1.75} />
-                Che cosa vuoi fare?
-                {commandKey && <Kbd className="ml-auto">{displayKeys(commandKey)}</Kbd>}
-              </button>
-              <Button className="rounded-full px-5" onClick={() => setFolder("all:inbox")}>
-                <Inbox /> Posta in arrivo
-              </Button>
-            </div>
-          </header>
+      <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-12" />
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="absolute top-3 right-3 z-10 text-muted-foreground"
+        aria-label="Personalizza la Home"
+        title="Personalizza la Home"
+        onClick={() => openSettings(true, "home")}
+      >
+        <Palette />
+      </Button>
+      {/* The page never scrolls: what is long scrolls inside its card. */}
+      <div
+        className={cn(
+          "@container relative mx-auto flex h-full flex-col gap-6 px-8 pt-14 pb-6 [@media(max-height:760px)]:gap-4 [@media(max-height:760px)]:pt-10",
+          home.layout === "single" ? "max-w-3xl" : "max-w-6xl",
+        )}
+      >
+        <header className="flex shrink-0 flex-col items-center gap-1 text-center">
+          <p className="text-sm font-medium text-muted-foreground [@media(max-height:620px)]:hidden">
+            {capital(DATE.format(now))}
+          </p>
+          <h1 className="font-display text-4xl font-semibold tracking-tight [@media(max-height:760px)]:text-3xl">
+            {greeting(now, accounts[0]?.displayName)}
+          </h1>
+          <p className="pt-1 text-base text-muted-foreground">{summary(unread, later.length)}</p>
+          <div className="flex flex-wrap justify-center gap-2 pt-4 [@media(max-height:760px)]:pt-2">
+            <button
+              type="button"
+              onClick={() => setCommander(true)}
+              className="flex h-9 w-80 items-center gap-2 rounded-full border bg-island px-4 text-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+            >
+              <Sparkles className="size-4" strokeWidth={1.75} />
+              Che cosa vuoi fare?
+              {commandKey && <Kbd className="ml-auto">{displayKeys(commandKey)}</Kbd>}
+            </button>
+            <Button className="rounded-full px-5" onClick={() => setFolder("all:inbox")}>
+              <Inbox /> Posta in arrivo
+            </Button>
+          </div>
+        </header>
 
+        {shown.length === 0 ? (
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-center text-muted-foreground">
+            <CalendarCheck className="size-9" strokeWidth={1.1} />
+            <p className="text-sm">Non c'è altro da vedere, per ora.</p>
+          </div>
+        ) : (
           <div
             data-home-layout={home.layout}
             className={cn(
-              "grid flex-1 content-start items-start gap-4 pt-9",
-              home.layout === "columns" && "lg:grid-cols-2",
-              home.layout === "side" && shown.length > 1 && "lg:grid-cols-[3fr_2fr]",
+              // Each row is as tall as what it holds, until together they fill the page.
+              "grid min-h-0 flex-1 auto-rows-[minmax(0,max-content)] gap-4",
+              home.layout === "columns" && shown.length > 1 && "@2xl:grid-cols-2",
+              // An odd one would leave a hole: the first is as tall as two.
+              home.layout === "columns" &&
+                shown.length > 1 &&
+                shown.length % 2 === 1 &&
+                "@2xl:[&>:first-child]:row-span-2",
+              side &&
+                "@2xl:auto-rows-[minmax(0,1fr)] @2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @2xl:items-start",
             )}
           >
-            {home.layout === "side" ? (
+            {side ? (
               <>
                 {shown.slice(0, 1).map(card)}
-                <div className="flex min-w-0 flex-col gap-4">{shown.slice(1).map(card)}</div>
+                <div className="contents @2xl:grid @2xl:max-h-full @2xl:min-h-0 @2xl:auto-rows-[minmax(0,max-content)] @2xl:gap-4">
+                  {shown.slice(1).map(card)}
+                </div>
               </>
             ) : (
               shown.map(card)
             )}
           </div>
-        </div>
+        )}
+        {chosen.some((c) => c.card === "counters") && <Counters counts={counts} />}
       </div>
     </section>
   );
@@ -178,23 +226,34 @@ export function HomeSection() {
 
 function Card({
   title,
+  icon: Icon,
+  tone = "text-primary",
   action,
   children,
 }: {
   title: string;
+  icon: typeof Inbox;
+  tone?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <section
       aria-label={title}
-      className="flex min-w-0 flex-col rounded-2xl border bg-island/80 p-3 backdrop-blur-xl"
+      className="flex max-h-full min-h-0 min-w-0 flex-col rounded-2xl border bg-island pt-3 shadow-island"
     >
-      <header className="flex h-8 items-center px-2">
-        <h2 className="mr-auto text-sm font-semibold">{title}</h2>
+      <header className="flex h-8 shrink-0 items-center gap-2 px-5">
+        <Icon className={cn("size-4 shrink-0", tone)} strokeWidth={2} />
+        <h2 className="mr-auto truncate text-sm font-semibold">{title}</h2>
         {action}
       </header>
-      {children}
+      <div
+        // With the keyboard too, when there is nothing to stop on.
+        tabIndex={-1}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
+      >
+        {children}
+      </div>
     </section>
   );
 }
@@ -204,7 +263,7 @@ function More({ onClick, children }: { onClick: () => void; children: React.Reac
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-foreground"
+      className="flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-foreground"
     >
       {children} <ArrowRight className="size-3" />
     </button>
@@ -230,10 +289,20 @@ function Empty({
   );
 }
 
-function MailRow({ thread: t, folder = "all:inbox" }: { thread: ThreadSummary; folder?: string }) {
+function MailRow({
+  thread: t,
+  folder = "all:inbox",
+  category = false,
+}: {
+  thread: ThreadSummary;
+  folder?: string;
+  /** Tells newsletters and the like from people. */
+  category?: boolean;
+}) {
   const { accounts } = useAccounts();
   const account = accounts.find((a) => a.id === t.accountId);
   const from = t.participants[0]!;
+  const { icon: Icon, label, tone } = CATEGORY_INFO[t.category];
   return (
     <li>
       <button
@@ -255,6 +324,14 @@ function MailRow({ thread: t, folder = "all:inbox" }: { thread: ThreadSummary; f
             <span className={cn("min-w-0 flex-1 truncate text-sm", t.unread && "font-semibold")}>
               {from.name}
             </span>
+            {category && t.category !== "people" && (
+              <Icon
+                role="img"
+                aria-label={label}
+                className={cn("size-3.5 shrink-0 self-center", tone)}
+                strokeWidth={2}
+              />
+            )}
             <span
               className={cn(
                 "shrink-0 text-xs tabular",
@@ -274,26 +351,32 @@ function MailRow({ thread: t, folder = "all:inbox" }: { thread: ThreadSummary; f
 
 const goTo = (folder: string) => () => useMail.getState().setFolder(folder);
 
-/** New messages from people, then the last ones read. */
+/** New messages, then the last ones read. */
 function Messages({
   threads,
   read,
+  onlyPeople,
   inbox,
 }: {
   threads: ThreadSummary[];
   read: ThreadSummary[];
+  onlyPeople: boolean;
   inbox: string;
 }) {
   return (
-    <Card title="Da leggere" action={<More onClick={goTo("all:inbox")}>Vai a {inbox}</More>}>
+    <Card
+      icon={Inbox}
+      title="Da leggere"
+      action={<More onClick={goTo("all:inbox")}>Vai a {inbox}</More>}
+    >
       {threads.length === 0 ? (
         <Empty icon={Inbox} short={read.length > 0}>
-          Nessun messaggio nuovo dalle persone.
+          {onlyPeople ? "Nessun messaggio nuovo dalle persone." : "Nessun messaggio nuovo."}
         </Empty>
       ) : (
         <ul>
           {threads.map((t) => (
-            <MailRow key={t.id} thread={t} />
+            <MailRow key={t.id} thread={t} category />
           ))}
         </ul>
       )}
@@ -302,7 +385,7 @@ function Messages({
           <h3 className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">Già letti</h3>
           <ul>
             {read.map((t) => (
-              <MailRow key={t.id} thread={t} />
+              <MailRow key={t.id} thread={t} category />
             ))}
           </ul>
         </>
@@ -313,7 +396,13 @@ function Messages({
 
 function Starred({ threads }: { threads: ThreadSummary[] }) {
   return (
-    <Card title="Speciali" action={<More onClick={goTo("all:starred")}>Vai a Speciali</More>}>
+    <Card
+      icon={Star}
+      tone="text-warning"
+      title="Speciali"
+      action={<More onClick={goTo("all:starred")}>Vai a Speciali</More>}
+    >
+      {threads.length === 0 && <Empty icon={Star}>Nessun messaggio speciale.</Empty>}
       <ul>
         {threads.map((t) => (
           <MailRow key={t.id} thread={t} folder="all:starred" />
@@ -326,9 +415,12 @@ function Starred({ threads }: { threads: ThreadSummary[] }) {
 function Reminders({ threads }: { threads: ThreadSummary[] }) {
   return (
     <Card
+      icon={AlarmClock}
+      tone="text-later"
       title="Ricorda dopo"
       action={<More onClick={goTo("all:snoozed")}>Vai a Ricorda dopo</More>}
     >
+      {threads.length === 0 && <Empty icon={AlarmClock}>Niente da ricordare.</Empty>}
       <ul>
         {threads.map((t) => (
           <MailRow key={t.id} thread={t} folder="all:snoozed" />
@@ -356,7 +448,11 @@ function Coming({ events, now, rows }: { events: Occurrence[]; now: number; rows
     left -= found.length;
   }
   return (
-    <Card title="Prossimi impegni" action={<More onClick={openCalendar}>Vai a Calendario</More>}>
+    <Card
+      icon={CalendarDays}
+      title="Prossimi impegni"
+      action={<More onClick={openCalendar}>Vai a Calendario</More>}
+    >
       {days.length === 0 ? (
         <Empty icon={CalendarCheck}>Niente in programma per una settimana.</Empty>
       ) : (
@@ -409,30 +505,39 @@ function Counters({ counts }: { counts: ReturnType<typeof useCategoryCounts> }) 
     mail.setFolder("all:inbox");
     mail.setCategory(category);
   };
-  const chip = (key: string, label: string, n: number, Icon: typeof Inbox, onClick: () => void) => (
+  const chip = (
+    key: string,
+    { label, icon: Icon, tone }: { label: string; icon: typeof Inbox; tone: string },
+    n: number,
+    onClick: () => void,
+  ) => (
     <button
       key={key}
       type="button"
       onClick={onClick}
       className={cn(
-        "flex h-9 items-center gap-2 rounded-full border bg-island/70 px-3.5 text-sm backdrop-blur hover:bg-hover",
+        "flex h-9 items-center gap-2 rounded-full border bg-island px-3.5 text-sm transition-colors hover:bg-hover",
         n === 0 && "text-muted-foreground",
       )}
     >
-      <Icon className="size-4 text-muted-foreground" strokeWidth={1.75} />
+      {/* Colored only when there is something. */}
+      <Icon
+        className={cn("size-4", n > 0 ? tone : "text-muted-foreground")}
+        strokeWidth={n > 0 ? 2 : 1.75}
+      />
       {label}
       <span className="font-semibold tabular">{n.toLocaleString("it-IT")}</span>
     </button>
   );
   return (
-    <div className="flex flex-wrap justify-center gap-2 pt-2">
+    <div className="flex shrink-0 flex-wrap justify-center gap-2">
       {CATEGORY_ORDER.filter((c) => c !== "people").map((c) =>
-        chip(c, CATEGORY_INFO[c].label, counts.get(c)?.unread ?? 0, CATEGORY_INFO[c].icon, () =>
-          go(c),
-        ),
+        chip(c, CATEGORY_INFO[c], counts.get(c)?.unread ?? 0, () => go(c)),
       )}
       {drafts > 0 &&
-        chip("drafts", "Bozze", drafts, PenLine, () => useMail.getState().setFolder("all:drafts"))}
+        chip("drafts", { label: "Bozze", icon: PenLine, tone: "text-primary" }, drafts, () =>
+          useMail.getState().setFolder("all:drafts"),
+        )}
     </div>
   );
 }

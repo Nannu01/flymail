@@ -39,7 +39,7 @@ export type SectionId =
   | "advanced"
   | "about";
 
-export const SECTIONS: { id: SectionId; label: string; icon: LucideIcon; phase?: string }[] = [
+export const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
   { id: "general", label: "Generale", icon: Settings2 },
   { id: "appearance", label: "Aspetto", icon: Palette },
   { id: "home", label: "Home", icon: House },
@@ -50,11 +50,11 @@ export const SECTIONS: { id: SectionId; label: string; icon: LucideIcon; phase?:
   { id: "signatures", label: "Firme", icon: Signature },
   { id: "templates", label: "Modelli", icon: LayoutTemplate },
   { id: "calendar", label: "Calendario e contatti", icon: CalendarDays },
-  { id: "notifications", label: "Notifiche", icon: Bell, phase: "7" },
+  { id: "notifications", label: "Notifiche", icon: Bell },
   { id: "privacy", label: "Privacy", icon: Shield },
   { id: "shortcuts", label: "Scorciatoie", icon: Keyboard },
   { id: "agents", label: "Agenti (MCP)", icon: Bot },
   { id: "updates", label: "Aggiornamenti", icon: RefreshCw },
-  { id: "advanced", label: "Avanzate", icon: SlidersHorizontal, phase: "7" },
+  { id: "advanced", label: "Avanzate", icon: SlidersHorizontal },
   { id: "about", label: "Informazioni", icon: Info },
 ];

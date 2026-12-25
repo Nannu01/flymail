@@ -29,8 +29,6 @@ export const NEW_PROFILE: ProfileSettings = {
   level: "confirm",
   grants: [],
   deletePermanently: false,
-  sendsPerMinute: 5,
-  changesPerMinute: 30,
   bulk: 10,
 };
 
@@ -49,6 +47,10 @@ export function withGrant(
 /** The profile lets an agent act without asking somewhere. */
 export const isFull = (p: ProfileSettings) =>
   p.level === "full" || p.grants.some((g) => g.level === "full");
+
+/** The profile makes an agent ask before the important actions somewhere. */
+export const asks = (p: ProfileSettings) =>
+  p.level === "confirm" || p.grants.some((g) => g.level === "confirm");
 
 export const OUTCOMES: Record<string, { label: string; tone: string }> = {
   ok: { label: "Fatto", tone: "var(--success)" },

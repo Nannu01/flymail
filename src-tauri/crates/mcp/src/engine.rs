@@ -1,7 +1,7 @@
-//! The way of every call: who is it, may they, not too often, does the user agree. Then it runs
+//! The way of every call: who is it, may they, does the user agree. Then it runs
 //! and is written down.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -16,10 +16,12 @@ use tokio_util::sync::CancellationToken;
 
 use crate::catalog::{Kind, ToolSpec};
 use crate::error::{Code, ToolError, ToolResult};
-use crate::plan::{Limit, Plan, Reply};
+use crate::plan::{Plan, Reply};
 use crate::token::hash_token;
 
 const MINUTE: Duration = Duration::from_secs(60);
+/// Name of the client with which the app tries its own server.
+pub const CHECK: &str = "flymail-check";
 /// Characters kept of each text in the activity.
 const MAX_LOGGED: usize = 500;
 
@@ -63,6 +65,14 @@ impl Caller {
             client,
         }
     }
+
+    /// The app trying its own server. Only the "connected" mark ignores it: its calls are
+    /// written in the activity like any other.
+    fn is_check(&self) -> bool {
+        self.client
+            .as_deref()
+            .is_some_and(|c| c.split(' ').next() == Some(CHECK))
+    }
 }
 
 /// An agent at work, for the indicator.
@@ -76,6 +86,8 @@ pub struct Activity {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
+    /// A client connected, or left.
+    ClientsChanged,
     /// Someone waits for the user's answer.
     Asked {
         profile: String,
@@ -84,6 +96,18 @@ pub enum Event {
     /// The requests waiting are no longer the same.
     ApprovalsChanged,
     Activity(Activity),
+}
+
+/// The last client that used a profile since the app started.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Seen {
+    pub client: Option<String>,
+    /// When it arrived, or did something.
+    pub at: i64,
+    /// Name of the last tool it called.
+    pub tool: Option<&'static str>,
+    /// Connections open now, through stdio.
+    pub open: u32,
 }
 
 /// The app, as the server sees it.
@@ -111,10 +135,9 @@ pub enum Decision {
 pub struct Engine {
     store: Store,
     host: Arc<dyn Host>,
-    /// When the calls of the last minute were made.
-    recent: Mutex<HashMap<(i64, Limit), VecDeque<Instant>>>,
     /// Who waits for the user.
     waiting: Mutex<HashMap<i64, oneshot::Sender<Decision>>>,
+    seen: Mutex<HashMap<i64, Seen>>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -140,7 +163,6 @@ fn logged(value: &Value) -> Value {
 fn outcome(code: Code) -> &'static str {
     match code {
         Code::PermissionDenied | Code::Suspended | Code::Unauthorized => "denied",
-        Code::RateLimited => "rate_limited",
         Code::Rejected => "rejected",
         Code::ApprovalExpired => "expired",
         _ => "error",
@@ -152,8 +174,8 @@ impl Engine {
         Arc::new(Self {
             store,
             host,
-            recent: Mutex::default(),
             waiting: Mutex::default(),
+            seen: Mutex::default(),
         })
     }
 
@@ -162,6 +184,46 @@ impl Engine {
         self.store
             .read(move |c| agents::profile_by_token(c, &hash))
             .await
+    }
+
+    /// Who used each profile since the app started.
+    pub fn seen(&self) -> HashMap<i64, Seen> {
+        self.lock_seen().clone()
+    }
+
+    fn lock_seen(&self) -> std::sync::MutexGuard<'_, HashMap<i64, Seen>> {
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A client asked what it can do: from here it can work. The app's own check is not one.
+    pub(crate) async fn arrived(&self, caller: &Caller) {
+        if caller.is_check() {
+            return;
+        }
+        let Ok(Some(profile)) = self.profile(caller).await else {
+            return;
+        };
+        {
+            let mut all = self.lock_seen();
+            let seen = all.entry(profile.id).or_default();
+            seen.client.clone_from(&caller.client);
+            seen.at = now_ms();
+        }
+        self.host.on_event(Event::ClientsChanged);
+    }
+
+    /// A connection through stdio opened (or closed).
+    pub(crate) fn connection(&self, profile: i64, open: bool) {
+        {
+            let mut all = self.lock_seen();
+            let seen = all.entry(profile).or_default();
+            seen.open = if open {
+                seen.open + 1
+            } else {
+                seen.open.saturating_sub(1)
+            };
+        }
+        self.host.on_event(Event::ClientsChanged);
     }
 
     /// Runs a tool for an agent, if it may.
@@ -194,6 +256,13 @@ impl Engine {
         self.tell(&profile, tool, false);
         let result = self.pass(&profile, tool, args, cancel, &mut entry).await;
         self.tell(&profile, tool, true);
+        if !caller.is_check() {
+            let mut all = self.lock_seen();
+            let seen = all.entry(profile.id).or_default();
+            seen.client.clone_from(&caller.client);
+            seen.at = now_ms();
+            seen.tool = Some(tool.name);
+        }
         match &result {
             Ok(reply) => {
                 entry.targets.extend(reply.targets.iter().cloned());
@@ -246,10 +315,6 @@ impl Engine {
             ));
         }
         let many = plan.count > profile.settings.bulk as usize;
-        let limit = plan.limit.or(many.then_some(Limit::Changes));
-        if let Some(limit) = limit {
-            self.count(profile, limit)?;
-        }
         let careful = plan
             .needs
             .iter()
@@ -260,34 +325,6 @@ impl Engine {
                 .await?;
         }
         (plan.run)().await
-    }
-
-    /// Counts a call, or says how long to wait.
-    fn count(&self, profile: &ProfileRow, limit: Limit) -> ToolResult<()> {
-        let most = match limit {
-            Limit::Sends => profile.settings.sends_per_minute,
-            Limit::Changes => profile.settings.changes_per_minute,
-        } as usize;
-        let mut recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
-        let calls = recent.entry((profile.id, limit)).or_default();
-        while calls.front().is_some_and(|t| t.elapsed() >= MINUTE) {
-            calls.pop_front();
-        }
-        if calls.len() >= most {
-            let wait = calls
-                .front()
-                .map_or(MINUTE, |t| MINUTE.saturating_sub(t.elapsed()));
-            return Err(ToolError::new(
-                Code::RateLimited,
-                format!(
-                    "This profile may do this {most} times a minute. Nothing was done: try \
-                     again in {} seconds.",
-                    wait.as_secs() + 1
-                ),
-            ));
-        }
-        calls.push_back(Instant::now());
-        Ok(())
     }
 
     /// Asks the user, and waits.

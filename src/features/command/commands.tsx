@@ -64,6 +64,7 @@ import { invalidateMail, useMailAccounts, useFolders } from "@/features/mail/dat
 import { snoozeChoices, snoozeWhen } from "@/features/mail/snooze";
 import { useMail } from "@/features/mail/store";
 import { SECTIONS as SETTINGS } from "@/features/settings/sections";
+import { SETTINGS_INDEX } from "@/features/settings/settings-index";
 import { targetThreads, useAppActions } from "@/features/shell/app-actions";
 import { useUpdateSettings } from "@/lib/settings";
 import { SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
@@ -147,6 +148,7 @@ export function useCommands(
             id: `category:${c}`,
             label: `Sposta in ${CATEGORY_INFO[c].label}`,
             icon: CATEGORY_INFO[c].icon,
+            tone: c === "people" ? "var(--primary)" : `var(--${c})`,
             words: "categoria cambia",
             onSearch: true,
             run: () =>
@@ -340,7 +342,7 @@ export function useCommands(
           onSearch: true,
           run: () => setAppearance({ density: "compact" }),
         },
-        ...SETTINGS.filter((s) => !s.phase).map((s): CommandItem => ({
+        ...SETTINGS.map((s): CommandItem => ({
           id: `settings:${s.id}`,
           label: `Impostazioni: ${s.label}`,
           icon: s.icon,
@@ -348,6 +350,18 @@ export function useCommands(
           onSearch: true,
           run: () => mail.setSettingsOpen(true, s.id),
         })),
+        ...SETTINGS_INDEX.map(({ section, label, words }): CommandItem => {
+          const { label: where, icon } = SETTINGS.find((s) => s.id === section)!;
+          return {
+            id: `setting:${section}:${label}`,
+            label,
+            icon,
+            words: `impostazioni ${where} ${words ?? ""}`,
+            hint: `Impostazioni · ${where}`,
+            onSearch: true,
+            run: () => mail.setSettingsOpen(true, section, label),
+          };
+        }),
       ],
     });
     return out;

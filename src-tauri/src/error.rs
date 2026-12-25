@@ -56,6 +56,16 @@ pub enum ErrorKind {
     SignInRefused,
     /// The mail server cannot be reached as configured (TLS, certificate, wrong name).
     ServerConnection,
+    /// The program of the agent is not on this computer.
+    ClientMissing,
+    /// Its configuration file cannot be read: it was not touched.
+    ClientConfigBroken,
+    /// It did not close when asked.
+    ClientStillOpen,
+    /// Anything else that went wrong while connecting an agent.
+    ClientFailed,
+    /// The operating system refused (a file, the start with the computer).
+    System,
 }
 
 #[derive(Debug, Clone, Serialize, Type, thiserror::Error)]

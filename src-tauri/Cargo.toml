@@ -90,6 +90,10 @@ path = "src/main.rs"
 name = "flymail-mcp"
 path = "src/bin/flymail-mcp.rs"
 
+[features]
+# Only to measure the app with a large mailbox (docs/perf/REPORT.md): never in a release.
+synthetic = ["flymail-store/synthetic"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -104,12 +108,15 @@ flymail-trackpad.workspace = true
 flymail-link.workspace = true
 flymail-mcp-server.workspace = true
 tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 serde.workspace = true
-serde_json.workspace = true
+# In order: the configuration files of others are written back as they were.
+serde_json = { workspace = true, features = ["preserve_order"] }
+tempfile.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-std", "io-util", "process"] }
 tokio-util = "0.7"
@@ -131,6 +138,10 @@ zeroize.workspace = true
 percent-encoding = "2"
 tauri-plugin-dialog = "2"
 base64.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSRunningApplication", "NSWorkspace", "block2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSString", "NSURL"] }
 
 [lints]
 workspace = true
