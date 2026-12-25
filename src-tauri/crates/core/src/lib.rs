@@ -4,9 +4,11 @@
 //! keychain) live in their own crates and are wired together by the app.
 
 pub mod mail;
+pub mod pim;
 pub mod secrets;
 pub mod server;
 pub mod settings;
+pub mod vobject;
 
 pub use secrets::{SecretError, SecretKey, SecretStore};
 pub use settings::Settings;

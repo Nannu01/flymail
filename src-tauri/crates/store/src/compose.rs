@@ -456,11 +456,23 @@ pub fn suggest_addresses(conn: &Connection, text: &str, limit: u32) -> Result<Ve
         .replace('%', "\\%")
         .replace('_', "\\_");
     let mut stmt = conn.prepare_cached(
-        "SELECT email, name FROM known_addresses
-         WHERE (email LIKE ?1 ESCAPE '\\' OR name LIKE ?1 ESCAPE '\\' OR name LIKE ?2 ESCAPE '\\')
-           AND NOT (sent_count = 0 AND (email LIKE '%noreply%' OR email LIKE '%no-reply%'
-                                        OR email LIKE '%donotreply%'))
-         ORDER BY sent_count > 0 DESC, sent_count DESC, received_count DESC, last_used_at DESC
+        // The user's own contacts have the names they chose; how often one writes to an address
+        // decides the order.
+        "WITH found AS (
+           SELECT m.email AS email, k.display_name AS name, 1 AS contact
+           FROM contact_emails m JOIN contacts k ON k.id = m.contact_id
+           WHERE m.email LIKE ?1 ESCAPE '\\' OR k.display_name LIKE ?1 ESCAPE '\\'
+              OR k.display_name LIKE ?2 ESCAPE '\\' OR k.nickname LIKE ?1 ESCAPE '\\'
+           UNION ALL
+           SELECT email, name, 0 FROM known_addresses
+           WHERE (email LIKE ?1 ESCAPE '\\' OR name LIKE ?1 ESCAPE '\\' OR name LIKE ?2 ESCAPE '\\')
+             AND NOT (sent_count = 0 AND (email LIKE '%noreply%' OR email LIKE '%no-reply%'
+                                          OR email LIKE '%donotreply%')))
+         SELECT f.email, f.name, MAX(f.contact) AS contact
+         FROM found f LEFT JOIN known_addresses a ON a.email = f.email
+         GROUP BY f.email COLLATE NOCASE
+         ORDER BY COALESCE(a.sent_count, 0) DESC, contact DESC, a.received_count DESC,
+                  a.last_used_at DESC, f.name
          LIMIT ?3",
     )?;
     let rows = stmt.query_map(

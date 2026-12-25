@@ -102,6 +102,75 @@ pub fn get(conn: &Connection, account: i64, protocol: Protocol) -> Result<Option
     }))
 }
 
+/// Where the calendars and the contacts of an IMAP account are, if the user said so.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DavUrls {
+    pub calendars: Option<String>,
+    pub contacts: Option<String>,
+}
+
+pub fn dav_urls(conn: &Connection, account: i64) -> Result<DavUrls> {
+    let get = |role: &str| {
+        conn.query_row(
+            "SELECT url FROM account_servers WHERE account_id = ?1 AND role = ?2",
+            params![account, role],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()
+        .map(Option::flatten)
+    };
+    Ok(DavUrls {
+        calendars: get("caldav")?,
+        contacts: get("carddav")?,
+    })
+}
+
+/// Saves the addresses. What was read from an address that changes is forgotten.
+pub fn set_dav_urls(tx: &Transaction<'_>, account: i64, new: &DavUrls) -> Result<()> {
+    let old = dav_urls(tx, account)?;
+    for (role, table, kind, old, new) in [
+        (
+            "caldav",
+            "calendars",
+            "event",
+            old.calendars,
+            &new.calendars,
+        ),
+        (
+            "carddav",
+            "address_books",
+            "contact",
+            old.contacts,
+            &new.contacts,
+        ),
+    ] {
+        if old == *new {
+            continue;
+        }
+        tx.execute(
+            "DELETE FROM account_servers WHERE account_id = ?1 AND role = ?2",
+            params![account, role],
+        )?;
+        tx.execute(
+            "DELETE FROM pim_ops WHERE account_id = ?1 AND kind = ?2",
+            params![account, kind],
+        )?;
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE account_id = ?1"),
+            [account],
+        )?;
+        if let Some(url) = new {
+            // Only the address counts: user name and password are those of the mail.
+            tx.execute(
+                "INSERT INTO account_servers (account_id, role, host, port, security, username, url)
+                 VALUES (?1, ?2, '', 443, 'implicit', '', ?3)",
+                params![account, role, url],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 pub fn save_report(
     tx: &Transaction<'_>,
     account: i64,

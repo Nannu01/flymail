@@ -13,7 +13,7 @@ use flymail_net::{Fetched, Untrusted};
 use hickory_resolver::TokioResolver;
 use hickory_resolver::proto::rr::RData;
 use image::codecs::webp::WebPEncoder;
-use image::{DynamicImage, ImageReader, Limits, Rgba, RgbaImage, imageops};
+use image::{DynamicImage, GenericImageView, ImageReader, Limits, Rgba, RgbaImage, imageops};
 use resvg::{tiny_skia, usvg};
 use sha2::{Digest, Sha256};
 use url::Url;
@@ -448,14 +448,35 @@ fn decode(bytes: &[u8]) -> Option<DynamicImage> {
     (image.width() >= MIN_ICON && image.height() >= MIN_ICON).then_some(image)
 }
 
+/// A picture the user has (a contact's, their own), ready to be stored.
+pub async fn photo(bytes: Vec<u8>) -> Option<Vec<u8>> {
+    tokio::task::spawn_blocking(move || normalize(&decode(&bytes)?, Fit::Cover))
+        .await
+        .ok()?
+}
+
+/// Side of a logo without a background, so that its corners stay inside the circle.
+const LOGO_SIZE: u32 = 70;
+
+fn is_see_through(image: &DynamicImage) -> bool {
+    let (w, h) = (image.width() - 1, image.height() - 1);
+    [(0, 0), (w, 0), (0, h), (w, h)]
+        .iter()
+        .any(|&(x, y)| image.get_pixel(x, y)[3] < 250)
+}
+
 fn normalize(image: &DynamicImage, fit: Fit) -> Option<Vec<u8>> {
     let square: RgbaImage = match fit {
         Fit::Cover => image
             .resize_to_fill(SIZE, SIZE, imageops::FilterType::Lanczos3)
             .to_rgba8(),
         Fit::Contain => {
+            // Pictures are shown in a circle: a full square loses only its corners, while a
+            // drawing on nothing, or an oblong one, must shrink to stay whole.
+            let whole = image.width() == image.height() && !is_see_through(image);
+            let side = if whole { SIZE } else { LOGO_SIZE };
             let logo = image
-                .resize(SIZE, SIZE, imageops::FilterType::Lanczos3)
+                .resize(side, side, imageops::FilterType::Lanczos3)
                 .to_rgba8();
             let mut canvas = RgbaImage::from_pixel(SIZE, SIZE, Rgba([255, 255, 255, 255]));
             let x = i64::from((SIZE - logo.width()) / 2);

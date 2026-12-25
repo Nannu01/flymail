@@ -21,6 +21,9 @@ pub struct Settings {
     pub updates: UpdateSettings,
     pub gestures: GestureSettings,
     pub compose: ComposeSettings,
+    pub general: GeneralSettings,
+    pub calendar: CalendarSettings,
+    pub contacts: ContactsSettings,
     /// Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16).
     pub shortcuts: Shortcuts,
 }
@@ -107,6 +110,100 @@ impl Default for ComposeSettings {
             external_warning: false,
         }
     }
+}
+
+/// What the app shows when it opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum StartView {
+    #[default]
+    Inbox,
+    /// The page that sums up the day.
+    Home,
+}
+
+/// Settings → General.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GeneralSettings {
+    pub start: StartView,
+    /// "Home" is in the sidebar.
+    pub show_home: bool,
+}
+
+impl Default for GeneralSettings {
+    fn default() -> Self {
+        Self {
+            start: StartView::Inbox,
+            show_home: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum CalendarView {
+    Day,
+    #[default]
+    Week,
+    Month,
+    Agenda,
+}
+
+/// Settings → Calendar (`docs/UI_SPEC.md` §12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CalendarSettings {
+    /// The view it opens with: the last one used.
+    pub view: CalendarView,
+    /// First day of the week: 0 is Sunday, 1 Monday, 6 Saturday.
+    pub week_start: u8,
+    /// Working hours, shown lighter than the rest.
+    pub day_start: u8,
+    pub day_end: u8,
+    pub weekends: bool,
+    pub week_numbers: bool,
+    /// Length of new events, in minutes.
+    pub duration: u16,
+    /// Reminder of new events, in minutes before; `null` for the calendar's own.
+    pub reminder: Option<u32>,
+    /// Calendar of new events; `null` for the main one of the first account.
+    #[specta(type = Option<specta_typescript::Number>)]
+    pub default_calendar: Option<i64>,
+    /// Shows the invitations the user declined.
+    pub declined: bool,
+}
+
+impl Default for CalendarSettings {
+    fn default() -> Self {
+        Self {
+            view: CalendarView::Week,
+            week_start: 1,
+            day_start: 8,
+            day_end: 19,
+            weekends: true,
+            week_numbers: false,
+            duration: 60,
+            reminder: None,
+            default_calendar: None,
+            declined: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum NameOrder {
+    #[default]
+    Given,
+    Family,
+}
+
+/// Settings → Contacts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ContactsSettings {
+    pub sort: NameOrder,
 }
 
 /// What to do with the remote images of messages (`docs/SECURITY.md` §4).
@@ -335,6 +432,13 @@ impl Settings {
             1.0
         };
         self.inbox.per_section = self.inbox.per_section.clamp(3, 20);
+        let c = &mut self.calendar;
+        if !matches!(c.week_start, 0 | 1 | 6) {
+            c.week_start = 1;
+        }
+        c.day_start = c.day_start.min(22);
+        c.day_end = c.day_end.clamp(c.day_start + 1, 24);
+        c.duration = c.duration.clamp(5, 24 * 60);
         self
     }
 
@@ -457,6 +561,13 @@ mod tests {
                 "undoSeconds": 20, "fullScreen": true, "attachmentReminder": false,
                 "externalWarning": true
             },
+            "general": { "start": "home", "showHome": true },
+            "calendar": {
+                "view": "month", "weekStart": 0, "dayStart": 9, "dayEnd": 18, "weekends": false,
+                "weekNumbers": true, "duration": 30, "reminder": 10, "defaultCalendar": 4,
+                "declined": true
+            },
+            "contacts": { "sort": "family" },
             "shortcuts": { "custom": [{ "action": "archive", "keys": "y" }] }
         });
         let parsed: Settings = serde_json::from_value(from_frontend.clone()).unwrap();

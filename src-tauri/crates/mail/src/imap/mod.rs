@@ -36,6 +36,10 @@ pub enum ImapError {
     /// User name or password not accepted.
     #[error("IMAP sign-in refused: {0}")]
     Auth(String),
+    /// The provider does not let this mailbox be read over IMAP: not from this network, or
+    /// not at all until it is turned on in its web site. The password is not the problem.
+    #[error("IMAP not allowed by the provider: {0}")]
+    NotAllowed(String),
     /// The server answered `NO` or `BAD`.
     #[error("IMAP server refused {command}: {text}")]
     Refused { command: String, text: String },
@@ -47,7 +51,8 @@ impl ImapError {
     pub fn is_transient(&self) -> bool {
         match self {
             Self::Connect(e) => e.is_transient(),
-            Self::Network(_) => true,
+            // Going back to the provider's network is enough.
+            Self::Network(_) | Self::NotAllowed(_) => true,
             Self::Auth(_) => false,
             Self::Refused { text, .. } => is_temporary(text),
         }
@@ -60,6 +65,22 @@ fn is_temporary(text: &str) -> bool {
     ["UNAVAILABLE", "INUSE", "SERVERBUG", "LIMIT"]
         .iter()
         .any(|code| text.contains(&format!("[{code}]")))
+}
+
+/// The answers of providers that know the account but do not offer it IMAP. Alice and TIM say
+/// "IMAP4 access not allowed" to whoever connects from another operator's network.
+fn is_not_allowed(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    text.contains("imap")
+        && [
+            "not allowed",
+            "not enabled",
+            "disabled",
+            "not permitted",
+            "not available for",
+        ]
+        .iter()
+        .any(|w| text.contains(w))
 }
 
 impl From<std::io::Error> for ImapError {
@@ -433,6 +454,9 @@ impl Client {
             Ok(_) => {}
             Err(ImapError::Refused { text, .. }) if is_temporary(&text) => {
                 return Err(ImapError::Network(text));
+            }
+            Err(ImapError::Refused { text, .. }) if is_not_allowed(&text) => {
+                return Err(ImapError::NotAllowed(text));
             }
             Err(ImapError::Refused { text, .. }) => return Err(ImapError::Auth(text)),
             Err(e) => return Err(e),
@@ -851,6 +875,19 @@ mod tests {
             "\"[Gmail]/Tutti i \\\"msg\\\"\""
         );
         assert_eq!(quote("a\r\nb"), "\"ab\"");
+    }
+
+    #[test]
+    fn a_closed_door_is_not_a_wrong_password() {
+        // Alice and TIM, from another operator's network.
+        assert!(is_not_allowed("IMAP4 access not allowed"));
+        assert!(is_not_allowed("Your account is not enabled for IMAP use"));
+        assert!(is_not_allowed("IMAP access is disabled for this mailbox"));
+        assert!(!is_not_allowed("LOGIN failed"));
+        assert!(!is_not_allowed(
+            "[AUTHENTICATIONFAILED] Invalid credentials"
+        ));
+        assert!(ImapError::NotAllowed(String::new()).is_transient());
     }
 
     #[test]

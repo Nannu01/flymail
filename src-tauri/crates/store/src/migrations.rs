@@ -15,6 +15,7 @@ pub const MIGRATIONS: &[(i64, &str)] = &[
     (3, include_str!("../migrations/0003_compose.sql")),
     (4, include_str!("../migrations/0004_snooze.sql")),
     (5, include_str!("../migrations/0005_imap.sql")),
+    (6, include_str!("../migrations/0006_pim.sql")),
 ];
 
 pub const LATEST_VERSION: i64 = MIGRATIONS[MIGRATIONS.len() - 1].0;

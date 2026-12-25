@@ -30,4 +30,7 @@ pub enum StoreError {
     },
     #[error("the database worker stopped")]
     WorkerGone,
+    /// The caller changed its mind: nothing was written.
+    #[error("cancelled")]
+    Cancelled,
 }

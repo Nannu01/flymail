@@ -93,12 +93,19 @@ pub fn attachments(payload: &Part) -> Vec<AttachmentRecord> {
             if is_body_text {
                 return None;
             }
-            if filename.is_none() && body.attachment_id.is_none() && content_id.is_none() {
+            // The invitation itself, which the reader shows as a card.
+            let is_invitation = filename.is_none() && mime == "text/calendar";
+            if filename.is_none()
+                && body.attachment_id.is_none()
+                && content_id.is_none()
+                && !is_invitation
+            {
                 return None;
             }
-            let is_inline = content_id.is_some()
-                && mime.starts_with("image/")
-                && !disposition.starts_with("attachment");
+            let is_inline = is_invitation
+                || content_id.is_some()
+                    && mime.starts_with("image/")
+                    && !disposition.starts_with("attachment");
             let name = filename.clone().unwrap_or_default();
             Some(AttachmentRecord {
                 part_id: p.part_id.clone().unwrap_or_default(),

@@ -6,11 +6,16 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use flymail_core::mail::Address;
 use mail_builder::MessageBuilder;
 use mail_builder::headers::address::Address as MimeAddress;
+use mail_builder::headers::content_type::ContentType;
+use mail_builder::mime::MimePart;
 
 use crate::imap::content::html_to_text;
 
 /// Class of the quoted original: Gmail and other clients recognize it and fold it.
 pub const QUOTE_OPEN: &str = "<div class=\"gmail_quote\">";
+
+/// Type of the file with the answer to an invitation (RFC 6047).
+pub const INVITE_REPLY: &str = "text/calendar; method=REPLY";
 
 #[derive(Debug, Clone)]
 pub struct Attached {
@@ -96,7 +101,7 @@ pub fn build(m: &Outgoing) -> std::io::Result<Vec<u8>> {
         .from(list(std::slice::from_ref(&m.from)))
         .subject(one_line(&m.subject))
         .text_body(html_to_text(&html))
-        .html_body(html);
+        .html_body(html.clone());
     if !m.to.is_empty() {
         out = out.to(list(&m.to));
     }
@@ -117,6 +122,22 @@ pub fn build(m: &Outgoing) -> std::io::Result<Vec<u8>> {
         out = out.inline(i.mime.clone(), i.cid.clone(), i.data.clone());
     }
     for f in &m.files {
+        if f.mime == INVITE_REPLY {
+            // Calendar programs look for the answer among the alternatives of the text.
+            let calendar = ContentType::new("text/calendar")
+                .attribute("charset", "utf-8")
+                .attribute("method", "REPLY");
+            let ics = String::from_utf8_lossy(&f.data).into_owned();
+            out = out.body(MimePart::new(
+                "multipart/alternative",
+                vec![
+                    MimePart::new("text/plain", html_to_text(&html)),
+                    MimePart::new("text/html", html.clone()),
+                    MimePart::new(calendar, ics),
+                ],
+            ));
+            continue;
+        }
         // An attached message or multipart must stay a plain file.
         let mime = if f.mime.starts_with("multipart/") || !f.mime.contains('/') {
             "application/octet-stream".to_owned()
@@ -275,6 +296,39 @@ mod tests {
         assert!(m.attachments().any(|a| a.content_id().is_some()));
         // Lines within what SMTP allows.
         assert!(raw.split(|b| *b == b'\n').all(|l| l.len() <= 999));
+    }
+
+    #[test]
+    fn answers_to_invitations_are_among_the_alternatives() {
+        let raw = build(&Outgoing {
+            from: addr(None, "me@x.it"),
+            to: vec![addr(None, "capo@x.it")],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Accettato: Riunione".into(),
+            html: "<p>Io ha accettato</p>".into(),
+            inline: vec![],
+            files: vec![Attached {
+                filename: "invite.ics".into(),
+                mime: INVITE_REPLY.into(),
+                data: b"BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nEND:VCALENDAR\r\n".to_vec(),
+            }],
+            message_id: "a@x.it".into(),
+            in_reply_to: None,
+            references: vec![],
+            date: 1_797_758_100,
+        })
+        .unwrap();
+        let text = String::from_utf8_lossy(&raw);
+        let m = MessageParser::default().parse(&raw).unwrap();
+        assert_eq!(m.content_type().unwrap().ctype(), "multipart", "{text}");
+        let calendar = m
+            .parts
+            .iter()
+            .find_map(|p| p.content_type().filter(|t| t.subtype() == Some("calendar")))
+            .unwrap();
+        assert_eq!(calendar.attribute("method"), Some("REPLY"));
+        assert!(m.body_text(0).unwrap().contains("Io ha accettato"));
     }
 
     #[test]

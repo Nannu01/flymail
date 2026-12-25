@@ -1,6 +1,7 @@
 //! Transport: the shared HTTPS client, and connections to mail servers over modern TLS (rustls)
 //! or, for the accounts that ask for it, legacy TLS (OpenSSL), with a diagnostic report.
 
+pub mod dav;
 mod probe;
 mod tls;
 mod untrusted;

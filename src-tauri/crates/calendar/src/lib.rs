@@ -1,4 +1,12 @@
-//! Calendario: Google Calendar API, CalDAV, iCalendar e ricorrenze.
-//!
-//! Implementato nella fase 5 (vedi `docs/ROADMAP.md`). In fase 1 il crate esiste solo
-//! per fissare la struttura del workspace e le dipendenze tra moduli.
+//! Calendars (`docs/ARCHITECTURE.md` §4.6): Google Calendar API and CalDAV, iCalendar files,
+//! repeating events, invitations.
+
+pub mod edit;
+pub mod google;
+pub mod ics;
+pub mod recur;
+pub mod sync;
+pub mod time;
+
+pub use edit::EditError;
+pub use sync::{CalendarSync, PimError, Round};

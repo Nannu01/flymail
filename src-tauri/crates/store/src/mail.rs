@@ -49,6 +49,11 @@ pub struct AccountRow {
     pub signature_reply: Option<i64>,
     /// A server of this account is in legacy compatibility mode.
     pub legacy: bool,
+    /// `auto`, `letter`, `photo` or `icon:<name>`.
+    pub icon: String,
+    /// The picture chosen by the user and the provider's one, WebP.
+    pub photo: Option<Vec<u8>>,
+    pub provider_photo: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone)]
@@ -108,13 +113,17 @@ fn account_from_row(r: &Row<'_>) -> rusqlite::Result<AccountRow> {
         signature_new: r.get(9)?,
         signature_reply: r.get(10)?,
         legacy: r.get(11)?,
+        icon: r.get(12)?,
+        photo: r.get(13)?,
+        provider_photo: r.get(14)?,
     })
 }
 
 const ACCOUNT_COLUMNS: &str = "id, provider, email, display_name, label, color, status,
     status_detail, sort_order, default_signature_new_id, default_signature_reply_id,
     EXISTS(SELECT 1 FROM account_servers s
-           WHERE s.account_id = accounts.id AND s.tls_mode = 'legacy')";
+           WHERE s.account_id = accounts.id AND s.tls_mode = 'legacy'),
+    icon, photo, provider_photo";
 
 pub fn list_accounts(conn: &Connection) -> Result<Vec<AccountRow>> {
     let mut stmt = conn.prepare(&format!(
@@ -139,12 +148,59 @@ pub fn update_account_appearance(
     id: i64,
     label: &str,
     color: &str,
+    icon: &str,
 ) -> Result<bool> {
     let n = tx.execute(
-        "UPDATE accounts SET label = ?2, color = ?3, updated_at = ?4 WHERE id = ?1",
-        params![id, label, color, now_ms()],
+        "UPDATE accounts SET label = ?2, color = ?3, icon = ?4, updated_at = ?5 WHERE id = ?1",
+        params![id, label, color, icon, now_ms()],
     )?;
     Ok(n == 1)
+}
+
+/// Puts the accounts in the given order; those not named keep theirs, after them.
+pub fn order_accounts(tx: &Transaction<'_>, ids: &[i64]) -> Result<()> {
+    let mut order: Vec<i64> = list_accounts(tx)?.into_iter().map(|a| a.id).collect();
+    order.sort_by_key(|id| ids.iter().position(|x| x == id).unwrap_or(usize::MAX));
+    for (at, id) in order.iter().enumerate() {
+        tx.execute(
+            "UPDATE accounts SET sort_order = ?2 WHERE id = ?1",
+            params![id, i64::try_from(at).unwrap_or(i64::MAX)],
+        )?;
+    }
+    Ok(())
+}
+
+/// The user's own picture for an account, which it then shows.
+pub fn set_account_photo(tx: &Transaction<'_>, id: i64, webp: &[u8]) -> Result<bool> {
+    let n = tx.execute(
+        "UPDATE accounts SET photo = ?2, icon = 'photo', updated_at = ?3 WHERE id = ?1",
+        params![id, webp, now_ms()],
+    )?;
+    Ok(n == 1)
+}
+
+pub fn provider_photo_url(conn: &Connection, id: i64) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT provider_photo_url FROM accounts WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+/// The picture the user has at the provider, or that there is none.
+pub fn set_provider_photo(
+    tx: &Transaction<'_>,
+    id: i64,
+    photo: Option<(&str, &[u8])>,
+) -> Result<()> {
+    tx.execute(
+        "UPDATE accounts SET provider_photo_url = ?2, provider_photo = ?3 WHERE id = ?1",
+        params![id, photo.map(|p| p.0), photo.map(|p| p.1)],
+    )?;
+    Ok(())
 }
 
 pub fn set_account_status(

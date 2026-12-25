@@ -1,5 +1,6 @@
 //! Authentication: the OS keychain and Google OAuth2 (PKCE on a loopback redirect).
 
+pub mod api;
 pub mod google;
 pub mod keychain;
 pub mod vault;

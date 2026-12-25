@@ -1,4 +1,10 @@
-//! Contacts and sender pictures. The avatar service is here since phase 2; the address book
-//! (People API, `CardDAV`, vCard) arrives in phase 5 (`docs/ROADMAP.md`).
+//! Contacts (Google People API, `CardDAV`, vCard) and sender pictures
+//! (`docs/ARCHITECTURE.md` §4.6, §4.8).
 
 pub mod avatar;
+pub mod edit;
+pub mod people;
+pub mod sync;
+pub mod vcard;
+
+pub use sync::ContactSync;

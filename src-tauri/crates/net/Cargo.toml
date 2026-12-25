@@ -22,6 +22,8 @@ specta.workspace = true
 futures-util.workspace = true
 tokio = { workspace = true, features = ["io-util", "net", "time"] }
 url.workspace = true
+roxmltree.workspace = true
+zeroize.workspace = true
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 rustls-platform-verifier = "0.7"
 

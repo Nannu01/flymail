@@ -6,12 +6,14 @@
 
 pub mod backup;
 pub mod compose;
+pub mod contacts;
 mod error;
 pub mod imap;
 mod key;
 pub mod mail;
 mod migrations;
 pub mod ops;
+pub mod pim;
 mod pool;
 pub mod search;
 pub mod servers;
