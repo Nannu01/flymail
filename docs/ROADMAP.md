@@ -207,6 +207,38 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 
 ---
 
+## Fase 8 — Android ☐
+
+Decisa dall'utente il 2026-12-25. Parte dopo la fase 7 e gli eventuali ritocchi finali, con il suo via libera. Telefono di prova: Pixel 10 Pro (ARM a 64 bit).
+
+**Obiettivo**: le stesse funzioni e lo stesso aspetto del desktop, ottimizzati per il touch, in un APK installato a mano (niente Play Store).
+
+**Contenuto, in ordine**
+1. **APK minimo** sul telefono: database cifrato, accesso a Google, posta scaricata. Verifica subito i rischi: OpenSSL e SQLCipher compilati per Android, segreti nell'Android Keystore, client OAuth Android.
+2. **Posta e scrittura**: una schermata alla volta, navigazione in basso, gesto «indietro», swipe, tiro per aggiornare, pressione lunga per selezionare, editor adatto alla tastiera; `Mod K` diventa un pulsante di ricerca e comandi.
+3. **Calendario, contatti e Home**, con layout, sfondi e temi.
+4. **Sincronizzazione in background e notifiche.**
+5. **Firma dell'APK e aggiornamenti dall'app**: l'updater attuale è solo desktop; l'app scarica il nuovo APK e l'utente conferma l'installazione.
+
+**Differenze previste dal desktop**
+- Notifiche: controllo periodico (con qualche ritardo) o connessione sempre aperta (notifica fissa, più batteria). Proposta: un'impostazione.
+- Server MCP, barra dei menu e scorciatoie da tastiera: proposta di lasciarli solo sul desktop.
+- Impostazioni, firme, modelli e «Ricorda dopo» non si sincronizzano tra i dispositivi. L'esportazione e importazione della fase 7 va progettata per funzionare anche tra Mac e Android.
+
+**Da decidere o verificare prima di iniziare**
+- Condivisione da altre app verso Flymail e azioni nelle notifiche (archivia, rispondi): facoltative.
+- Regole di Google sulla verifica degli sviluppatori per gli APK installati a mano.
+- Dall'utente: debug USB sul telefono e client OAuth Android nella Google Cloud Console.
+
+**Criteri di accettazione**
+1. L'APK firmato si installa sul Pixel 10 Pro e si aggiorna senza perdere dati e accessi.
+2. Google, iCloud e IMAP (compresa la modalità legacy) funzionano dal telefono, con database cifrato e segreti nel Keystore.
+3. Ogni funzione del desktop è presente e usabile con il touch, salvo le differenze elencate sopra.
+4. Le notifiche di nuova posta arrivano con l'app chiusa, nella modalità scelta.
+5. Le versioni macOS e Windows continuano a funzionare come prima.
+
+---
+
 ## Registro di avanzamento
 
 | Data | Fase | Nota |
