@@ -200,6 +200,14 @@ jobs:
           Write-Host "exit code: $($p.ExitCode)"
           exit $p.ExitCode
 
+      # The named pipe between flymail-mcp and the app: only Windows can try it.
+      - name: The Windows pipe for the agents works
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        working-directory: src-tauri
+        shell: bash
+        run: cargo test --locked --release --target ${{ matrix.target }} -p flymail-link
+
   publish:
     name: Publish the release
     needs: [create, build]
