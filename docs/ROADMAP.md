@@ -204,7 +204,7 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 
 Aggiunti su richiesta dell'utente: servizi per account, rotella nel calendario, Agenda continua, Google Meet, aggiornamento tirando la lista, mail nel tema scuro, Home più ricca con disposizioni e sfondi.
 
-## Fase 7 — Rifinitura ☐
+## Fase 7 — Rifinitura ◐
 
 **Contenuto**: misure di prestazioni sull'app vera, accessibilità, notifiche, avvio automatico, rifinitura degli installer, documentazione utente, elenco dei limiti noti.
 
@@ -215,6 +215,35 @@ Aggiunti su richiesta dell'utente: servizi per account, rotella nel calendario, 
 4. Installer finali rivisti (icone, nomi, licenza); l'updater è già attivo dalla fase 1b.
 5. Ogni comportamento descritto in `UI_SPEC.md` ha la sua impostazione in §12 (verificato con una checklist), le impostazioni si cercano dalla barra in cima e si esportano/importano da *Avanzate*.
 6. `README.md` con build, uso e risoluzione problemi; `docs/` aggiornati; elenco finale di **limiti noti e prossimi passi**.
+
+**Stato al 2026-12-25** (0.7.0)
+- ◐ 1: misurata l'app vera con 100.000 messaggi sintetici ([perf/REPORT.md](perf/REPORT.md)). La misura ha trovato un difetto: ogni messaggio aspettava 0,3 s la dissolvenza della schermata vuota; corretto. Manca la casella Gmail vera.
+- ◐ 2: `axe-core` (WCAG 2.1 A e AA) su Home, Posta, lettore, Calendario, Contatti e tutte le Impostazioni, in chiaro e in scuro: nessuna violazione, tranne la regola sperimentale *label-content-name-mismatch* (vedi limiti). Con la tastiera si raggiunge ogni comando, tranne l'indice alfabetico dei contatti, che è solo una scorciatoia per il mouse. **VoiceOver non è stato provato.**
+- ◐ 3: scritte e coperte da test (raggruppamento, categorie, orari silenziosi, promemoria, approvazioni). **Nessuna notifica è stata vista comparire davvero**: la prima volta macOS chiede il permesso, che spetta all'utente. Si controlla con *Impostazioni → Notifiche → Prova*.
+- ☑ 4: icone, nome, copyright e versione controllati nel pacchetto per Mac; installer di Windows in italiano (compilato in CI, mai visto a mano).
+- ☑ 5: ogni voce di `UI_SPEC.md` §12 c'è, oppure è nell'elenco di quelle non fatte; un test confronta le sezioni con l'indice della ricerca. Esportazione e importazione provate nei test.
+- ☑ 6.
+
+Aggiunti su richiesta dell'utente: collegamento guidato con Claude, niente limiti al minuto per gli agenti, Home fissa, colori delle categorie, app per Mac compilata in locale e solo per Apple Silicon.
+
+### Limiti noti
+
+- **Mai provati con account veri** dall'autore del codice: Google Calendar, contatti e Meet, iCloud, Politecnico studenti. I criteri aperti delle fasi 2–5 sono quasi tutti qui.
+- **Claude**: la prova usa la configurazione scritta da Flymail e un client MCP che si comporta come Claude; `claude` legge la voce, ma una conversazione vera spetta all'utente.
+- **Windows** è compilato e avviato solo in CI. Lì `mailto:` non è disponibile.
+- **macOS** chiede la password dopo ogni aggiornamento, e «Apri comunque» alla prima installazione: serve un account Apple Developer (99 $ l'anno) per evitarlo.
+- **Mac Intel** non più supportati dalla 0.7.0: chi ha la 0.6.0 su un Mac Intel non riceve aggiornamenti.
+- La posta nuova arriva solo con Flymail aperto (anche senza finestra).
+- Impostazioni, firme, modelli e «Ricorda dopo» restano sul singolo computer; le impostazioni si possono esportare.
+- Controllo vocale: alcuni pulsanti hanno un nome accessibile diverso dal testo visibile (eventi, conversazioni, scorciatoie).
+- Alice Mail (TIM) rifiuta l'IMAP fuori dalla rete TIM.
+- Impostazioni previste e non fatte: elenco in `UI_SPEC.md` §12.
+
+### Prossimi passi
+
+1. Prove con gli account veri e con Claude, seguendo i criteri ◐ di ogni fase.
+2. Fase 8, Android, con il via libera dell'utente.
+3. Se l'app viene distribuita ad altri: firma e notarizzazione Apple, e la scelta di una licenza.
 
 ---
 
@@ -264,3 +293,4 @@ Decisa dall'utente il 2026-12-25. Parte dopo la fase 7 e gli eventuali ritocchi 
 | 2026-12-24 | 3 | 0.3.1: correzioni chieste dall'utente dopo la prova della 0.3.0 e "Ricorda dopo". |
 | 2026-12-25 | 5 | 0.5.0: calendario, contatti, inviti, comandi con `Mod K`, Home, immagini e ordine degli account. Le prove nell'app vera hanno trovato e corretto un difetto: la risposta a un invito fuori dal calendario non veniva ricordata. Restano le prove con Google e iCloud veri. |
 | 2026-12-25 | 6 | 0.6.0: server MCP (HTTP e stdio), profili, approvazioni, attività, più le correzioni chieste dopo la 0.5.0. La prova nell'app vera ha trovato un difetto: un argomento scritto male veniva ignorato e partiva un messaggio vuoto; ora è un errore. Restano Claude Desktop e gli account veri. |
+| 2026-12-25 | 7 | 0.7.0: collegamento guidato con Claude, Home fissa, colori delle categorie, notifiche, avvio automatico, `mailto:`, ricerca, esportazione e importazione delle impostazioni, misure e accessibilità. L'app per Mac si compila in locale (4 minuti la prima volta), solo Apple Silicon. |

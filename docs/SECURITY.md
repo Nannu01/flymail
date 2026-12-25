@@ -22,7 +22,7 @@ Flymail è un'app personale, per un solo utente, su un computer che l'utente con
 |---|---|
 | **Attaccante di rete** (Wi-Fi pubblico, MITM) | TLS ovunque con `rustls` e verifica dei certificati; STARTTLS obbligatorio quando configurato (niente downgrade silenzioso a testo in chiaro: se il server non offre STARTTLS la connessione fallisce). Per gli account legacy: rischio accettato e documentato (§3), ridotto dal pinning TOFU. |
 | **Email malevola**: HTML/JS, CSS che esfiltra, phishing, pixel di tracciamento | HTML sanitizzato con `ammonia` + iframe sandbox senza script + CSP nell'iframe; immagini remote bloccate; link mostrati con il dominio reale (§4). |
-| **Email malevola verso un agente** (prompt injection) | Contenuto delimitato come dato non fidato nei risultati MCP; avviso nelle descrizioni dei tool; livelli di permesso, conferme, rate limit, audit, cestino ripristinabile (§5.5). |
+| **Email malevola verso un agente** (prompt injection) | Contenuto delimitato come dato non fidato nei risultati MCP; avviso nelle descrizioni dei tool; livelli di permesso, conferme, audit, cestino ripristinabile (§5.5). |
 | **Pagina web malevola** che prova a parlare con l'endpoint MCP su localhost (CSRF, DNS rebinding) | Bearer token obbligatorio; rifiuto di richieste con header `Origin` presente (i client MCP non lo inviano, i browser sì); `Host` deve essere `127.0.0.1:<porta>` o `localhost:<porta>`; nessun CORS. |
 | **Altro processo locale** dello stesso utente | Fuori dal nostro controllo in generale (può leggere la memoria, simulare input). Riduciamo l'esposizione: socket `0600` / named pipe con ACL utente, token MCP necessario anche in locale, segreti mai su disco in chiaro. |
 | **Altro utente** dello stesso computer | Permessi dei file della cartella dati, portachiavi per utente, DB cifrato. |
@@ -154,7 +154,8 @@ Immagini remote, loghi e icone passano dal client `Untrusted` (`crates/net/src/u
 - Generati con 32 byte casuali → codifica base62 con il prefisso: `fly_` + 43 caratteri.
 - Salvati solo come **SHA-256** (`mcp_profiles.token_hash`); confronto in tempo costante. Il token completo si mostra **una volta** alla creazione o al cambio, con pulsante "Copia".
 - **Nuovo token**: il vecchio smette di funzionare subito. **Revoca**: definitiva.
-- Ogni token ha un proprio profilo: livello, permessi per account/categoria, rate limit.
+- Ogni token ha un proprio profilo: livello, permessi per account/categoria.
+- **Collegamento automatico con Claude**: su richiesta dell'utente Flymail scrive il token nella configurazione del client, l'unico posto da cui il client può leggerlo. È quindi in chiaro nel file di Claude, come quando lo si incolla a mano: il file resta leggibile solo dall'utente (`0600`) e scollegando il programma la voce sparisce. Chi legge quel file ottiene i permessi del profilo, non i segreti degli account.
 
 ### 5.2 Trasporti
 
@@ -191,7 +192,7 @@ Il livello si applica per **account × categoria** (posta, calendario, contatti)
 
 - **Audit log** di ogni chiamata (chi, quando, tool, argomenti con i testi lunghi troncati, oggetti toccati, esito, durata), consultabile e filtrabile in *Impostazioni → Agenti → Attività*. Da ogni riga, dove possibile, si può **annullare** (ripristinare dal cestino, rimettere in inbox, ripristinare le etichette).
 - **`trash` è reversibile**: sposta nel cestino; `restore_from_trash` riporta indietro. `delete_permanently` è un tool separato con permesso proprio; i messaggi spariscono solo quando il server conferma, quindi l'interruttore d'emergenza può ancora fermarlo.
-- **Rate limit** per profilo (token bucket): invii al minuto (default 5), azioni distruttive al minuto (default 30). Superato il limite → errore `rate_limited` con il tempo di attesa; nessuna azione parziale.
+- **Nessun limite al minuto** (tolto il 2026-12-25 su richiesta dell'utente): al livello 4 un agente può inviare e cestinare quanto vuole. Restano il registro, il cestino, il ritardo di annullamento e l'interruttore d'emergenza.
 - **Interruttore d'emergenza** nel menu della tray, nella barra laterale, nelle impostazioni e in `Mod K`: sospende **tutti** i profili (le sessioni aperte ricevono `profile_suspended`), annulla le approvazioni pendenti e le operazioni MCP ancora nella finestra di ritardo. Si riattiva profilo per profilo.
 - **Indicatore visibile** in fondo alla barra laterale quando un agente sta agendo (nome del profilo e ultima azione), con link all'attività.
 - Gli invii fatti da agenti passano dalla stessa finestra di ritardo di "annulla invio".
@@ -228,7 +229,7 @@ Testo breve mostrato nella schermata del livello completo: vedi §5.3.
 Decisione dell'utente (2026-12-20): gli aggiornamenti si controllano e si installano dalle Impostazioni, scaricandoli dalle release del **repository GitHub privato**; arrivano **subito, prima della fase 2**, così ogni fase successiva si installa come aggiornamento.
 
 **Come funziona**
-1. Quando su `main` arriva una nuova versione, `release.yml` compila macOS (un pacchetto per Apple Silicon e uno per Intel) e Windows (NSIS), firma i pacchetti di aggiornamento con la **chiave minisign** di Tauri e pubblica una release GitHub con gli installer, i pacchetti, le firme `.sig` e `latest.json`.
+1. `scripts/release-mac.sh --push` compila sul Mac dell'utente la versione per Apple Silicon (l'unica dalla 0.7.0), la firma, la controlla e la carica; `release.yml` compila Windows (NSIS), firma il suo pacchetto con la stessa **chiave minisign** di Tauri e pubblica una release GitHub con gli installer, i pacchetti, le firme `.sig` e `latest.json`. Rifiuta un'app per Mac compilata da un codice diverso da quello pubblicato.
 2. L'app chiede a `api.github.com` l'ultima release del repo (`GET /repos/Nannu01/flymail/releases/latest`), scarica `latest.json` e confronta le versioni (semver: solo versioni **più recenti**, mai un downgrade).
 3. Con il consenso dell'utente scarica il pacchetto della propria piattaforma, **verifica la firma minisign** con la chiave pubblica incorporata nell'app (`tauri.conf.json`), lo installa e riavvia. Una firma mancante o errata blocca l'installazione.
 
@@ -244,13 +245,13 @@ Decisione dell'utente (2026-12-20): gli aggiornamenti si controllano e si instal
 - L'**identificatore** `dev.flymail.desktop` (cartella dati e servizio del portachiavi) non cambia mai: cambiarlo farebbe "perdere" dati e accessi. È fissato da un test.
 - **Backup prima delle migrazioni**: se la nuova versione deve migrare lo schema, prima copia il DB (ancora cifrato, stessa chiave) in `backups/flymail-v<schema>-<data>.db`; ne tiene gli ultimi 3. Se la migrazione fallisce, il DB resta intatto (transazione) e l'app mostra la schermata d'errore con il percorso del backup (`StoreError::Migration`, testato).
 - Un DB creato da una versione più nuova viene rifiutato (`TooNew`) invece di essere toccato.
-- **macOS e Portachiavi**: il Portachiavi concede l'accesso a un'app in base alla sua firma di codice. L'app è firmata con un **certificato di firma del codice nostro** (gratuito, creato da `scripts/create-signing-keys.sh`, conservato come segreto della CI), così il requisito di firma (`identifier "dev.flymail.desktop" and certificate …`) resta uguale tra le versioni. `release.yml` fallisce se la firma risultante è ad hoc.
+- **macOS e Portachiavi**: il Portachiavi concede l'accesso a un'app in base alla sua firma di codice. L'app è firmata con un **certificato di firma del codice nostro** (gratuito, creato da `scripts/create-signing-keys.sh`, conservato come segreto della CI), così il requisito di firma (`identifier "dev.flymail.desktop" and certificate …`) resta uguale tra le versioni. `release-mac.sh` si ferma se il requisito non è esattamente quello.
   - **Una richiesta di password per aggiornamento**: oltre al requisito di firma, macOS controlla la *partition list* della voce. Solo il codice firmato da Apple (Developer ID, 99 $/anno) ottiene una partizione stabile `teamid:`; il nostro certificato ottiene `cdhash:`, che cambia a ogni build. Al primo avvio di ogni nuova versione macOS chiede quindi la password del Mac: va scelto **"Consenti sempre"**. Con la voce unica di §2.1 la richiesta è una sola (verificato sull'aggiornamento 0.1.0 → 0.1.1, prima della voce unica: una richiesta per ciascuna delle 2 voci).
-  - Tauri importa da sé solo certificati emessi da Apple (nomi "Developer ID Application:", "Apple Development:"…), quindi la CI importa il nostro in un portachiavi temporaneo del runner, lo segna come fidato per la firma del codice (`codesign` rifiuta un certificato self-signed non fidato: provato in locale) e Tauri firma per nome con `APPLE_SIGNING_IDENTITY`. La fiducia è concessa solo sulla macchina usa e getta della CI, mai sul Mac dell'utente. Su Windows Gestione credenziali non lega i segreti al binario: nessun problema.
+  - La firma si fa in un **portachiavi temporaneo**, creato con una password casuale e cancellato subito dopo. `codesign` cerca le identità solo nell'elenco dei portachiavi dell'utente, che è un file nella cartella Inizio: lo script gli dà una cartella diversa, quindi l'elenco vero e il portachiavi di login non cambiano e il certificato non va dichiarato fidato. Su Windows Gestione credenziali non lega i segreti al binario: nessun problema.
 
 **Chiavi e segreti della CI** (li crea e li inserisce l'utente, mai nel repo)
 - `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: chiave minisign per firmare gli aggiornamenti. Se va persa, le versioni installate non accettano più aggiornamenti: serve un'installazione manuale con la nuova chiave pubblica. Va conservata anche fuori da GitHub (gestore di password).
-- `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`: il certificato di firma macOS "Flymail Code Signing" (`.p12` in base64, valido 10 anni). Se cambia, al primo avvio della versione firmata col nuovo certificato macOS chiede di nuovo l'accesso ai segreti (una volta sola). Nomi diversi da `APPLE_CERTIFICATE*` di proposito: quelli attiverebbero l'importazione di Tauri, che lo rifiuterebbe.
+- `macos-signing.p12` e la sua password, sul Mac dell'utente (i segreti `MACOS_CERTIFICATE*` su GitHub non servono più e si possono eliminare): il certificato di firma macOS "Flymail Code Signing" (`.p12` in base64, valido 10 anni). Se cambia, al primo avvio della versione firmata col nuovo certificato macOS chiede di nuovo l'accesso ai segreti (una volta sola). Nomi diversi da `APPLE_CERTIFICATE*` di proposito: quelli attiverebbero l'importazione di Tauri, che lo rifiuterebbe.
 - `scripts/create-signing-keys.sh` crea entrambi in `~/.flymail-signing` (permessi 700, password casuali, nulla stampato a schermo) e non sovrascrive mai chiavi esistenti.
 
 **Limiti noti**

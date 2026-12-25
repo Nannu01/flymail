@@ -4,7 +4,7 @@ Flymail include un server [MCP](https://modelcontextprotocol.io) che permette ad
 
 ## 1. Concetti
 
-- **Profilo**: un agente (o un uso) con il suo **token**, il suo **livello** di permesso e i suoi limiti. Esempi: "Claude Desktop", "Claude Code – script".
+- **Profilo**: un agente (o un uso) con il suo **token**, il suo **livello** di permesso. Esempi: "Claude Desktop", "Claude Code – script".
 - **Livelli**, uno per tutto il profilo, con eccezioni per account × categoria (posta, calendario, contatti):
 
   | Livello | In breve |
@@ -16,17 +16,22 @@ Flymail include un server [MCP](https://modelcontextprotocol.io) che permette ad
   | 4 · Completo senza conferma | tutto, senza chiedere |
 
 - **Eliminazione definitiva**: permesso separato, spento di default, anche al livello 4.
-- **Sempre attivi**: registro attività, cestino ripristinabile, limiti di frequenza, interruttore d'emergenza, indicatore "agente al lavoro", ritardo di annullamento sugli invii.
+- **Sempre attivi**: registro attività, cestino ripristinabile, interruttore d'emergenza, indicatore "agente al lavoro", ritardo di annullamento sugli invii.
 
-## 2. Creare un profilo
+## 2. Collegare Claude
 
-1. Flymail → **Impostazioni → Agenti (MCP) → Nuovo profilo**.
-2. Nome, che cosa può fare, eventuali eccezioni per singoli account.
-3. Flymail mostra il **token una sola volta** (`fly_…`) con i testi qui sotto già compilati, da copiare. Se lo perdi, apri il profilo e scegli **Nuovo token**: quello di prima smette subito di funzionare.
+1. Flymail → **Impostazioni → Agenti (MCP) → Collega Claude**.
+2. Scegli il programma: *Claude Desktop*, *Claude Code* o *Un altro programma*.
+3. Scegli quanta libertà dargli. **Completo** fa tutto senza mai chiedere.
+4. Flymail scrive da sé la configurazione, prova la connessione e ti dice che cosa manca: di solito riavviare Claude, con un pulsante. L'elenco si spunta da solo, fino alla prima cosa che Claude fa davvero.
+
+Per un altro programma Flymail crea il profilo e mostra il **token una sola volta** (`fly_…`) con i testi del capitolo 3 già compilati, da copiare. Se lo perdi, apri il profilo e scegli **Nuovo token**: quello di prima smette subito di funzionare.
 
 Le modifiche ai permessi valgono dalla chiamata successiva, senza ricollegare l'agente.
 
-## 3. Configurare i client
+**Che cosa scrive Flymail**: solo la voce `flymail`. Per Claude Desktop nel file `claude_desktop_config.json`, sostituito in un colpo solo così un'interruzione non lo rovina; per Claude Code con il suo comando `claude mcp add`. Se il file contiene un errore non lo tocca e te lo dice.
+
+## 3. Configurare i client a mano
 
 ### Claude Code — HTTP (consigliato)
 
@@ -168,7 +173,6 @@ Anche le descrizioni dei tool di lettura avvisano l'agente (in inglese) che il c
 | `permission_denied` | il profilo non ha il livello richiesto per quell'account/categoria (il messaggio dice quale serve) |
 | `rejected_by_user` | hai rifiutato l'approvazione |
 | `approval_expired` | nessuna risposta entro il tempo (default 5 minuti) |
-| `rate_limited` | limite di frequenza raggiunto; include i secondi di attesa |
 | `profile_suspended` | interruttore d'emergenza attivo o profilo sospeso |
 | `unauthorized` | il token non vale più |
 | `invalid_request` | argomenti sbagliati; il messaggio dice quali sono ammessi |
@@ -193,6 +197,7 @@ Anche le descrizioni dei tool di lettura avvisano l'agente (in inglese) che il c
 
 | Sintomo | Che cosa fare |
 |---|---|
+| Claude Desktop non vede Flymail | legge la configurazione solo quando parte: chiudilo del tutto (`Cmd Q`) e riaprilo, o usa *Riavvia Claude* nel profilo |
 | `401` o «Il token non è valido» | il token è stato sostituito o il profilo eliminato: creane uno nuovo e aggiorna il client |
 | connessione rifiutata via HTTP | Flymail è chiusa, il server è spento oppure non c'è ancora un profilo |
 | «La porta è usata da un altro programma» | cambia porta in *Connessione* e aggiorna il client |

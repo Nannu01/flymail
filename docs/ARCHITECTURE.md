@@ -90,7 +90,7 @@ flymail/
 │   │   ├── mail/                 # provider Gmail API, IMAP, SMTP; MIME; sanitizzazione; threading; classificatore
 │   │   ├── calendar/             # Google Calendar API, CalDAV, iCalendar, ricorrenze
 │   │   ├── contacts/             # People API, CardDAV, vCard; servizio avatar e miniature
-│   │   ├── mcp/                  # server rmcp, catalogo dei tool, permessi, approvazioni, limiti, audit
+│   │   ├── mcp/                  # server rmcp, catalogo dei tool, permessi, approvazioni, audit
 │   │   └── link/                 # socket locale tra il sidecar e l'app
 │   └── src/bin/flymail-mcp.rs    # sidecar stdio ↔ socket locale
 ├── tests/
@@ -265,7 +265,7 @@ Le immagini vengono decodificate dal crate `image` (sicuro sulla memoria anche c
 Riassunto (dettagli in [MCP.md](MCP.md) e [SECURITY.md](SECURITY.md#5-server-mcp)):
 
 - **`flymail-mcp-server`** (`crates/mcp`, su `rmcp`) contiene il catalogo dei tool e tutto ciò che vale per ogni chiamata; non sa che cosa fanno. L'app gli risponde con un **piano** (`src/agents/`): di quali permessi ha bisogno, quanti oggetti tocca, se è sensibile, che cosa mostrare all'utente e la funzione che lo esegue. Il piano si prepara senza cambiare nulla, così si può rifiutare o far approvare prima.
-- **Ogni chiamata**: token → profilo → argomenti ammessi → piano → permessi (livello × account × categoria) → limiti di frequenza → [approvazione] → esecuzione con gli stessi servizi e la stessa coda dell'interfaccia → registro → risposta con il contenuto di terzi delimitato. Il profilo si rilegge ogni volta: permessi, sospensione e revoca valgono subito, anche a sessione aperta.
+- **Ogni chiamata**: token → profilo → argomenti ammessi → piano → permessi (livello × account × categoria) → [approvazione] → esecuzione con gli stessi servizi e la stessa coda dell'interfaccia → registro → risposta con il contenuto di terzi delimitato. Il profilo si rilegge ogni volta: permessi, sospensione e revoca valgono subito, anche a sessione aperta.
 - **HTTP streamable** (`rmcp` + `axum`), senza sessione, su `127.0.0.1:<porta>` (47833, configurabile): `Authorization: Bearer`, `Host` ammesso, nessun `Origin`.
 - **stdio**: `flymail-mcp` è un *tubo* tra il client e l'app attraverso un **Unix domain socket** (`0600`) o una **named pipe** (`crates/link`); la prima riga è il token. Se l'app è chiusa la avvia con `--background` (nessuna finestra) e attende fino a 10 s.
 - **Tray**: *Apri Flymail · Interrompi tutti gli agenti · Esci da Flymail*. Con *Resta attiva quando chiudi la finestra* l'app continua lì; di norma chiudere la finestra la chiude.
@@ -329,7 +329,7 @@ Claude ──stdio──> flymail-mcp ──socket──> mcp: search_mail  → 
 | Scroll lista 50k thread | 60 fps, nessun frame > 32 ms | Performance panel / script Playwright |
 | Memoria a riposo | < 250 MB (processo + WebView) | misura manuale in fase 7 |
 
-Il dataset sintetico è in `crates/store/src/synthetic.rs` (feature `synthetic`, mai nell'app). Risultati e comandi in [perf/fase-2-store.md](perf/fase-2-store.md). I benchmark si eseguono a mano a fine fase: sui runner condivisi della CI i tempi oscillano troppo per bloccare una modifica.
+Il dataset sintetico è in `crates/store/src/synthetic.rs` (feature `synthetic`: si accende a mano solo per le misure, mai nelle release). Risultati in [perf/REPORT.md](perf/REPORT.md) per l'app intera e in [perf/fase-2-store.md](perf/fase-2-store.md) per il solo database. I benchmark si eseguono a mano a fine fase: sui runner condivisi della CI i tempi oscillano troppo per bloccare una modifica.
 
 ---
 
@@ -423,3 +423,10 @@ Il dataset sintetico è in `crates/store/src/synthetic.rs` (feature `synthetic`,
 - 2026-12-25 — **Mail nel tema scuro**: i colori si invertono in luminosità mantenendo la tinta, sul DOM già sanitizzato e senza script nel messaggio; immagini e loghi non si toccano. Un pulsante torna ai colori originali.
 - 2026-12-25 — **Eliminazione definitiva da un agente**: i messaggi restano nel cestino finché il server non conferma, a differenza delle altre azioni, che si vedono subito. È l'unica che non si può annullare.
 - 2026-12-25 — **Un'altra cartella dati è un'altra app**: con `FLYMAIL_DATA_DIR` non vale l'istanza unica, così le prove girano accanto all'app dell'utente.
+- 2026-12-25 — **Niente limiti al minuto per gli agenti** (richiesta dell'utente). Il codice d'esito `rate_limited` resta ammesso nel database, per le righe del registro già scritte.
+- 2026-12-25 — **Collegamento con Claude scritto dall'app**: per Claude Desktop si modifica il suo file (solo la nostra voce, il resto resta com'è), per Claude Code si usa il comando `claude`. La prova di connessione avvia `flymail-mcp` come farà il client. Che il client sia arrivato lo si sa dalla sua sessione, non da un'ipotesi.
+- 2026-12-25 — **App per Mac compilata sul Mac dell'utente** (richiesta dell'utente, per evitare le code di GitHub), **solo Apple Silicon**. I pacchetti viaggiano con git su un riferimento a parte (`refs/release-assets/vX.Y.Z`), perché git è già autenticato e non serve un token in più; `release.yml` li allega alla release e cancella il riferimento. Le prove di `ci.yml` restano su entrambi i sistemi, ad avvio manuale.
+- 2026-12-25 — **Impostazioni senza migrazioni**: ogni nuova voce ha un valore predefinito in `core::settings`, quindi le impostazioni salvate dalle versioni precedenti restano valide.
+- 2026-12-25 — **Esportazione delle impostazioni** (`store::portable`): preferenze, firme, modelli e regole in un file JSON leggibile. Restano fuori account, segreti e ciò che vale solo su quel computer (calendario predefinito, account silenziati, connessione degli agenti).
+- 2026-12-25 — **Link senza tracciamento**: i parametri noti si tolgono quando il messaggio viene mostrato, pezzo per pezzo e senza riscrivere il resto, perché alcuni link sono firmati.
+- 2026-12-25 — **Limite noto**: i calendari di Google hanno promemoria predefiniti che l'app non legge ancora: per gli eventi che li usano l'avviso arriva 10 minuti prima.

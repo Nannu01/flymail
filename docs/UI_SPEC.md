@@ -96,7 +96,7 @@ Libreria **Motion**. Durate 120–220 ms, easing `cubic-bezier(0.2, 0.8, 0.2, 1)
 |---|---|
 | Archivia/cestina | la riga esce nel verso dell'azione e la lista si richiude (180 ms); la selezione passa al thread successivo |
 | Swipe | sfondo colorato che si rivela sotto la riga; al superamento della soglia "lunga" l'icona cambia con un piccolo scatto di scala |
-| Cambio messaggio aperto | dissolvenza 120 ms |
+| Cambio messaggio aperto | il nuovo compare in dissolvenza (120 ms); il precedente sparisce subito |
 | Composizione | il popup cresce dal pulsante "Scrivi"; schermo intero con transizione di layout |
 | Nuovi messaggi | compaiono con una dissolvenza; se stai scorrendo, la lista non salta: compare "3 nuovi ↑" |
 | Agente attivo | il puntino `--agent` pulsa lentamente |
@@ -165,17 +165,18 @@ La posta in arrivo (unificata o di un account) può essere divisa in **categorie
 
 | Categoria | Icona | Cosa contiene |
 |---|---|---|
-| **Persone** | `User` | messaggi scritti da persone: mittenti in rubrica, persone a cui hai scritto, messaggi senza segnali di invio automatico |
-| **Comunicazioni** | `Megaphone` | comunicazioni di gruppo e istituzionali: mailing list, avvisi dell'università o dell'azienda, messaggi a molti destinatari che non sono pubblicità |
-| **Notifiche** | `Bell` | messaggi automatici e transazionali: ordini, spedizioni, codici e avvisi di sicurezza, ricevute, notifiche di servizi e social |
-| **Newsletter** | `Newspaper` | newsletter e promozioni (iscrizioni con link di disiscrizione) |
+| **Persone** | `User`, accento | messaggi scritti da persone: mittenti in rubrica, persone a cui hai scritto, messaggi senza segnali di invio automatico |
+| **Comunicazioni** | `Megaphone`, arancione | comunicazioni di gruppo e istituzionali: mailing list, avvisi dell'università o dell'azienda, messaggi a molti destinatari che non sono pubblicità |
+| **Notifiche** | `Bell`, verde | messaggi automatici e transazionali: ordini, spedizioni, codici e avvisi di sicurezza, ricevute, notifiche di servizi e social |
+| **Newsletter** | `Newspaper`, indaco | newsletter e promozioni (iscrizioni con link di disiscrizione) |
 | **Lette** | `MailOpen` | gruppo in fondo con **tutti** i messaggi già letti, senza limite: si caricano scorrendo (attivabile) |
-| *Speciali in alto* | `Star` | opzionale: i messaggi contrassegnati restano in cima |
+
+**Colori**: l'icona e il fondo del numero dei non letti hanno il colore della categoria, il testo resta del colore normale. Valgono ovunque compaia la categoria: sezioni, schede, badge, menu, Home, impostazioni.
 
 **Come si classifica** (in locale, nessun servizio esterno; dettagli in [ARCHITECTURE.md](ARCHITECTURE.md#47-classificatore-smart-inbox)): regole dell'utente → categorie di Gmail se disponibili → intestazioni (`List-Unsubscribe`, `List-Id`, `Precedence`, `Auto-Submitted`, mittenti `noreply`) → rubrica e storico degli invii.
 
 **Presentazione** (in *Impostazioni → Posta in arrivo*):
-- **A sezioni** (default): l'isola mostra le categorie una sotto l'altra, ognuna con intestazione (icona, nome, numero di non letti), i 5 messaggi più recenti (numero configurabile) e "Mostra tutti". Le sezioni si comprimono e si riordinano.
+- **A sezioni** (default): l'isola mostra le categorie una sotto l'altra, ognuna con intestazione (icona, nome, numero di non letti), i 5 messaggi più recenti (numero configurabile) e "Mostra tutti". Le sezioni si comprimono.
 - **A schede**: chip in cima alla lista (*Tutte · Persone · Comunicazioni · Notifiche · Newsletter*) che filtrano.
 - **Classica**: lista cronologica unica, con la categoria come piccolo badge.
 
@@ -349,9 +350,9 @@ Sezione separata (`CalendarDays` nella barra laterale) per **vedere e modificare
 
 ### 10.1 Home
 
-Schermata facoltativa sul modello di Spark (richiesta dell'utente): saluto e data su un cielo che cambia con l'ora, il campo dei comandi, *Posta in arrivo*. Sotto, i riquadri: **Da leggere** (i messaggi nuovi delle Persone e i promemoria di oggi), **Prossimi impegni** (con quanto manca al prossimo e *Partecipa* se la videochiamata è entro un quarto d'ora) e i numeri di Comunicazioni, Notifiche, Newsletter e bozze. Ogni riquadro occupa l'altezza disponibile e porta alla sua parte dell'app (*Vai a…*).
+Schermata facoltativa sul modello di Spark (richiesta dell'utente): saluto e data su un cielo che cambia con l'ora, il campo dei comandi, *Posta in arrivo*. Sotto, i riquadri: **Da leggere** (i messaggi nuovi delle categorie scelte: di norma solo Persone), **Speciali**, **Ricorda dopo**, **Prossimi impegni** (con quanto manca al prossimo e *Partecipa* se la videochiamata è entro un quarto d'ora) e in fondo i numeri di Comunicazioni, Notifiche, Newsletter e bozze, colorati solo se c'è qualcosa. **La pagina non scorre mai**: i riquadri si dividono l'altezza e ciò che non ci sta scorre al loro interno. Ognuno porta alla sua parte dell'app (*Vai a…*).
 
-*Impostazioni → Home* (anche dal pulsante nella Home): mostrarla nella barra, aprire l'app sulla Home o sulla Posta (predefinita), **disposizione**, sezioni visibili e loro ordine, e uno **sfondo per il tema chiaro e uno per quello scuro**, disegnati con sfumature in CSS.
+*Impostazioni → Home* (anche dal pulsante nella Home): mostrarla nella barra, aprire l'app sulla Home o sulla Posta (predefinita), **disposizione**, sezioni visibili e loro ordine, se mostrare anche i **riquadri vuoti** (di norma no), quali **categorie** in *Da leggere*, e uno **sfondo per il tema chiaro e uno per quello scuro**, disegnati con sfumature in CSS.
 
 ## 11. Contatti
 
@@ -359,25 +360,28 @@ Lista virtualizzata con indice alfabetico e avatar, ricerca istantanea (nome, in
 
 ## 12. Impostazioni
 
-L'app è **altamente personalizzabile**: ogni comportamento descritto in questo documento ha un'impostazione. Finestra con navigazione a sinistra e ricerca tra le impostazioni in cima. Le modifiche si applicano subito; *Avanzate* permette di esportare e importare le impostazioni.
+L'app è **altamente personalizzabile**: ogni comportamento descritto in questo documento ha un'impostazione. Finestra con navigazione a sinistra e ricerca in cima, che trova ogni voce anche con altre parole («undo», «mailto») e la evidenzia; le stesse voci si trovano con `Mod K`. Le modifiche si applicano subito; *Avanzate* permette di esportare e importare le impostazioni.
 
 | Sezione | Impostazioni |
 |---|---|
-| **Generale** | avvio con il sistema, lingua (italiano/inglese), Flymail come app predefinita per `mailto:`, conferme prima delle azioni di massa |
+| **Generale** | schermata d'avvio, Home nella barra, avvio con il sistema (anche senza finestra), Flymail come app predefinita per `mailto:` (macOS), conferma prima di spostare 20 o più conversazioni insieme |
 | **Aspetto** | tema (Sistema/Chiaro/Scuro), colore d'accento, densità (comoda/compatta), dimensione del testo (90–125%), righe di anteprima (0–2), mostra avatar, mostra chip allegati, indicatore account (striscia/puntino/anello/nessuno), posizione del pannello di lettura, barra laterale compressa di default, riduci animazioni |
-| **Account** | per ogni account: **che cosa usare** (posta, calendari, contatti), **nome**, **colore**, nome mittente, firme predefinite (nuovi / risposte), cartelle da sincronizzare, giorni di sync iniziale, notifiche, cartella archivio, connessione e modalità legacy, diagnostica; ordine degli account |
-| **Posta in arrivo** | Smart Inbox (a sezioni / a schede / classica), categorie attive e loro ordine, messaggi per sezione, gruppo "Lette", speciali in alto, dove applicarla (unificata, per account), **regole mittente/dominio → categoria**, raggruppa in conversazioni, ordine dei messaggi nel thread, quando segnare come letto (subito / dopo N secondi / mai), cosa aprire dopo archivia/cestina (successivo / precedente / torna alla lista) |
+| **Account** | per ogni account: **che cosa usare** (posta, calendari, contatti), **nome**, **icona**, **colore**, connessione e modalità legacy, diagnostica; ordine degli account. Firme e notifiche per account sono nelle loro sezioni |
+| **Home** | disposizione, riquadri e loro ordine, categorie in *Da leggere*, riquadri vuoti, lunghezza, sfondo chiaro e scuro |
+| **Posta in arrivo** | Smart Inbox (a sezioni / a schede / classica), messaggi per sezione, gruppo "Lette", **regole mittente/dominio → categoria**, ordine dei messaggi nella conversazione, quando segnare come letto (subito / dopo N secondi / mai), cosa aprire dopo archivia/cestina (successivo / precedente / torna alla lista) |
 | **Gesti** | le 4 azioni di swipe con anteprima animata, sensibilità, swipe col trascinamento del mouse |
-| **Composizione** | formato predefinito (rich-text / testo), font e dimensione predefiniti, apertura (popup / schermo intero), ritardo "annulla invio" (0–30 s), risposta predefinita (rispondi / rispondi a tutti), posizione della citazione, avvisi destinatari esterni, promemoria "hai citato un allegato ma non c'è" |
+| **Composizione** | apertura (popup / schermo intero), ritardo "annulla invio" (0–30 s), risposta predefinita (rispondi / rispondi a tutti: scambia i pulsanti e i tasti `r` e `a`), avvisi destinatari esterni, promemoria "hai citato un allegato ma non c'è" |
 | **Firme** | libreria e assegnazione per account |
 | **Modelli** | libreria dei modelli |
-| **Calendario** | vista predefinita, primo giorno della settimana, ore lavorative, fuso orario predefinito e secondo fuso, durata e promemoria predefiniti, numeri delle settimane, calendario predefinito per i nuovi eventi |
+| **Calendario** | vista predefinita, primo giorno della settimana, ore lavorative, durata e promemoria predefiniti, numeri delle settimane, calendario predefinito per i nuovi eventi |
 | **Notifiche** | per account e per categoria (es. solo Persone), suono, anteprima del contenuto nella notifica, promemoria eventi, ore di silenzio |
 | **Privacy** | immagini remote (blocca / chiedi / consenti), anti-tracciamento, pulizia dei parametri di tracciamento nei link, **fonti degli avatar** (rubrica, Gravatar, Libravatar, loghi dei domini) |
 | **Scorciatoie** | elenco riassegnabile, ripristina predefinite |
 | **Agenti (MCP)** | profili, permessi, attività; connessione: server HTTP, porta, tempo per approvare, resta attiva quando chiudi la finestra (vedi §13) |
 | **Aggiornamenti** | versione installata; **Cerca aggiornamenti** (stati: aggiornato · disponibile vX.Y.Z con note di rilascio e data · download con barra di avanzamento · pronto, "Riavvia e aggiorna" · errore spiegato); controllo automatico all'avvio e ogni 24 h (sì/no, default sì: avvisa, non installa mai da solo); **token GitHub** (incolla, sostituisci, rimuovi; mostra solo "salvato il …", mai il token; link alle istruzioni per crearlo) |
 | **Avanzate** | livello di log, apri cartella dati, svuota cache, ricostruisci indice di ricerca, esporta/importa impostazioni |
+
+**Previste all'inizio e non fatte** (nessuna funzione dipende da loro): lingua inglese; nome del mittente, cartelle da sincronizzare e cartella archivio per account; ordine e scelta delle categorie, *Speciali in alto*, Smart Inbox solo per alcuni account, posta senza conversazioni; formato testo semplice, carattere predefinito e posizione della citazione; secondo fuso orario; `mailto:` su Windows. I giorni di sincronizzazione iniziale non servono più: si scarica tutto, a partire dai messaggi recenti.
 
 ## 13. Altre schermate
 
@@ -388,8 +392,8 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 | **Ricerca** | campo con suggerimenti di operatori e contatti; i filtri riconosciuti diventano chip | Command, Badge |
 | **Account → Connessione** | server, sicurezza, nome utente, password (vuota = invariata), interruttore **Modalità compatibilità legacy** con avviso di due righe e opzioni; "Prova e salva" non salva nulla che non funzioni | Dialog, Tabs, Switch, Select, Input |
 | **Account → Diagnostica** | ultimo report TLS (protocollo, cifrario, scambio chiavi, certificati e impronte), **Esegui sonda** con l'elenco dei tentativi e il motivo | Tabs |
-| **Agenti → Profili** | una riga per profilo con livello, ultimo uso e interruttore; "Nuovo profilo" mostra il token una volta e i testi per Claude Desktop, Claude Code e altri | Tabs, Switch |
-| **Profilo** | livello (Nessuno · Sola lettura · Lettura e bozze · Con conferma · Completo, con l'avviso); eccezioni in una matrice account × (Posta, Calendario, Contatti); "Può eliminare definitivamente"; limiti; nuovo token, elimina | Select, Switch, AlertDialog |
+| **Agenti → Profili** | una riga per profilo con livello, ultimo uso e interruttore; **Collega Claude** guida in tre passi (programma, libertà, collegamento) con un elenco che si spunta da solo mentre Flymail scrive la configurazione, prova la connessione e aspetta che Claude arrivi. Per gli altri programmi mostra il token una volta e i testi da copiare | Tabs, Switch |
+| **Profilo** | livello (Nessuno · Sola lettura · Lettura e bozze · Con conferma · Completo, con l'avviso); eccezioni in una matrice account × (Posta, Calendario, Contatti); "Può eliminare definitivamente"; nuovo token, elimina | Select, Switch, AlertDialog |
 | **Agenti → Attività** | registro con filtri (profilo, esito, solo le modifiche), dettaglio, "Annulla" dove possibile | Select, Switch |
 | **Richiesta di approvazione** | chi chiede, che cosa, destinatari, testo o elenco, scadenza, **Approva / Rifiuta** (inattivi per i primi istanti); `Esc` la mette da parte nell'indicatore | AlertDialog |
 | **Interruttore d'emergenza** | nel menu della tray, nell'indicatore, nelle impostazioni e in `Mod K`: un clic, nessuna conferma, toast con "Riattiva…" | DropdownMenu, Sonner |
@@ -488,7 +492,8 @@ Una finestra al centro, come in Spark: si scrive che cosa si vuole fare e `Invio
 
 ## 18. Notifiche native
 
-- Nuova posta: raggruppate per account e ciclo di sync ("3 nuovi messaggi da PoliTo"), filtrabili per **categoria** (default: solo *Persone*), con avatar e colore dell'account; silenziate con l'app in primo piano.
-- Promemoria eventi.
+- Nuova posta: una notifica per messaggio fino a tre, oltre un riepilogo per account ("5 nuovi messaggi"); filtrabili per **categoria** (default: solo *Persone*) e per account, con o senza anteprima; silenziate con l'app in primo piano e nelle **ore di silenzio**. Un clic apre la conversazione.
+- Promemoria degli eventi: anche nelle ore di silenzio, ma senza suono. Con l'app in primo piano compaiono dentro la finestra, perché macOS non mostrerebbe niente.
+- Conversazioni che tornano da *Ricorda dopo*.
 - Richieste di approvazione MCP (sempre, anche con le altre notifiche spente).
 - Errori di autenticazione che richiedono un'azione.
