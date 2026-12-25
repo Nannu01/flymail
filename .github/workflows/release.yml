@@ -1,8 +1,9 @@
 name: Release
 
-# Pushing a new version to main (scripts/bump-version.sh) builds the signed installers and
-# update packages for macOS and Windows, attaches them with latest.json to a GitHub release,
-# then publishes it and creates the tag. The app finds it through the API
+# scripts/release-mac.sh --push builds and signs the Mac app on the developer's computer,
+# uploads it to refs/release-assets/vX.Y.Z and pushes the new version to main. That starts
+# this workflow, which builds Windows, attaches everything with latest.json to a GitHub
+# release, then publishes it and creates the tag. The app finds it through the API
 # (docs/SECURITY.md §7). Only the build runs here: tests run before pushing.
 #
 # It runs on main and not on tags so that every release can reuse the build cache of the
@@ -34,6 +35,8 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - name: The version is the same everywhere
         id: version
         run: |
@@ -77,40 +80,55 @@ jobs:
             exit 1
           fi
           echo "release_id=$id" >> "$GITHUB_OUTPUT"
+      - name: Attach the Mac app built with scripts/release-mac.sh
+        if: steps.create.outputs.release_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_ID: ${{ steps.create.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          if ! git fetch --quiet origin "refs/release-assets/$TAG"; then
+            echo "::error::no Mac app for $TAG: run scripts/release-mac.sh --push"
+            exit 1
+          fi
+          git cat-file commit FETCH_HEAD > /dev/null
+          source="$(git log -1 --format=%s FETCH_HEAD)"
+          # Built from this very code: only the workflow and the documents may be newer.
+          git diff --quiet "$source" "$GITHUB_SHA" -- \
+            src src-tauri index.html vite.config.ts package.json pnpm-lock.yaml || {
+            echo "::error::the Mac app was built from other code ($source)"
+            exit 1
+          }
+          mkdir "$RUNNER_TEMP/mac"
+          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/mac"
+          for f in "$RUNNER_TEMP"/mac/*; do
+            curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Content-Type: application/octet-stream" --data-binary "@$f" -o /dev/null \
+              "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$(basename "$f")"
+          done
 
   build:
-    name: Build (${{ matrix.name }})
+    name: Build (Windows)
     needs: create
     if: needs.create.outputs.release_id != ''
     timeout-minutes: 45
-    strategy:
-      fail-fast: true
-      # One job per architecture: together they would compile everything twice in a row.
-      matrix:
-        include:
-          - name: macOS Apple Silicon
-            os: macos-latest
-            target: aarch64-apple-darwin
-          - name: macOS Intel
-            os: macos-latest
-            target: x86_64-apple-darwin
-          - name: Windows
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
+    env:
+      TARGET: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: ${{ matrix.target }}
+          targets: ${{ env.TARGET }}
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          # Each architecture has its own cache; a failed run saves what it compiled too.
-          key: release-${{ matrix.target }}
+          # A failed run saves what it compiled too.
+          key: release-${{ env.TARGET }}
           cache-on-failure: true
 
       - uses: pnpm/action-setup@v4
@@ -121,7 +139,6 @@ jobs:
       # OpenSSL (vendored for SQLCipher) is configured with Perl. Under the Git Bash used by
       # `shell: bash`, the MSYS Perl lacks modules OpenSSL needs: use the runner's native one.
       - name: Use Strawberry Perl for OpenSSL
-        if: runner.os == 'Windows'
         shell: bash
         run: |
           perl=C:/Strawberry/perl/bin/perl.exe
@@ -130,84 +147,38 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Our own certificate (D21): the same one for every version, so the macOS keychain keeps
-      # trusting the app after an update. Tauri would only import certificates issued by
-      # Apple, so it is imported here and Tauri signs by name (APPLE_SIGNING_IDENTITY).
-      # The runner is a throwaway machine: trusting the certificate there changes nothing else.
-      - name: Import the macOS signing certificate
-        if: runner.os == 'macOS'
-        env:
-          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          kc="$RUNNER_TEMP/signing.keychain-db"
-          kc_password="$(openssl rand -hex 24)"
-          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security create-keychain -p "$kc_password" "$kc"
-          security set-keychain-settings -lut 7200 "$kc"
-          security unlock-keychain -p "$kc_password" "$kc"
-          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -f pkcs12 \
-            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_password" "$kc" > /dev/null
-          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
-          # A self-signed certificate is only usable once trusted for code signing.
-          security find-certificate -c "Flymail Code Signing" -p "$kc" > "$RUNNER_TEMP/cert.pem"
-          sudo security add-trusted-cert -d -r trustRoot -p codeSign \
-            -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem"
-          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/cert.pem"
-          security find-identity -v -p codesigning "$kc"
-
       - name: Build, sign and upload
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && 'Flymail Code Signing' || '' }}
         with:
           releaseId: ${{ needs.create.outputs.release_id }}
-          args: --target ${{ matrix.target }} -- --locked
-          # Written once by the publish job: parallel jobs would overwrite each other's entry.
+          args: --target ${{ env.TARGET }} -- --locked
+          # Written by the publish job, with the Mac app too.
           includeUpdaterJson: false
-
-      # Guards D21: an ad hoc signature ("cdhash" requirement) would make macOS ask for the
-      # keychain password again after every update.
-      - name: Check the macOS signature
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          app="$(ls -d src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app | head -1)"
-          codesign --verify --strict --verbose=2 "$app"
-          requirement="$(codesign -d -r - "$app" 2>&1 | grep designated)"
-          echo "$requirement"
-          case "$requirement" in
-            *'identifier "dev.flymail.desktop"'*'certificate'*) ;;
-            *) echo "::error::unexpected designated requirement"; exit 1 ;;
-          esac
 
       # The only time the Windows app is started before users get it. It creates an empty
       # encrypted database, shows the interface and exits: a few seconds.
       - name: The Windows app starts
-        if: runner.os == 'Windows'
         timeout-minutes: 3
         env:
           FLYMAIL_DATA_DIR: ${{ runner.temp }}\flymail-smoke
           FLYMAIL_KEYCHAIN_SERVICE: dev.flymail.ci-smoke
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath .\src-tauri\target\${{ matrix.target }}\release\flymail.exe `
+          $p = Start-Process -FilePath .\src-tauri\target\${{ env.TARGET }}\release\flymail.exe `
             -ArgumentList '--smoke-test' -Wait -PassThru -NoNewWindow
           Write-Host "exit code: $($p.ExitCode)"
           exit $p.ExitCode
 
       # The named pipe between flymail-mcp and the app: only Windows can try it.
       - name: The Windows pipe for the agents works
-        if: runner.os == 'Windows'
         timeout-minutes: 10
         working-directory: src-tauri
         shell: bash
-        run: cargo test --locked --release --target ${{ matrix.target }} -p flymail-link
+        run: cargo test --locked --release --target ${{ env.TARGET }} -p flymail-link
 
   publish:
     name: Publish the release
@@ -233,7 +204,6 @@ jobs:
               '{($platform): {signature: ($signature | rtrimstr("\n")), url: $url}}'
           }
           entry darwin-aarch64 _aarch64.app.tar.gz > platforms.json
-          entry darwin-x86_64 _x64.app.tar.gz >> platforms.json
           entry windows-x86_64 _x64-setup.exe >> platforms.json
           jq -s --arg version "${TAG#v}" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{$version, notes: "", pub_date: $date, platforms: add}' platforms.json > latest.json
@@ -243,3 +213,5 @@ jobs:
           set -euo pipefail
           gh release upload "$TAG" latest.json -R "$GITHUB_REPOSITORY"
           gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
+      - name: Forget the uploaded Mac app
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/release-assets/$TAG" || true
