@@ -1,8 +1,9 @@
 /** UI state of the calendar. Data lives in `data.ts`. */
 import { create } from "zustand";
 
-import type { Attendee_Serialize, Occurrence_Serialize, Scope } from "@/lib/bindings";
+import type { Attendee_Serialize, CalendarView, Occurrence_Serialize, Scope } from "@/lib/bindings";
 
+import { stepOf } from "./navigate";
 import { startOfDay } from "./time";
 
 /** What the editor opens: an event that exists, or the beginning of a new one. */
@@ -38,7 +39,14 @@ type CalendarState = {
   /** The event whose details are open. */
   open: string | null;
   question: Question | null;
+  /** Changes whenever the user goes somewhere, even to the day they had chosen before. */
+  jumps: number;
+  /** The day at the top of the agenda, which scrolls away from the chosen one. */
+  agendaDay: Date | null;
   setDay: (day: Date) => void;
+  showAgendaDay: (day: Date) => void;
+  /** To the period before or after the one on screen. */
+  step: (view: CalendarView, direction: 1 | -1) => void;
   setOpen: (key: string | null) => void;
   edit: (target: EditorTarget | null) => void;
   /** Opens the editor on a new event. */
@@ -53,7 +61,17 @@ export const useCalendar = create<CalendarState>((set, get) => ({
   editor: null,
   open: null,
   question: null,
-  setDay: (day) => set({ day: startOfDay(day), open: null }),
+  jumps: 0,
+  agendaDay: null,
+  setDay: (day) =>
+    set((s) => ({ day: startOfDay(day), agendaDay: null, jumps: s.jumps + 1, open: null })),
+  showAgendaDay: (day) => {
+    if (get().agendaDay?.getTime() !== day.getTime()) set({ agendaDay: day });
+  },
+  step: (view, direction) => {
+    const { day, agendaDay, setDay } = get();
+    setDay(stepOf(view, view === "agenda" ? (agendaDay ?? day) : day, direction));
+  },
   setOpen: (open) => set({ open }),
   edit: (editor) => set({ editor, open: null }),
   startNew: (event) => set({ editor: { kind: "new", key: nextKey++, ...event }, open: null }),

@@ -19,7 +19,6 @@ type Stored = {
   fields: EventFields_Serialize;
   organizer: { name: string | null; email: string } | null;
   myAnswer: Answer | null;
-  conferenceUrl: string | null;
   /** Occurrences taken away from the series. */
   skip: number[];
 };
@@ -68,7 +67,6 @@ function load(): Stored[] {
       fields: { ...emptyFields(start, start + length * 60 * MINUTE), summary, ...extra },
       organizer: null,
       myAnswer: null,
-      conferenceUrl: null,
       skip: [],
       ...more,
     };
@@ -115,9 +113,9 @@ function load(): Stored[] {
           },
         ],
         description: "Punti aperti:\n- interfaccia\n- consegna di venerdì",
+        call: { kind: "link", url: "https://meet.google.com/abc-defg-hij" },
       },
       {
-        conferenceUrl: "https://meet.google.com/abc-defg-hij",
         organizer: { name: "Niccolò", email: ME },
       },
     ),
@@ -196,6 +194,14 @@ function editable(e: Stored): boolean {
   return !calendarOf(e).readOnly && (e.organizer === null || e.organizer.email === ME);
 }
 
+const callUrl = (f: EventFields_Serialize) => (f.call?.kind === "link" ? f.call.url : null);
+
+/** As Google does: the link comes when the event is saved. */
+const withMeet = (f: EventFields_Serialize): EventFields_Serialize =>
+  f.call?.kind === "meet"
+    ? { ...f, call: { kind: "link", url: "https://meet.google.com/new-link-abc" } }
+    : f;
+
 function occurrence(e: Stored, start: number, at: number | null): Occurrence_Serialize {
   const { when, summary, location, busy, attendees } = e.fields;
   return {
@@ -211,7 +217,7 @@ function occurrence(e: Stored, start: number, at: number | null): Occurrence_Ser
     myAnswer: e.myAnswer,
     busy,
     guests: attendees.length,
-    conferenceUrl: e.conferenceUrl,
+    conferenceUrl: callUrl(e.fields),
     editable: editable(e),
   };
 }
@@ -274,11 +280,12 @@ export const mockCalendar = {
       status: "confirmed",
       organizer: e.organizer,
       myAnswer: e.myAnswer,
-      conferenceUrl: e.conferenceUrl,
+      conferenceUrl: callUrl(e.fields),
       editable: editable(e),
     };
   },
-  create(calendar: number, fields: EventFields_Serialize): number {
+  create(calendar: number, given: EventFields_Serialize): number {
+    const fields = withMeet(given);
     const id = nextId++;
     load().push({
       id,
@@ -286,7 +293,6 @@ export const mockCalendar = {
       fields,
       organizer: null,
       myAnswer: null,
-      conferenceUrl: null,
       skip: [],
     });
     return id;
@@ -295,9 +301,10 @@ export const mockCalendar = {
     id: number,
     at: number | null,
     scope: Scope,
-    fields: EventFields_Serialize,
+    given: EventFields_Serialize,
     calendar: number,
   ): number {
+    const fields = withMeet(given);
     const e = find(id);
     if (at === null) {
       Object.assign(e, { fields, calendarId: calendar });

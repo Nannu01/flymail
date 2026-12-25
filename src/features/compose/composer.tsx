@@ -51,7 +51,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useAccounts } from "@/features/mail/data";
+import { useMailAccounts } from "@/features/mail/data";
 import { MessageFrame } from "@/features/mail/message-frame";
 import type {
   CommandError,
@@ -133,7 +133,7 @@ function replaceSignature(editor: Editor, next: Signature | undefined) {
 export function Composer({ window: w }: { window: ComposeWindow }) {
   const client = useQueryClient();
   const settings = useSettings();
-  const { accounts } = useAccounts();
+  const { accounts } = useMailAccounts();
   const signatures = useSignatures();
   const templates = useTemplates();
   const setView = useCompose((s) => s.setView);

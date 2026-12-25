@@ -1,52 +1,104 @@
-/** The coming events as a list. */
-import { CalendarCheck, MapPin, Video } from "lucide-react";
-import { useMemo } from "react";
+/** Every event as one list that scrolls on in both directions (docs/UI_SPEC.md §10). */
+import { MapPin, Video } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-import type { Calendar, Occurrence } from "./data";
+import { agendaDays, CHUNK_DAYS } from "./agenda";
+import { useEventChunks, type Calendar, type Occurrence } from "./data";
 import { EventPopover } from "./event-popover";
 import { keyOfEvent, useCalendar } from "./store";
-import { AGENDA_DAYS } from "./navigate";
-import { addDays, capital, daysBetween, sameDay, timeText, touches } from "./time";
+import { addDays, capital, monthName, sameDay, timeText } from "./time";
 
 const WEEKDAY = new Intl.DateTimeFormat("it-IT", { weekday: "long" });
 const MONTH = new Intl.DateTimeFormat("it-IT", { month: "short" });
+/** How close to an edge (pixels) before the next stretch is asked for. */
+const NEAR = 900;
+/** Empty stretches in a row before asking the user whether to go on. */
+const EMPTY = 4;
 
+/** Mounted again when the user goes to another day (see `key` in `calendar-view.tsx`). */
 export function AgendaView({
   day,
-  events,
   calendars,
   now,
 }: {
   day: Date;
-  events: Occurrence[];
   calendars: Map<number, Calendar>;
   now: number;
 }) {
-  const groups = useMemo(
-    () =>
-      Array.from({ length: AGENDA_DAYS }, (_, i) => addDays(day, i))
-        .map((d) => ({
-          day: d,
-          events: events
-            .filter((e) => touches(e, d))
-            .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start - b.start),
-        }))
-        .filter((g) => g.events.length > 0),
-    [day, events],
+  // Stretches of days around the chosen one: -1 is the one just before it.
+  const [range, setRange] = useState({ from: -1, to: 0 });
+  const { chunks, loading } = useEventChunks(day, range.from, range.to);
+  const groups = useMemo(() => agendaDays(chunks.flat(), day, now), [chunks, day, now]);
+
+  const scroll = useRef<HTMLDivElement>(null);
+  /** The day at the top, and where: what is added above must not move it. */
+  const anchor = useRef({ day: day.getTime(), top: 0 });
+  const showDay = useCalendar((s) => s.showAgendaDay);
+
+  const sections = () => [
+    ...(scroll.current?.querySelectorAll<HTMLElement>("[data-agenda-day]") ?? []),
+  ];
+  useLayoutEffect(() => {
+    const el = scroll.current;
+    if (!el) return;
+    const at = sections().find((s) => Number(s.dataset.agendaDay) >= anchor.current.day);
+    if (at) el.scrollTop = at.offsetTop - anchor.current.top;
+  }, [groups]);
+
+  const onScroll = useCallback(() => {
+    const el = scroll.current;
+    if (!el) return;
+    const at = sections().find((s) => s.offsetTop + s.offsetHeight > el.scrollTop);
+    if (!at) return;
+    const shown = Number(at.dataset.agendaDay);
+    anchor.current = { day: shown, top: at.offsetTop - el.scrollTop };
+    showDay(new Date(shown));
+  }, [showDay]);
+
+  const emptyAt = (end: "from" | "to") => {
+    const edge = end === "from" ? chunks.slice(0, EMPTY) : chunks.slice(-EMPTY);
+    return edge.length === EMPTY && edge.every((c) => c.length === 0);
+  };
+  const [stopBefore, stopAfter] = [emptyAt("from"), emptyAt("to")];
+  const more = useCallback(
+    (end: "from" | "to", by = 1) =>
+      setRange((r) => (end === "from" ? { ...r, from: r.from - by } : { ...r, to: r.to + by })),
+    [],
   );
-  if (groups.length === 0)
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 text-muted-foreground">
-        <CalendarCheck className="size-9" strokeWidth={1.2} />
-        <p className="text-sm">Nessun impegno nei prossimi due mesi.</p>
-      </div>
-    );
+  // Asks for more before the edge comes into view.
+  const fill = useCallback(() => {
+    const el = scroll.current;
+    if (!el || loading) return;
+    if (!stopAfter && el.scrollHeight - el.scrollTop - el.clientHeight < NEAR) more("to");
+    else if (!stopBefore && el.scrollTop < NEAR) more("from");
+  }, [loading, stopAfter, stopBefore, more]);
+  useEffect(fill, [fill, groups]);
+
+  const first = addDays(day, range.from * CHUNK_DAYS);
+  const last = addDays(day, (range.to + 1) * CHUNK_DAYS - 1);
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
+    <div
+      ref={scroll}
+      data-agenda
+      tabIndex={-1}
+      onScroll={() => {
+        onScroll();
+        fill();
+      }}
+      className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 outline-none [overflow-anchor:none]"
+    >
+      <Edge stopped={stopBefore} onMore={() => more("from", EMPTY)}>
+        Nessun impegno da {monthName(first).toLowerCase()}
+      </Edge>
       {groups.map((g) => (
-        <section key={g.day.getTime()} className="flex gap-4 border-b py-3 last:border-b-0">
+        <section
+          key={g.day.getTime()}
+          data-agenda-day={g.day.getTime()}
+          className="flex gap-4 border-b py-3"
+        >
           <h2 className="flex w-28 shrink-0 items-baseline gap-2">
             <span
               className={cn(
@@ -58,24 +110,52 @@ export function AgendaView({
             </span>
             <span className="text-xs text-muted-foreground">
               {capital(MONTH.format(g.day))}
+              {g.day.getFullYear() !== new Date(now).getFullYear() && ` ${g.day.getFullYear()}`}
               <br />
-              {daysBetween(new Date(now), g.day) === 0 ? "Oggi" : WEEKDAY.format(g.day)}
+              {sameDay(g.day, now) ? "Oggi" : WEEKDAY.format(g.day)}
             </span>
           </h2>
-          <ul className="flex min-w-0 flex-1 flex-col gap-0.5">
-            {g.events.map((e) => (
-              <li key={keyOfEvent(e)}>
-                <AgendaRow
-                  event={e}
-                  calendar={calendars.get(e.calendarId)}
-                  id={`${keyOfEvent(e)}@${g.day.getTime()}`}
-                  past={!e.allDay && e.end < now}
-                />
-              </li>
-            ))}
-          </ul>
+          {g.events.length === 0 ? (
+            <p className="self-center px-2 text-sm text-muted-foreground">Niente in programma.</p>
+          ) : (
+            <ul className="flex min-w-0 flex-1 flex-col gap-0.5">
+              {g.events.map((e) => (
+                <li key={`${keyOfEvent(e)}:${e.start}`}>
+                  <AgendaRow
+                    event={e}
+                    calendar={calendars.get(e.calendarId)}
+                    id={`${keyOfEvent(e)}@${g.day.getTime()}`}
+                    past={!e.allDay && e.end < now}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       ))}
+      <Edge stopped={stopAfter} onMore={() => more("to", EMPTY)}>
+        Nessun altro impegno fino a {monthName(last).toLowerCase()}
+      </Edge>
+    </div>
+  );
+}
+
+function Edge({
+  stopped,
+  onMore,
+  children,
+}: {
+  stopped: boolean;
+  onMore: () => void;
+  children: React.ReactNode;
+}) {
+  if (!stopped) return <div className="h-6" />;
+  return (
+    <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+      {children}
+      <Button variant="ghost" size="xs" onClick={onMore}>
+        Guarda oltre
+      </Button>
     </div>
   );
 }

@@ -13,6 +13,7 @@ import {
   Loader2,
   Mail,
   MailOpen,
+  Moon,
   MoreHorizontal,
   OctagonAlert,
   PenLine,
@@ -20,6 +21,7 @@ import {
   ReplyAll,
   ShieldCheck,
   Star,
+  Sun,
   Tag,
   Trash2,
 } from "lucide-react";
@@ -58,6 +60,7 @@ import { listDate, longDate } from "@/lib/format";
 import { useSettings } from "@/lib/settings";
 import { displayKeys, keysFor, type ShortcutId } from "@/lib/shortcuts";
 import { api, isTauri, protocolUrl } from "@/lib/tauri";
+import { useEffectiveTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 import { mailKeys, useAccounts, useFolders, useMessageBody, useThreadDetail } from "./data";
@@ -456,6 +459,11 @@ function MessageView({
   const sender = personOf(m.from, m.category !== "people");
   const body = useMessageBody(m.id, true);
   const files = m.attachments.filter((a) => !a.isInline);
+  const { darkMail } = useSettings().appearance;
+  const adaptable = useEffectiveTheme() === "dark" && body.data?.plain === false;
+  // The user's choice for this message; otherwise the settings decide.
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const original = choice ?? !darkMail;
 
   return (
     <div data-message-id={m.id} className="flex scroll-mt-4 flex-col gap-4">
@@ -489,6 +497,21 @@ function MessageView({
             {recipientsLine(m, account?.email ?? "")}
           </div>
         </div>
+        {adaptable && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-muted-foreground"
+            aria-label={original ? "Adatta al tema scuro" : "Mostra con i colori originali"}
+            title={original ? "Adatta al tema scuro" : "Mostra con i colori originali"}
+            onClick={(e) => {
+              e.stopPropagation();
+              setChoice(!original);
+            }}
+          >
+            {original ? <Moon /> : <Sun />}
+          </Button>
+        )}
       </div>
 
       {(m.hasCalendarInvite || m.attachments.some((a) => a.kind === "calendar")) && (
@@ -520,7 +543,11 @@ function MessageView({
         ) : body.data ? (
           <div className="flex flex-col gap-2">
             <ImagesBanner messageId={m.id} body={body.data} />
-            <MessageFrame body={body.data} title={`Messaggio di ${sender.name}`} />
+            <MessageFrame
+              body={body.data}
+              title={`Messaggio di ${sender.name}`}
+              original={original}
+            />
           </div>
         ) : null}
       </div>

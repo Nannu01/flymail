@@ -26,6 +26,8 @@ import { api, openExternal } from "@/lib/tauri";
 
 import { ColorPicker } from "./color-picker";
 import { googleErrorText } from "./google-errors";
+import { ALL_SERVICES } from "./servers";
+import { ServicePicker } from "./services";
 import { MailConnect, MailReconnect, type MailKind } from "./mail-connect";
 
 const GUIDE_URL = "https://github.com/Nannu01/flymail/blob/main/docs/SETUP_GOOGLE.md";
@@ -81,7 +83,7 @@ function Wizard({ reconnect, onDone }: { reconnect: number | null; onDone: () =>
       <DialogHeader>
         <DialogTitle>{target ? `Ricollega ${target.label}` : "Aggiungi account"}</DialogTitle>
         <DialogDescription>
-          {current === "provider" && "Scegli dove si trova la tua posta."}
+          {current === "provider" && "Scegli da dove vengono posta, calendari e contatti."}
           {current === "client" && "Il collegamento usa il tuo progetto Google Cloud."}
           {current === "signin" && "L'accesso avviene nel browser, sulla pagina di Google."}
           {current === "mail" &&
@@ -251,6 +253,7 @@ function SignInStep({
   onChangeClient: () => void;
 }) {
   const [waiting, setWaiting] = useState(false);
+  const [services, setServices] = useState(target?.services ?? ALL_SERVICES);
   const [error, setError] = useState<string | null>(null);
   const start = async () => {
     setWaiting(true);
@@ -260,6 +263,7 @@ function SignInStep({
         target?.id ?? null,
         "Gmail",
         nextFreeColor(usedColors),
+        services,
       );
       onConnected({ ...a, color: a.color as AccountColor, status: "syncing" });
     } catch (e) {
@@ -287,11 +291,18 @@ function SignInStep({
         </div>
       ) : (
         <>
+          <div className="flex flex-col gap-1.5">
+            <Label>Che cosa vuoi usare</Label>
+            <ServicePicker value={services} onChange={setServices} />
+            <span className="text-xs text-muted-foreground">
+              Chiedo a Google solo i permessi che servono. Puoi cambiare idea dalle impostazioni.
+            </span>
+          </div>
           <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
             {[
               "Si apre il browser sulla pagina di accesso di Google.",
               target ? `Entra con ${target.email}.` : "Scegli l'account da collegare.",
-              "Torna qui: la posta inizia a scaricarsi subito.",
+              "Torna qui: comincio a scaricare subito.",
             ].map((t) => (
               <li key={t} className="flex gap-2">
                 <Check className="mt-0.5 size-4 shrink-0 text-success" /> {t}
@@ -322,7 +333,9 @@ function AppearanceStep({ account, onDone }: { account: Account; onDone: () => v
       await api.accounts.update(account.id, label, color, account.icon);
       refreshAccounts(client);
       toast.success(`${label.trim()} collegato`, {
-        description: "Sto scaricando tutta la posta, a partire dai messaggi recenti.",
+        description: account.services.mail
+          ? "Sto scaricando tutta la posta, a partire dai messaggi recenti."
+          : "Sto scaricando calendari e contatti.",
       });
       onDone();
     } catch {

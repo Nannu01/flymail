@@ -36,6 +36,7 @@ describe("mail servers", () => {
       smtp: found.smtp!,
       password: "x",
       smtpPassword: null,
+      services: null,
     });
     expect(problemTitle(problem!)).toContain("ricezione");
     expect(weaknessText(problem!.probe!)).toContain("solo DHE con chiave a 1024 bit");

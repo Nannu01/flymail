@@ -71,7 +71,7 @@ export function fromUtcDay(ms: number): Date {
   return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
-type Span = Pick<Occurrence_Serialize, "start" | "end" | "allDay">;
+export type Span = Pick<Occurrence_Serialize, "start" | "end" | "allDay">;
 
 /** The first and the last day an event touches. */
 export function daysOf(e: Span): [Date, Date] {

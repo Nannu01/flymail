@@ -16,8 +16,16 @@ import type { AccountColor } from "@/lib/colors";
 import { api, openExternal } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
+import { ServicePicker } from "./services";
 import { LegacyFields, ProblemPanel, ServerFields } from "./server-fields";
-import { appleServers, commandErrorText, emptyServer, type Problem, type Servers } from "./servers";
+import {
+  ALL_SERVICES,
+  appleServers,
+  commandErrorText,
+  emptyServer,
+  type Problem,
+  type Servers,
+} from "./servers";
 
 const APP_PASSWORDS = "https://account.apple.com/account/manage";
 
@@ -65,6 +73,7 @@ export function MailConnect({
   onConnected: (a: Account) => void;
   onGoogle?: () => void;
 }) {
+  const [services, setServices] = useState(target?.services ?? ALL_SERVICES);
   const [email, setEmail] = useState(target?.email ?? "");
   const [password, setPassword] = useState("");
   const [servers, setServers] = useState<Servers | null>(initial);
@@ -115,6 +124,7 @@ export function MailConnect({
         smtp: use.smtp,
         password,
         smtpPassword: null,
+        services,
       });
       if (account) {
         setPassword("");
@@ -163,6 +173,19 @@ export function MailConnect({
           }}
         />
       </div>
+
+      {/* The servers of the others are found later: the mail comes first. */}
+      {kind === "icloud" && target === null && (
+        <div className="flex flex-col gap-1.5">
+          <Label>Che cosa vuoi usare</Label>
+          <ServicePicker value={services} onChange={setServices} disabled={busy !== null} />
+          {!services.mail && (
+            <span className="text-xs text-muted-foreground">
+              Senza posta va bene anche un Apple ID con un indirizzo di un altro provider.
+            </span>
+          )}
+        </div>
+      )}
 
       {google && (
         <div className="flex items-center justify-between gap-3 rounded-[10px] bg-hover px-3 py-2.5 text-sm">

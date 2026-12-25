@@ -10,6 +10,7 @@ import {
   Plus,
   Repeat,
   Trash2,
+  Video,
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -26,10 +27,11 @@ import {
 import { Switch } from "@/components/ui/switch";
 import type { Address } from "@/features/compose/addresses";
 import { RecipientsField } from "@/features/compose/recipients";
-import type { EventDetail_Serialize, EventFields_Serialize } from "@/lib/bindings";
+import type { Call, EventFields_Serialize } from "@/lib/bindings";
 import { useSettings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
+import { CallField } from "./call-field";
 import {
   plainNotes,
   useCalendarActions,
@@ -37,7 +39,7 @@ import {
   useDefaultCalendar,
   useEventDetail,
 } from "./data";
-import { emptyFields } from "./fields";
+import { emptyFields, validCall, withoutCall } from "./fields";
 import {
   parseRule,
   ruleText,
@@ -94,7 +96,6 @@ export function EventEditor({ target }: { target: EditorTarget }) {
         <Form
           // A saved event may come back from the server while it is open: the form keeps its own.
           initial={initial}
-          detail={data ?? null}
           target={target.kind === "event" ? target : null}
           calendar={data?.calendarId ?? fallback!.id}
         />
@@ -122,12 +123,10 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 function Form({
   initial: first,
-  detail,
   target,
   calendar: firstCalendar,
 }: {
   initial: EventFields_Serialize;
-  detail: EventDetail_Serialize | null;
   target: { id: number; at: number | null } | null;
   calendar: number;
 }) {
@@ -150,7 +149,31 @@ function Form({
   const chosen = calendars.find((c) => c.id === calendar);
   const notesChanged = notes !== plainNotes(initial.description);
   const changed = notesChanged || calendar !== fromCalendar || !same(fields, initial);
-  const valid = when.end > when.start || (when.end === when.start && !when.allDay);
+  const valid =
+    (when.end > when.start || (when.end === when.start && !when.allDay)) && validCall(fields.call);
+  const setCall = (call: Call | null) => {
+    const old = fields.call;
+    // The link may be written in the place or in the notes: there too.
+    if (old?.kind === "link" && old.url && call?.kind !== "link") {
+      setNotes((n) => withoutCall(n, old.url));
+      return set({ call, location: withoutCall(fields.location, old.url) });
+    }
+    set({ call });
+  };
+  /** Deleting the link from a text takes the call away. */
+  const forgets = (before: string, e: { target: { value: string } }) =>
+    fields.call?.kind === "link" &&
+    fields.call.url !== "" &&
+    before.includes(fields.call.url) &&
+    !e.target.value.includes(fields.call.url)
+      ? { call: null }
+      : {};
+  const chooseCalendar = (id: number) => {
+    setCalendar(id);
+    // Only Google makes them.
+    const google = calendars.find((c) => c.id === id)?.account?.provider === "gmail";
+    if (!google && fields.call?.kind === "meet") set({ call: null });
+  };
 
   const close = async () => {
     if (changed) {
@@ -243,7 +266,9 @@ function Form({
           zoneOpen={zoneOpen}
           onZone={() => setZoneOpen(true)}
         />
-        {!valid && <p className="text-xs text-destructive">La fine è prima dell'inizio.</p>}
+        {when.end < when.start && (
+          <p className="text-xs text-destructive">La fine è prima dell'inizio.</p>
+        )}
         <Field icon={Repeat}>
           <RepeatFields fields={fields} onChange={(recurrence) => set({ recurrence })} />
         </Field>
@@ -275,7 +300,15 @@ function Form({
             aria-label="Luogo"
             placeholder="Luogo"
             value={fields.location}
-            onChange={(e) => set({ location: e.target.value })}
+            onChange={(e) => set({ location: e.target.value, ...forgets(fields.location, e) })}
+          />
+        </Field>
+        <Field icon={Video}>
+          <CallField
+            value={fields.call}
+            meet={chosen?.account?.provider === "gmail"}
+            saved={initial.call?.kind === "link" ? initial.call.url : null}
+            onChange={setCall}
           />
         </Field>
         <Field icon={AlignLeft}>
@@ -284,7 +317,10 @@ function Form({
             placeholder="Note"
             rows={4}
             value={notes}
-            onChange={(e) => setNotes(e.target.value)}
+            onChange={(e) => {
+              setNotes(e.target.value);
+              set(forgets(notes, e));
+            }}
             className="w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
           />
         </Field>
@@ -292,7 +328,7 @@ function Form({
           <Reminders value={fields.reminders} onChange={(reminders) => set({ reminders })} />
         </Field>
         <Field icon={CalendarDays}>
-          <Select value={String(calendar)} onValueChange={(v) => setCalendar(Number(v))}>
+          <Select value={String(calendar)} onValueChange={(v) => chooseCalendar(Number(v))}>
             <SelectTrigger className="w-full" aria-label="Calendario">
               <SelectValue />
             </SelectTrigger>
@@ -317,11 +353,6 @@ function Form({
           Mostrami occupato
           <Switch checked={fields.busy} onCheckedChange={(busy) => set({ busy })} />
         </label>
-        {detail?.conferenceUrl && (
-          <p className="truncate pl-6.5 text-xs text-muted-foreground select-text">
-            Videochiamata: {detail.conferenceUrl}
-          </p>
-        )}
       </div>
       <footer className="flex justify-end gap-2 border-t p-3">
         <Button type="button" variant="ghost" size="sm" onClick={() => void close()}>

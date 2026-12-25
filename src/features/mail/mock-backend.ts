@@ -87,6 +87,7 @@ function load(): MockState {
     icon: "auto",
     photo: null,
     providerPhoto: a.id === "gmail" ? MOCK_FACE : null,
+    services: { mail: true, calendar: true, contacts: true },
   }));
   state = { accounts, threads, folderOf };
   return state;
@@ -208,6 +209,19 @@ function applyAction(t: FakeThread, set: Set<number>, action: ThreadAction): voi
   }
 }
 
+/** A message made of tables on a white page, as newsletters are. */
+const mockNewsletter = (sender: string, text: string) => `
+<style>.title{color:#111;font-size:22px;font-weight:700}.foot{color:#8a8f98;font-size:12px}</style>
+<table width="100%" bgcolor="#f3f4f6" cellpadding="24"><tr><td align="center">
+<table width="520" cellpadding="24" style="background-color:#ffffff;border:1px solid #e5e7eb">
+<tr><td><div class="title">${escape(sender)}</div>
+<p style="color:#333333">${escape(text)}</p>
+<p style="background-color:#fff7ed;color:#9a3412;padding:12px">Offerta valida fino a domenica.</p>
+<p><a href="https://example.com/apri" style="background-color:#1a73e8;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none">Scopri di più</a></p>
+<p>Oppure leggi <a href="https://example.com/tutto">tutti i dettagli</a>.</p></td></tr>
+<tr><td style="background-color:#111827;color:#f9fafb">Fatto a Torino</td></tr></table>
+<p class="foot">Ricevi questa mail perché sei iscritto.</p></td></tr></table>`;
+
 export const mockMail = {
   async act(ids: number[], action: ThreadAction): Promise<number[]> {
     const { threads, folderOf } = load();
@@ -291,25 +305,27 @@ export const mockMail = {
 
   async listFolders(): Promise<Folder_Serialize[]> {
     const { accounts, threads, folderOf } = load();
-    return accounts.flatMap((a) =>
-      ROLES.map(([role, name]) => {
-        const id = folderId(a.id, role);
-        const inFolder = threads.filter(
-          (t) => folderOf.get(t.id)?.has(id) && inFolders(t, new Set([id])),
-        );
-        return {
-          id,
-          accountId: a.id,
-          remoteId: role.toUpperCase(),
-          name,
-          role,
-          color: null,
-          hidden: false,
-          total: inFolder.length,
-          unread: inFolder.filter((t) => t.unread).length,
-        };
-      }),
-    );
+    return accounts
+      .filter((a) => a.services.mail)
+      .flatMap((a) =>
+        ROLES.map(([role, name]) => {
+          const id = folderId(a.id, role);
+          const inFolder = threads.filter(
+            (t) => folderOf.get(t.id)?.has(id) && inFolders(t, new Set([id])),
+          );
+          return {
+            id,
+            accountId: a.id,
+            remoteId: role.toUpperCase(),
+            name,
+            role,
+            color: null,
+            hidden: false,
+            total: inFolder.length,
+            unread: inFolder.filter((t) => t.unread).length,
+          };
+        }),
+      );
   },
 
   async listThreads(q: ThreadListQuery_Deserialize): Promise<Thread_Serialize[]> {
@@ -482,6 +498,14 @@ export const mockMail = {
     const t = load().threads.find((x) => x.id === Math.floor(id / 100));
     const sender = t?.participants[0]?.name.split(" ")[0] ?? "";
     const text = `Ciao,\n\n${t?.snippet ?? ""}\n\nSe hai domande scrivimi pure: trovi i dettagli su https://www.polito.it\n\nA presto,\n${sender}`;
+    if (t && t.category !== "people")
+      return {
+        html: mockNewsletter(sender, t.snippet),
+        plain: false,
+        remoteImages: 0,
+        imagesShown: false,
+        trackersBlocked: 0,
+      };
     return {
       html: `<div class="flymail-plain">${escape(text).replace(/\n/g, "<br>")}</div>`,
       plain: true,

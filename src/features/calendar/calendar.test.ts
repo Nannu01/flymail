@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { agendaDays } from "./agenda";
+import { stepOf } from "./navigate";
 import { parseRule, ruleText, writeRule } from "./rule";
+import { wheelSteps } from "./wheel";
 import {
   addMonths,
   atMinutes,
@@ -118,5 +121,45 @@ describe("rules", () => {
     expect(text("RRULE:FREQ=WEEKLY")).toBe("Ogni settimana di lunedì");
     expect(text("RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR")).toBe("Ogni giorno feriale");
     expect(text("RRULE:FREQ=YEARLY;COUNT=3")).toBe("Ogni anno il 2 marzo, 3 volte");
+  });
+});
+
+describe("wheel", () => {
+  it("goes one step for a notch and one for a swipe with its inertia", () => {
+    const notch = wheelSteps();
+    expect([notch(100, 0), notch(100, 1000), notch(-100, 2000)]).toEqual([1, 1, -1]);
+
+    const swipe = wheelSteps();
+    const deltas = [4, 18, 40, 70, 60, 50, 42, 30, 20, 12, 7, 4, 2, 1, 1];
+    const moved = deltas.map((d, i) => swipe(d, i * 60));
+    expect(moved.filter(Boolean)).toEqual([1]);
+    // A second swipe while the first is still slowing down.
+    expect(swipe(55, deltas.length * 60)).toBe(1);
+  });
+
+  it("keeps going while a mouse wheel turns", () => {
+    const step = wheelSteps();
+    const moved = Array.from({ length: 11 }, (_, i) => step(100, i * 100));
+    expect(moved.filter(Boolean)).toHaveLength(3);
+  });
+});
+
+describe("agenda", () => {
+  it("groups by day without repeating the events of two stretches", () => {
+    const d = day(2026, 3, 2);
+    const one = { id: 1, at: null, ...event(atMinutes(d, 600), atMinutes(d, 660)) };
+    const long = { id: 2, at: null, ...event(utcDay(d), utcDay(d) + 2 * DAY, true) };
+    const days = agendaDays([one, long, one], day(2026, 3, 5), day(2026, 3, 1).getTime());
+    expect(days.map((x) => [x.day.getDate(), x.events.map((e) => e.id)])).toEqual([
+      [1, []],
+      [2, [2, 1]],
+      [3, [2]],
+      [5, []],
+    ]);
+  });
+
+  it("steps by month from the day on top", () => {
+    expect(stepOf("agenda", day(2026, 1, 31), 1)).toEqual(day(2026, 2, 1));
+    expect(stepOf("month", day(2026, 1, 31), 1)).toEqual(day(2026, 2, 28));
   });
 });

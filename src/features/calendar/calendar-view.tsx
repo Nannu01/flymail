@@ -14,7 +14,7 @@ import { AgendaView } from "./agenda-view";
 import { useCalendars, useEvents } from "./data";
 import { EventEditor } from "./event-editor";
 import { MonthView } from "./month-view";
-import { newEventAt, periodOf, stepOf } from "./navigate";
+import { newEventAt, periodOf } from "./navigate";
 import { useNow } from "./now";
 import { Problems } from "./problems";
 import { useCalendar } from "./store";
@@ -40,6 +40,9 @@ export function CalendarSection() {
   const { custom } = useSettings().shortcuts;
   const day = useCalendar((s) => s.day);
   const setDay = useCalendar((s) => s.setDay);
+  const step = useCalendar((s) => s.step);
+  const jumps = useCalendar((s) => s.jumps);
+  const agendaDay = useCalendar((s) => s.agendaDay);
   const editor = useCalendar((s) => s.editor);
   const startNew = useCalendar((s) => s.startNew);
   const now = useNow();
@@ -59,7 +62,7 @@ export function CalendarSection() {
       ? capital(FULL_DAY.format(day))
       : view === "week"
         ? rangeText(first, last)
-        : monthName(day);
+        : monthName(view === "agenda" ? (agendaDay ?? day) : day);
   const key = (id: "calToday" | "calPrevious" | "calNext" | "calNew") => {
     const k = keysFor(id, custom)[0];
     return k ? <Kbd>{displayKeys(k)}</Kbd> : null;
@@ -82,11 +85,7 @@ export function CalendarSection() {
             {title}
           </h1>
           <div className="flex items-center">
-            <Step
-              label="Precedente"
-              hint={key("calPrevious")}
-              onClick={() => setDay(stepOf(view, day, -1))}
-            >
+            <Step label="Precedente" hint={key("calPrevious")} onClick={() => step(view, -1)}>
               <ChevronLeft />
             </Step>
             <Tooltip>
@@ -97,11 +96,7 @@ export function CalendarSection() {
               </TooltipTrigger>
               <TooltipContent>Torna a oggi {key("calToday")}</TooltipContent>
             </Tooltip>
-            <Step
-              label="Successivo"
-              hint={key("calNext")}
-              onClick={() => setDay(stepOf(view, day, 1))}
-            >
+            <Step label="Successivo" hint={key("calNext")} onClick={() => step(view, 1)}>
               <ChevronRight />
             </Step>
           </div>
@@ -110,6 +105,8 @@ export function CalendarSection() {
             variant="outline"
             size="sm"
             aria-label="Vista"
+            // The arrows go from one period to another, also right after choosing the view.
+            rovingFocus={false}
             value={view}
             onValueChange={(v) => v && setCalendar({ view: v as View })}
           >
@@ -136,7 +133,7 @@ export function CalendarSection() {
         {view === "month" ? (
           <MonthView day={day} events={events} calendars={byId} now={now} onDay={openDay} />
         ) : view === "agenda" ? (
-          <AgendaView day={first} events={events} calendars={byId} now={now} />
+          <AgendaView key={jumps} day={day} calendars={byId} now={now} />
         ) : (
           <TimeGrid days={days} events={events} calendars={byId} now={now} onDay={openDay} />
         )}

@@ -39,7 +39,17 @@ import type { Account } from "@/features/mail/types";
 import type { AccountServers_Serialize, DavServers, Protocol } from "@/lib/bindings";
 import { api } from "@/lib/tauri";
 
-export function ConnectionDialog({ account, onClose }: { account: Account; onClose: () => void }) {
+export type ConnectionTab = "servers" | "dav" | "diagnostics";
+
+export function ConnectionDialog({
+  account,
+  tab = "servers",
+  onClose,
+}: {
+  account: Account;
+  tab?: ConnectionTab;
+  onClose: () => void;
+}) {
   const saved = useQuery({
     queryKey: mailKeys.servers(account.id),
     queryFn: () => api.servers.of(account.id),
@@ -53,7 +63,7 @@ export function ConnectionDialog({ account, onClose }: { account: Account; onClo
           <DialogDescription>I server della posta e come sono protetti.</DialogDescription>
         </DialogHeader>
         {saved.data ? (
-          <Connection account={account} saved={saved.data} onClose={onClose} />
+          <Connection account={account} tab={tab} saved={saved.data} onClose={onClose} />
         ) : saved.isError ? (
           <p className="text-sm text-destructive">{commandErrorText(saved.error)}</p>
         ) : (
@@ -66,10 +76,12 @@ export function ConnectionDialog({ account, onClose }: { account: Account; onClo
 
 function Connection({
   account,
+  tab,
   saved,
   onClose,
 }: {
   account: Account;
+  tab: ConnectionTab;
   saved: AccountServers_Serialize;
   onClose: () => void;
 }) {
@@ -102,6 +114,7 @@ function Connection({
         ...use,
         password,
         smtpPassword: null,
+        services: null,
       });
       if (outcome.problem) setProblem(outcome.problem);
       else {
@@ -130,7 +143,7 @@ function Connection({
   };
 
   return (
-    <Tabs defaultValue="servers">
+    <Tabs defaultValue={tab}>
       <TabsList>
         <TabsTrigger value="servers">Server</TabsTrigger>
         {account.provider === "imap" && <TabsTrigger value="dav">Calendari e contatti</TabsTrigger>}
@@ -213,7 +226,7 @@ function Connection({
 function DavFields({ account }: { account: Account }) {
   const client = useQueryClient();
   const saved = useQuery({
-    queryKey: ["accounts", "dav", account.id],
+    queryKey: mailKeys.dav(account.id),
     queryFn: () => api.calendar.servers(account.id),
   });
   const [draft, setDraft] = useState<Partial<DavServers>>({});

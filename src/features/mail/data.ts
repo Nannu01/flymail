@@ -52,6 +52,7 @@ export const mailKeys = {
   sync: ["mail", "sync"] as const,
   googleClient: ["accounts", "google-client"] as const,
   servers: (account: number) => ["accounts", "servers", account] as const,
+  dav: (account: number) => ["accounts", "dav", account] as const,
 };
 
 export function useAccounts(): { accounts: Account[]; isLoading: boolean } {
@@ -66,6 +67,15 @@ export function useAccounts(): { accounts: Account[]; isLoading: boolean } {
     [q.data],
   );
   return { accounts, isLoading: q.isLoading };
+}
+
+/** The accounts whose mail the user wants here. */
+export function useMailAccounts(): { accounts: Account[]; isLoading: boolean } {
+  const { accounts, isLoading } = useAccounts();
+  return useMemo(
+    () => ({ accounts: accounts.filter((a) => a.services.mail), isLoading }),
+    [accounts, isLoading],
+  );
 }
 
 /** Order of the system folders in the sidebar. */

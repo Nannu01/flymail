@@ -24,13 +24,14 @@ import { BulkBar } from "./bulk-bar";
 import { CATEGORY_INFO, CATEGORY_ORDER } from "./categories";
 import {
   findThread,
-  useAccounts,
+  useMailAccounts,
   useCategoryCounts,
   useFolders,
   useSearch,
   useThreads,
 } from "./data";
 import { listController } from "./list-controller";
+import { PullToRefresh } from "./pull-to-refresh";
 import { rowHeight } from "./row-height";
 import { SearchBar } from "./search-bar";
 import { SectionsView } from "./smart-inbox";
@@ -49,7 +50,7 @@ export function ThreadList() {
   const setCategory = useMail((s) => s.setCategory);
   const selectedId = useMail((s) => s.selectedId);
   const select = useMail((s) => s.select);
-  const { accounts, isLoading: accountsLoading } = useAccounts();
+  const { accounts, isLoading: accountsLoading } = useMailAccounts();
   const folders = useFolders();
   const folder = folders.find((f) => f.key === folderId);
   const searchOpen = useMail((s) => s.search !== null);
@@ -265,71 +266,77 @@ export function ThreadList() {
       ))}
       {folder?.role === "drafts" && search === null && <Outbox accountId={folder.accountId} />}
 
-      <div
-        ref={scrollRef}
-        role="listbox"
-        tabIndex={0}
-        aria-label="Conversazioni"
-        aria-activedescendant={selectedId !== null ? `thread-${selectedId}` : undefined}
-        data-thread-list
-        aria-multiselectable
-        className={cn(
-          "min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 py-1.5 outline-none",
-          // Room for the section title, which stays on top.
-          sections && "scroll-pt-9",
-        )}
+      <PullToRefresh
+        scrollRef={scrollRef}
+        enabled={search === null && accounts.length > 0}
+        accountId={folder?.accountId ?? null}
       >
-        {accounts.length === 0 && !accountsLoading ? (
-          <Welcome />
-        ) : sections ? (
-          <SectionsView
-            folder={folder}
-            appearance={appearance}
-            inbox={settings.inbox}
-            gestures={gestures}
-            accountById={accountById}
-            multiAccount={multiAccount}
-            scrollRef={scrollRef}
-            readIds={readIds}
-          />
-        ) : isLoading ? (
-          <div className="flex h-full items-center justify-center text-muted-foreground">
-            <Loader2 className="size-5 animate-spin" />
-          </div>
-        ) : threads.length === 0 ? (
-          <EmptyState filter={filter} searching={searching} />
-        ) : (
-          <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
-            {virtualizer.getVirtualItems().map((item) => {
-              const t = threads[item.index]!;
-              return (
-                <div
-                  key={item.key}
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: 0,
-                    width: "100%",
-                    height: item.size,
-                    transform: `translateY(${item.start}px)`,
-                  }}
-                >
-                  <ThreadRow
-                    thread={t}
-                    account={accountById.get(t.accountId)}
-                    selected={t.id === selectedId}
-                    showAccount={multiAccount}
-                    appearance={appearance}
-                    gestures={gestures}
-                    role={role}
-                    showCategory={searching || (layout === "classic" && folder?.role === "inbox")}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+        <div
+          ref={scrollRef}
+          role="listbox"
+          tabIndex={0}
+          aria-label="Conversazioni"
+          aria-activedescendant={selectedId !== null ? `thread-${selectedId}` : undefined}
+          data-thread-list
+          aria-multiselectable
+          className={cn(
+            "h-full overflow-y-auto overscroll-none px-1.5 py-1.5 outline-none",
+            // Room for the section title, which stays on top.
+            sections && "scroll-pt-9",
+          )}
+        >
+          {accounts.length === 0 && !accountsLoading ? (
+            <Welcome />
+          ) : sections ? (
+            <SectionsView
+              folder={folder}
+              appearance={appearance}
+              inbox={settings.inbox}
+              gestures={gestures}
+              accountById={accountById}
+              multiAccount={multiAccount}
+              scrollRef={scrollRef}
+              readIds={readIds}
+            />
+          ) : isLoading ? (
+            <div className="flex h-full items-center justify-center text-muted-foreground">
+              <Loader2 className="size-5 animate-spin" />
+            </div>
+          ) : threads.length === 0 ? (
+            <EmptyState filter={filter} searching={searching} />
+          ) : (
+            <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+              {virtualizer.getVirtualItems().map((item) => {
+                const t = threads[item.index]!;
+                return (
+                  <div
+                    key={item.key}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      width: "100%",
+                      height: item.size,
+                      transform: `translateY(${item.start}px)`,
+                    }}
+                  >
+                    <ThreadRow
+                      thread={t}
+                      account={accountById.get(t.accountId)}
+                      selected={t.id === selectedId}
+                      showAccount={multiAccount}
+                      appearance={appearance}
+                      gestures={gestures}
+                      role={role}
+                      showCategory={searching || (layout === "classic" && folder?.role === "inbox")}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </PullToRefresh>
     </section>
   );
 }

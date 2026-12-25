@@ -20,6 +20,7 @@ const account = (id: number, label: string): Account => ({
   icon: "auto",
   photo: null,
   providerPhoto: null,
+  services: { mail: true, calendar: true, contacts: true },
 });
 
 const folder = (

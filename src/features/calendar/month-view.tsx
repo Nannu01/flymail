@@ -22,6 +22,7 @@ import {
   weekNumber,
   type Bar,
 } from "./time";
+import { wheelSteps } from "./wheel";
 
 const LINE = 24;
 const WEEKDAY = new Intl.DateTimeFormat("it-IT", { weekday: "short" });
@@ -63,9 +64,20 @@ export function MonthView({
   }, [weeks.length]);
   const drag = useDayDrag();
   const startNew = useCalendar((s) => s.startNew);
+  const steps = useRef<ReturnType<typeof wheelSteps>>(null);
+  // From one month to another. Lists that open over the calendar scroll by themselves.
+  const onWheel = (e: React.WheelEvent) => {
+    if (e.ctrlKey || !(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
+    steps.current ??= wheelSteps();
+    const by = steps.current(
+      Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY,
+      e.timeStamp,
+    );
+    if (by !== 0) useCalendar.getState().step("month", by);
+  };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col overscroll-contain" onWheel={onWheel}>
       <div className={cn("flex border-b", weekNumbers && "pl-8")}>
         {weeks[0]!.map((d) => (
           <div

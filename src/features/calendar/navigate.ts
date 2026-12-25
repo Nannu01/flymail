@@ -13,8 +13,6 @@ import {
   startOfWeek,
 } from "./time";
 
-export const AGENDA_DAYS = 60;
-
 type Prefs = Pick<CalendarPrefs, "weekStart" | "weekends" | "dayStart" | "duration">;
 
 /** The days on screen, in order. */
@@ -30,7 +28,8 @@ export function periodOf(view: CalendarView, day: Date, prefs: Prefs): Date[] {
     case "month":
       return monthWeeks(day, prefs.weekStart).flat();
     case "agenda":
-      return [day, addDays(day, AGENDA_DAYS - 1)];
+      // It scrolls on by itself (`agenda-view.tsx`).
+      return [day];
   }
 }
 
@@ -38,7 +37,8 @@ export function stepOf(view: CalendarView, day: Date, direction: 1 | -1): Date {
   if (view === "day") return addDays(day, direction);
   if (view === "week") return addDays(day, 7 * direction);
   if (view === "month") return addMonths(day, direction);
-  return addDays(day, 30 * direction);
+  // From one month to the next, whatever day is on top.
+  return new Date(day.getFullYear(), day.getMonth() + direction, 1);
 }
 
 /** A new event on a day: the next full hour if it is today, or the start of the working day. */

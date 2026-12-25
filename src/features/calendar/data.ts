@@ -1,11 +1,12 @@
 /** Calendars and events from the backend, and what can be done to them. */
 import {
   keepPreviousData,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
 
 import { useAccounts } from "@/features/mail/data";
@@ -23,8 +24,9 @@ import { accountColorCss } from "@/lib/colors";
 import { useSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 
+import { CHUNK_DAYS } from "./agenda";
 import { useCalendar } from "./store";
-import { DAY } from "./time";
+import { addDays, DAY } from "./time";
 
 export type Calendar = Omit<Calendar_Serialize, "color"> & {
   /** As the user chose it, or the server. */
@@ -86,14 +88,38 @@ export function useEvents(first: Date, last: Date): { events: Occurrence[]; isLo
     queryFn: () => api.calendar.events(from, to),
     placeholderData: keepPreviousData,
   });
-  const events = useMemo(
-    () =>
-      (q.data ?? []).filter(
-        (e) => e.status !== "cancelled" && (declined || e.myAnswer !== "declined"),
-      ),
-    [q.data, declined],
-  );
+  const events = useMemo(() => shown(q.data ?? [], declined), [q.data, declined]);
   return { events, isLoading: q.isLoading };
+}
+
+const shown = (events: Occurrence[], declined: boolean) =>
+  events.filter((e) => e.status !== "cancelled" && (declined || e.myAnswer !== "declined"));
+
+/** Stretches of `CHUNK_DAYS` days from number `from` to number `to`; 0 begins on `day`. */
+export function useEventChunks(
+  day: Date,
+  from: number,
+  to: number,
+): { chunks: Occurrence[][]; loading: boolean } {
+  const { declined } = useSettings().calendar;
+  const combine = useCallback(
+    (all: { data: Occurrence[] | undefined; isLoading: boolean }[]) => ({
+      chunks: all.map((q) => shown(q.data ?? [], declined)),
+      loading: all.some((q) => q.isLoading),
+    }),
+    [declined],
+  );
+  return useQueries({
+    queries: Array.from({ length: to - from + 1 }, (_, i) => {
+      const start = addDays(day, (from + i) * CHUNK_DAYS).getTime() - DAY;
+      const end = addDays(day, (from + i + 1) * CHUNK_DAYS).getTime() + DAY;
+      return {
+        queryKey: calendarKeys.events(start, end),
+        queryFn: () => api.calendar.events(start, end),
+      };
+    }),
+    combine,
+  });
 }
 
 export function useEventDetail(id: number, at: number | null, enabled = true) {

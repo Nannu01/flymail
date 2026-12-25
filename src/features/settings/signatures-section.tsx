@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { composeKeys, useSignatures } from "@/features/compose/data";
-import { mailKeys, useAccounts } from "@/features/mail/data";
+import { mailKeys, useMailAccounts } from "@/features/mail/data";
 import type { Account } from "@/features/mail/types";
 import type { Signature } from "@/lib/bindings";
 import { accountColorCss } from "@/lib/colors";
@@ -27,7 +27,7 @@ const EMPTY: Signature = { id: 0, name: "", bodyHtml: "<p></p>", aboveQuote: fal
 
 export function SignaturesSection() {
   const signatures = useSignatures();
-  const { accounts } = useAccounts();
+  const { accounts } = useMailAccounts();
   const [picked, setPicked] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const current = adding ? EMPTY : (signatures.find((s) => s.id === picked) ?? signatures[0]);

@@ -14,9 +14,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { composeMailto } from "@/features/compose/store";
+import type { Oklch } from "@/lib/oklch";
 import { openExternal } from "@/lib/tauri";
+import { useEffectiveTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
+import { darken, parseRgb } from "./dark-mail";
 import { linkTitle } from "./link-title";
 import type { MessageBody } from "./types";
 
@@ -27,7 +30,7 @@ const FRAME_CSP = [
   "font-src data:",
 ].join("; ");
 
-type Theme = { text: string; link: string; muted: string; plainBg: string };
+type Theme = { text: string; link: string; muted: string; paper: string; dark: boolean };
 
 function documentFor(body: MessageBody, theme: Theme): string {
   const base = body.plain
@@ -51,7 +54,28 @@ pre{white-space:pre-wrap}
 </style></head><body>${body.html}</body></html>`;
 }
 
-export function MessageFrame({ body, title }: { body: MessageBody; title: string }) {
+/** Any CSS color as the browser paints it. */
+function painted(color: string): Oklch | null {
+  const canvas = document.createElement("canvas").getContext("2d");
+  if (!canvas) return null;
+  canvas.fillStyle = color;
+  canvas.fillRect(0, 0, 1, 1);
+  const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data;
+  return parseRgb(`rgb(${r}, ${g}, ${b})`)?.color ?? null;
+}
+
+export function MessageFrame({
+  body,
+  title,
+  original = false,
+}: {
+  body: MessageBody;
+  title: string;
+  /** With its own colors, also in the dark theme. */
+  original?: boolean;
+}) {
+  const dark = useEffectiveTheme() === "dark";
+  const adapt = dark && !original && !body.plain;
   const host = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const probe = useRef<HTMLDivElement>(null);
@@ -66,15 +90,44 @@ export function MessageFrame({ body, title }: { body: MessageBody; title: string
       const span = el.querySelector<HTMLElement>(cls);
       return span ? getComputedStyle(span).color : "inherit";
     };
-    setTheme({
-      text: color(".t-text"),
-      link: color(".t-link"),
-      muted: color(".t-muted"),
-      plainBg: "transparent",
-    });
-  }, []);
+    // After the theme of the page has changed.
+    const id = requestAnimationFrame(() =>
+      setTheme({
+        text: color(".t-text"),
+        link: color(".t-link"),
+        muted: color(".t-muted"),
+        paper: color(".t-paper"),
+        dark,
+      }),
+    );
+    return () => cancelAnimationFrame(id);
+  }, [dark]);
 
   const srcDoc = useMemo(() => (theme ? documentFor(body, theme) : ""), [body, theme]);
+  // Another document for each way of showing it: the colors of the first are gone.
+  const version = `${adapt}:${theme?.dark}`;
+  const paper = theme?.paper;
+  /** The document whose colors are right: until then it would flash white. */
+  const [shown, setShown] = useState<string | null>(null);
+  const ready = !adapt || shown === `${version}:${srcDoc}`;
+
+  // As soon as the text is there, without waiting for the images.
+  useEffect(() => {
+    if (!adapt || !paper || !srcDoc) return;
+    let id = 0;
+    const look = () => {
+      const doc = frame.current?.contentDocument;
+      if (!doc || doc.URL !== "about:srcdoc" || doc.readyState === "loading") {
+        id = requestAnimationFrame(look);
+        return;
+      }
+      const color = painted(paper);
+      if (color) darken(doc, color);
+      setShown(`${version}:${srcDoc}`);
+    };
+    look();
+    return () => cancelAnimationFrame(id);
+  }, [adapt, paper, srcDoc, version]);
 
   useEffect(() => {
     const iframe = frame.current;
@@ -109,7 +162,7 @@ export function MessageFrame({ body, title }: { body: MessageBody; title: string
       iframe.removeEventListener("load", onLoad);
       observer?.disconnect();
     };
-  }, [srcDoc]);
+  }, [srcDoc, version]);
 
   useEffect(() => {
     const iframe = frame.current;
@@ -181,9 +234,11 @@ export function MessageFrame({ body, title }: { body: MessageBody; title: string
         <span className="t-text text-foreground/90" />
         <span className="t-link text-primary" />
         <span className="t-muted text-muted-foreground" />
+        <span className="t-paper text-island" />
       </div>
       {srcDoc && (
         <iframe
+          key={version}
           ref={frame}
           title={title}
           sandbox="allow-same-origin allow-popups"
@@ -192,7 +247,9 @@ export function MessageFrame({ body, title }: { body: MessageBody; title: string
           style={{ height }}
           className={cn(
             "block w-full border-0",
-            !body.plain && "overflow-hidden rounded-[10px] border bg-white",
+            !body.plain && "overflow-hidden rounded-[10px] border",
+            !body.plain && (adapt ? "bg-island" : "bg-white"),
+            !ready && "invisible",
           )}
         />
       )}

@@ -5,6 +5,7 @@ import type {
   ProbeResult_Serialize,
   Protocol,
   Security,
+  Services,
   ServerConfig_Serialize,
   ServerProblem_Serialize,
   TlsReport_Serialize,
@@ -138,3 +139,6 @@ export function commandErrorText(e: unknown): string {
     ? message
     : "Il collegamento non è riuscito. Riprova.";
 }
+
+/** What to use of a new account. */
+export const ALL_SERVICES: Services = { mail: true, calendar: true, contacts: true };

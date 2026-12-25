@@ -22,10 +22,12 @@ import { AccountIconPicker } from "@/features/accounts/icon-picker";
 import { mailKeys, refreshAccounts, useAccounts } from "@/features/mail/data";
 import { useMail } from "@/features/mail/store";
 import type { Account } from "@/features/mail/types";
+import { ServicePicker, type Service } from "@/features/accounts/services";
+import type { CommandError, Services } from "@/lib/bindings";
 import type { AccountColor } from "@/lib/colors";
 import { api } from "@/lib/tauri";
 
-import { ConnectionDialog } from "./connection-dialog";
+import { ConnectionDialog, type ConnectionTab } from "./connection-dialog";
 
 const STATUS: Record<Account["status"], { text: string; tone: string }> = {
   ok: { text: "Sincronizzato", tone: "bg-success" },
@@ -159,7 +161,7 @@ function AccountCard({ account, handle }: { account: Account; handle: React.Reac
   const openWizard = useMail((s) => s.openWizard);
   const [label, setLabel] = useState(account.label);
   const [confirm, setConfirm] = useState(false);
-  const [connection, setConnection] = useState(false);
+  const [connection, setConnection] = useState<ConnectionTab | null>(null);
   const status = STATUS[account.status] ?? STATUS.error;
 
   const save = async (next: { label?: string; color?: AccountColor; icon?: string }) => {
@@ -245,7 +247,7 @@ function AccountCard({ account, handle }: { account: Account; handle: React.Reac
               variant="ghost"
               aria-label="Connessione"
               title="Connessione"
-              onClick={() => setConnection(true)}
+              onClick={() => setConnection("servers")}
             >
               <Server />
             </Button>
@@ -262,8 +264,11 @@ function AccountCard({ account, handle }: { account: Account; handle: React.Reac
         </div>
       </div>
       <ColorPicker value={account.color} onChange={(color) => void save({ color })} />
+      <AccountServices account={account} onServers={() => setConnection("dav")} />
 
-      {connection && <ConnectionDialog account={account} onClose={() => setConnection(false)} />}
+      {connection && (
+        <ConnectionDialog account={account} tab={connection} onClose={() => setConnection(null)} />
+      )}
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -281,6 +286,55 @@ function AccountCard({ account, handle }: { account: Account; handle: React.Reac
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+function AccountServices({ account, onServers }: { account: Account; onServers: () => void }) {
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  // The addresses of these are the user's to give: Google's and Apple's are known.
+  const own = account.provider === "imap";
+  const dav = useQuery({
+    queryKey: mailKeys.dav(account.id),
+    queryFn: () => api.calendar.servers(account.id),
+    enabled: own,
+  }).data;
+  const missing: Service[] = own
+    ? [
+        ...(dav?.calendars ? [] : (["calendar"] as const)),
+        ...(dav?.contacts ? [] : (["contacts"] as const)),
+      ]
+    : [];
+  const change = async (services: Services, service: Service) => {
+    if (missing.includes(service)) return onServers();
+    setBusy(true);
+    try {
+      await api.accounts.setServices(account.id, services);
+      const mail = useMail.getState();
+      // Its folders are no longer there.
+      if (!services.mail && mail.folderId.startsWith(`${account.id}:`))
+        useMail.setState({ folderId: "all:inbox", selectedId: null });
+      await refreshAccounts(client);
+      for (const key of ["calendar", "contacts", "pim", "compose"])
+        void client.invalidateQueries({ queryKey: [key] });
+    } catch (e) {
+      toast.error("Modifica non salvata", {
+        description: (e as CommandError | undefined)?.message,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex items-center gap-3">
+      <span className="text-xs text-muted-foreground">Usa per</span>
+      <ServicePicker
+        value={account.services}
+        missing={missing}
+        disabled={busy}
+        onChange={(s, which) => void change(s, which)}
+      />
     </div>
   );
 }
