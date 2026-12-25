@@ -66,6 +66,33 @@ pub struct When {
     pub time_zone: Option<String>,
 }
 
+/// The video call of an event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Call {
+    /// A Google Meet still to be made: Google gives the link when the event is saved there.
+    Meet,
+    Link {
+        url: String,
+    },
+}
+
+impl Call {
+    #[must_use]
+    pub fn url(&self) -> Option<&str> {
+        match self {
+            Self::Meet => None,
+            Self::Link { url } => Some(url),
+        }
+    }
+}
+
+impl From<String> for Call {
+    fn from(url: String) -> Self {
+        Self::Link { url }
+    }
+}
+
 /// What the user can change in an event.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -81,6 +108,14 @@ pub struct EventFields {
     pub reminders: Option<Vec<u32>>,
     /// The time counts as busy for others.
     pub busy: bool,
+    pub call: Option<Call>,
+}
+
+impl EventFields {
+    #[must_use]
+    pub fn call_url(&self) -> Option<&str> {
+        self.call.as_ref().and_then(Call::url)
+    }
 }
 
 /// The fields of an event that changed.
@@ -96,6 +131,8 @@ pub struct EventPatch {
     #[serde(with = "twice", skip_serializing_if = "Option::is_none")]
     pub reminders: Option<Option<Vec<u32>>>,
     pub busy: Option<bool>,
+    #[serde(with = "twice", skip_serializing_if = "Option::is_none")]
+    pub call: Option<Option<Call>>,
 }
 
 /// `Option<Option<T>>` in JSON: absent, `null` or a value.
@@ -138,6 +175,7 @@ impl EventPatch {
             attendees: changed(&old.attendees, &new.attendees),
             reminders: changed(&old.reminders, &new.reminders),
             busy: changed(&old.busy, &new.busy),
+            call: changed(&old.call, &new.call),
         }
     }
 
@@ -160,6 +198,7 @@ impl EventPatch {
         put(self.attendees.as_ref(), &mut to.attendees);
         put(self.reminders.as_ref(), &mut to.reminders);
         put(self.busy.as_ref(), &mut to.busy);
+        put(self.call.as_ref(), &mut to.call);
     }
 }
 
@@ -232,7 +271,6 @@ pub struct EventRecord {
     pub organizer: Option<Address>,
     /// The user's own answer, if they are among the guests.
     pub my_answer: Option<Answer>,
-    pub conference_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
@@ -283,6 +321,7 @@ mod tests {
             attendees: vec![],
             reminders: Some(vec![10]),
             busy: true,
+            call: None,
         }
     }
 
@@ -293,10 +332,12 @@ mod tests {
         let mut new = fields();
         new.summary = "Esame".into();
         new.reminders = None;
+        new.call = Some(Call::Meet);
         let patch = EventPatch::between(&old, &new);
         let json = serde_json::to_string(&patch).unwrap();
         let patch: EventPatch = serde_json::from_str(&json).unwrap();
         assert_eq!(patch.reminders, Some(None), "back to the default");
+        assert_eq!(patch.call, Some(Some(Call::Meet)));
         assert!(patch.when.is_none());
         // Someone else moved it meanwhile: both changes stay.
         let mut theirs = fields();

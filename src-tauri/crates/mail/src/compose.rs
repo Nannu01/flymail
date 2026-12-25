@@ -50,6 +50,12 @@ pub struct Outgoing {
     pub date: i64,
 }
 
+/// The readable text of an HTML body.
+#[must_use]
+pub fn plain_text(html: &str) -> String {
+    html_to_text(html)
+}
+
 /// 128 random bits in hexadecimal.
 #[must_use]
 pub fn random_id() -> String {

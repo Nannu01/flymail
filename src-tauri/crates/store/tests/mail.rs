@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use flymail_core::mail::{Address, AttachmentKind, Category, CategorySource};
+use flymail_core::mail::{Address, AttachmentKind, Category, CategorySource, Services};
 use flymail_store::mail::{
     self, AttachmentRecord, LabelRecord, MessageRecord, NewAccount, ThreadQuery,
 };
@@ -1132,4 +1132,38 @@ async fn snoozed_conversations_leave_the_inbox_and_come_back_on_top() {
         .unwrap();
     assert!(store.read(snooze::list).await.unwrap().is_empty());
     assert_eq!(subjects(&store, acc, "INBOX").await, ["Oggetto t2"]);
+}
+
+#[tokio::test]
+async fn an_account_without_mail_keeps_it_out_of_sight() {
+    let (_dir, store) = open();
+    let acc = account(&store).await;
+    write(
+        &store,
+        acc,
+        vec![message("m1", "t1", 100, "anna@x.it", &["INBOX"])],
+    )
+    .await;
+    let (folders, services) = use_mail(&store, acc, false).await;
+    assert_eq!(folders, 0);
+    assert!(!services.mail && services.calendar && services.contacts);
+    // Nothing was deleted.
+    let (folders, services) = use_mail(&store, acc, true).await;
+    assert!(folders > 0);
+    assert_eq!(services, Services::default());
+}
+
+async fn use_mail(store: &Store, account: i64, mail: bool) -> (usize, Services) {
+    let services = Services {
+        mail,
+        ..Services::default()
+    };
+    store
+        .write(move |tx| {
+            assert!(mail::set_services(tx, account, services)?);
+            let saved = mail::get_account(tx, account)?.unwrap().services;
+            Ok((mail::list_folders(tx)?.len(), saved))
+        })
+        .await
+        .unwrap()
 }

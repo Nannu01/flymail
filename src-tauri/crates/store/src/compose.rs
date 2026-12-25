@@ -138,7 +138,9 @@ pub fn get_draft(conn: &Connection, id: i64) -> Result<Option<DraftRow>> {
 /// Drafts to show in the interface: everything not sent, latest first.
 pub fn list_drafts(conn: &Connection) -> Result<Vec<DraftRow>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {COLUMNS} FROM drafts WHERE state <> 'sent' ORDER BY updated_at DESC, id DESC"
+        "SELECT {COLUMNS} FROM drafts
+         WHERE state <> 'sent' AND account_id IN (SELECT id FROM accounts WHERE use_mail)
+         ORDER BY updated_at DESC, id DESC"
     ))?;
     let rows = stmt.query_map([], draft_from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -256,6 +258,15 @@ pub fn set_draft_state(
     tx.execute(
         "UPDATE drafts SET state = ?2, send_at = ?3, last_error = ?4 WHERE id = ?1",
         params![id, state, send_at, error],
+    )?;
+    Ok(())
+}
+
+/// Who wrote it, when it is not the user: `mcp:<profile>`.
+pub fn set_draft_author(tx: &Transaction<'_>, id: i64, author: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE drafts SET created_by = ?2 WHERE id = ?1",
+        params![id, author],
     )?;
     Ok(())
 }
@@ -461,8 +472,11 @@ pub fn suggest_addresses(conn: &Connection, text: &str, limit: u32) -> Result<Ve
         "WITH found AS (
            SELECT m.email AS email, k.display_name AS name, 1 AS contact
            FROM contact_emails m JOIN contacts k ON k.id = m.contact_id
-           WHERE m.email LIKE ?1 ESCAPE '\\' OR k.display_name LIKE ?1 ESCAPE '\\'
-              OR k.display_name LIKE ?2 ESCAPE '\\' OR k.nickname LIKE ?1 ESCAPE '\\'
+             JOIN address_books b ON b.id = k.address_book_id
+             JOIN accounts a ON a.id = b.account_id
+           WHERE a.use_contacts AND (m.email LIKE ?1 ESCAPE '\\'
+              OR k.display_name LIKE ?1 ESCAPE '\\' OR k.display_name LIKE ?2 ESCAPE '\\'
+              OR k.nickname LIKE ?1 ESCAPE '\\')
            UNION ALL
            SELECT email, name, 0 FROM known_addresses
            WHERE (email LIKE ?1 ESCAPE '\\' OR name LIKE ?1 ESCAPE '\\' OR name LIKE ?2 ESCAPE '\\')

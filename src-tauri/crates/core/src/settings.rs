@@ -24,6 +24,8 @@ pub struct Settings {
     pub general: GeneralSettings,
     pub calendar: CalendarSettings,
     pub contacts: ContactsSettings,
+    pub home: HomeSettings,
+    pub agents: AgentSettings,
     /// Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16).
     pub shortcuts: Shortcuts,
 }
@@ -137,6 +139,132 @@ impl Default for GeneralSettings {
             start: StartView::Inbox,
             show_home: true,
         }
+    }
+}
+
+/// Settings → Agents (`docs/MCP.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AgentSettings {
+    /// Listens on 127.0.0.1 for the agents that connect over HTTP, once there is a profile.
+    pub http: bool,
+    pub port: u16,
+    /// How long an agent waits for the user's approval (1–30).
+    pub approval_minutes: u8,
+    /// Closing the window leaves the app in the tray.
+    pub keep_running: bool,
+}
+
+impl Default for AgentSettings {
+    fn default() -> Self {
+        Self {
+            http: true,
+            port: 47833,
+            approval_minutes: 5,
+            keep_running: false,
+        }
+    }
+}
+
+/// How the sections of the Home are laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum HomeLayout {
+    /// Two equal columns.
+    #[default]
+    Columns,
+    /// The first section large, the others beside it.
+    Side,
+    /// One under the other.
+    Single,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HomeCard {
+    Mail,
+    Calendar,
+    Starred,
+    Reminders,
+    /// The other categories of the inbox and the drafts, as numbers.
+    Counters,
+}
+
+/// A section of the Home, in its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeSlot {
+    pub card: HomeCard,
+    pub shown: bool,
+}
+
+/// What is behind the Home (`src/features/home/backdrop.tsx`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Backdrop {
+    /// It changes with the hour.
+    #[default]
+    Sky,
+    Dawn,
+    Lavender,
+    Mint,
+    Dunes,
+    Peaks,
+    Waves,
+    Dots,
+    Stars,
+    Plain,
+}
+
+/// Settings → Appearance → Home (`docs/UI_SPEC.md` §10.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct HomeSettings {
+    pub layout: HomeLayout,
+    /// Every section once, in order.
+    pub cards: Vec<HomeSlot>,
+    /// Lines in each section (5–20).
+    pub rows: u8,
+    /// Backdrops of the two themes.
+    pub light: Backdrop,
+    pub dark: Backdrop,
+}
+
+const HOME_CARDS: [HomeCard; 5] = [
+    HomeCard::Mail,
+    HomeCard::Calendar,
+    HomeCard::Starred,
+    HomeCard::Reminders,
+    HomeCard::Counters,
+];
+
+impl Default for HomeSettings {
+    fn default() -> Self {
+        Self {
+            layout: HomeLayout::Columns,
+            cards: HOME_CARDS.map(|card| HomeSlot { card, shown: true }).into(),
+            rows: 10,
+            light: Backdrop::Sky,
+            dark: Backdrop::Sky,
+        }
+    }
+}
+
+impl HomeSettings {
+    /// Every section exactly once: the ones added by a later version go last.
+    fn complete(&mut self) {
+        let mut seen = Vec::new();
+        self.cards.retain(|s| {
+            let new = !seen.contains(&s.card);
+            seen.push(s.card);
+            new
+        });
+        for card in HOME_CARDS {
+            if !seen.contains(&card) {
+                self.cards.push(HomeSlot { card, shown: true });
+            }
+        }
+        self.rows = self.rows.clamp(5, 20);
     }
 }
 
@@ -393,6 +521,8 @@ pub struct AppearanceSettings {
     pub reading_pane: ReadingPane,
     pub sidebar_collapsed: bool,
     pub reduce_motion: bool,
+    /// Messages made for a white page change their colors in the dark theme.
+    pub dark_mail: bool,
 }
 
 impl Default for AppearanceSettings {
@@ -409,6 +539,7 @@ impl Default for AppearanceSettings {
             reading_pane: ReadingPane::Right,
             sidebar_collapsed: false,
             reduce_motion: false,
+            dark_mail: true,
         }
     }
 }
@@ -439,6 +570,13 @@ impl Settings {
         c.day_start = c.day_start.min(22);
         c.day_end = c.day_end.clamp(c.day_start + 1, 24);
         c.duration = c.duration.clamp(5, 24 * 60);
+        self.home.complete();
+        let a = &mut self.agents;
+        a.approval_minutes = a.approval_minutes.clamp(1, 30);
+        // The ports below are reserved to the system.
+        if a.port < 1024 {
+            a.port = AgentSettings::default().port;
+        }
         self
     }
 
@@ -545,7 +683,8 @@ mod tests {
                 "accountIndicator": "ring",
                 "readingPane": "bottom",
                 "sidebarCollapsed": true,
-                "reduceMotion": true
+                "reduceMotion": true,
+                "darkMail": false
             },
             "inbox": { "layout": "tabs", "perSection": 8, "readGroup": false },
             "privacy": {
@@ -568,6 +707,18 @@ mod tests {
                 "declined": true
             },
             "contacts": { "sort": "family" },
+            "home": {
+                "layout": "side",
+                "cards": [
+                    { "card": "calendar", "shown": true }, { "card": "mail", "shown": true },
+                    { "card": "counters", "shown": false }, { "card": "starred", "shown": true },
+                    { "card": "reminders", "shown": true }
+                ],
+                "rows": 15, "light": "dunes", "dark": "stars"
+            },
+            "agents": {
+                "http": false, "port": 50000, "approvalMinutes": 10, "keepRunning": true
+            },
             "shortcuts": { "custom": [{ "action": "archive", "keys": "y" }] }
         });
         let parsed: Settings = serde_json::from_value(from_frontend.clone()).unwrap();
@@ -613,6 +764,20 @@ mod tests {
         ]);
         assert_eq!(s.appearance.theme, ThemePreference::System);
         assert_eq!(s.appearance.density, Density::Compact);
+    }
+
+    #[test]
+    fn the_home_has_every_section_once() {
+        let s = Settings::from_overrides([(
+            "home.cards",
+            json!([
+                { "card": "calendar", "shown": false }, { "card": "calendar", "shown": true }
+            ]),
+        )]);
+        let cards = &s.home.cards;
+        assert_eq!(cards.len(), HOME_CARDS.len());
+        assert_eq!((cards[0].card, cards[0].shown), (HomeCard::Calendar, false));
+        assert_eq!(cards[1].card, HomeCard::Mail);
     }
 
     #[test]

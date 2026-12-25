@@ -118,6 +118,7 @@ pub(crate) async fn give_up<R: Remote>(r: &R, op: Op, detail: String) -> Result<
                 // The text stays on this computer.
                 Payload::SaveDraft { .. }
                 | Payload::DeleteDraft { .. }
+                | Payload::Erase { .. }
                 | Payload::StoreSent { .. } => {
                     ops::set_state(tx, op.id, "failed", Some(&text))?;
                 }

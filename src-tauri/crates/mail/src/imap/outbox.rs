@@ -39,6 +39,14 @@ impl Remote for ImapSync {
                 let mut imap = self.side().await?;
                 self.erase(&mut imap, remote).await
             }
+            Payload::Erase { messages } => {
+                let _busy = self.hold().await;
+                let mut imap = self.side().await?;
+                for m in messages {
+                    self.erase(&mut imap, m).await?;
+                }
+                Ok(())
+            }
             Payload::StoreSent { key, message_id } => self.store_sent(key, message_id).await,
             Payload::Send {
                 draft,

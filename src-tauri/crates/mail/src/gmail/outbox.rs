@@ -57,6 +57,7 @@ impl GmailSync {
                 Ok(()) | Err(GmailError::NotFound) => Ok(()),
                 Err(e) => Err(e.into()),
             },
+            Payload::Erase { messages } => self.erase(messages).await,
             // Gmail files what it sends by itself.
             Payload::StoreSent { .. } => Ok(()),
             Payload::Send {
@@ -65,6 +66,27 @@ impl GmailSync {
                 started,
             } => self.send_draft(op.id, *draft, message_id, *started).await,
         }
+    }
+
+    /// Deletes messages for good, here and on Gmail.
+    async fn erase(&self, messages: &[String]) -> Result<(), SyncError> {
+        for id in messages {
+            match self.client.delete_message(id).await {
+                Ok(()) | Err(GmailError::NotFound) => {}
+                Err(e) => return Err(e.into()),
+            }
+            let (account, id) = (self.account, id.clone());
+            self.store
+                .write(move |tx| {
+                    let thread = repo::delete_message(tx, account, &id)?;
+                    repo::refresh_threads(tx, &thread.into_iter().collect())
+                })
+                .await?;
+        }
+        self.emit(SyncEvent::Changed {
+            account: self.account,
+        });
+        Ok(())
     }
 
     // -----------------------------------------------------------------------------------------

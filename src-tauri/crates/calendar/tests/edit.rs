@@ -5,7 +5,7 @@ use flymail_calendar::edit::{self, EditError};
 use flymail_calendar::recur;
 use flymail_calendar::time::parse_value;
 use flymail_core::mail::Address;
-use flymail_core::pim::{EventFields, EventStatus, Scope, When};
+use flymail_core::pim::{Call, EventFields, EventStatus, Scope, When};
 use flymail_store::mail::{NewAccount, insert_account};
 use flymail_store::pim::{self, CalendarRecord, CalendarRow, Change};
 use flymail_store::rusqlite::{Connection, Transaction};
@@ -37,6 +37,7 @@ fn lesson() -> EventFields {
         attendees: vec![],
         reminders: None,
         busy: true,
+        call: None,
     }
 }
 
@@ -229,6 +230,61 @@ async fn refuses_what_cannot_be() {
         let answer = edit::create(tx, &c, &f, &me());
         assert!(matches!(answer, Err(EditError::Backwards)));
         assert!(queued(tx, c.account_id).is_empty());
+    })
+    .await;
+}
+
+fn link(url: &str) -> Call {
+    Call::Link { url: url.into() }
+}
+
+#[tokio::test]
+async fn calls_are_made_by_google_or_written_in_the_notes() {
+    with_calendar(false, |tx, c| {
+        let mut f = lesson();
+        f.recurrence.clear();
+        f.call = Some(Call::Meet);
+        let id = edit::create(tx, &c, &f, &me()).unwrap();
+        let saved = pim::event(tx, id).unwrap().unwrap().record.fields;
+        assert_eq!(saved.call, Some(Call::Meet), "still to be made");
+
+        // A link of the user's instead, on a server nobody knows.
+        let own = "https://video.example.it/stanza";
+        f.description = "Portare il libro".into();
+        f.call = Some(link(own));
+        edit::update(tx, id, None, Scope::All, &f, &me()).unwrap();
+        let saved = pim::event(tx, id).unwrap().unwrap().record.fields;
+        assert_eq!(
+            saved.description,
+            format!("Portare il libro\n\nVideochiamata: {own}")
+        );
+        assert_eq!(
+            flymail_calendar::ics::call_link([saved.description.as_str()]).as_deref(),
+            Some(own)
+        );
+
+        // Another one takes its place, and none leaves nothing behind.
+        let mut g = saved.clone();
+        g.call = Some(link("https://us02web.zoom.us/j/1"));
+        edit::update(tx, id, None, Scope::All, &g, &me()).unwrap();
+        let mut g = pim::event(tx, id).unwrap().unwrap().record.fields;
+        assert!(!g.description.contains(own) && g.description.contains("zoom.us/j/1"));
+        g.call = None;
+        edit::update(tx, id, None, Scope::All, &g, &me()).unwrap();
+        let last = pim::event(tx, id).unwrap().unwrap().record.fields;
+        assert_eq!(
+            (last.description.as_str(), last.call),
+            ("Portare il libro", None)
+        );
+
+        // Apple's calendars cannot make a Meet.
+        let apple = CalendarRow {
+            remote_id: "https://caldav.example.it/casa/".into(),
+            ..c
+        };
+        f.call = Some(Call::Meet);
+        let refused = edit::create(tx, &apple, &f, &me());
+        assert!(matches!(refused, Err(EditError::NoMeet)));
     })
     .await;
 }

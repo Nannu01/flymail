@@ -63,7 +63,9 @@ pub fn unsnooze(tx: &Transaction<'_>, threads: &[i64]) -> Result<BTreeSet<i64>> 
 pub fn wake_due(tx: &Transaction<'_>) -> Result<Vec<i64>> {
     let due: Vec<i64> = tx
         .prepare_cached(
-            "SELECT thread_id FROM snoozes WHERE returned = 0 AND until <= ?1 ORDER BY until",
+            "SELECT s.thread_id FROM snoozes s
+             JOIN threads t ON t.id = s.thread_id JOIN accounts a ON a.id = t.account_id
+             WHERE s.returned = 0 AND s.until <= ?1 AND a.use_mail ORDER BY s.until",
         )?
         .query_map([now_ms()], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
@@ -80,7 +82,9 @@ pub fn wake_due(tx: &Transaction<'_>) -> Result<Vec<i64>> {
 /// When the next conversation comes back.
 pub fn next_due(conn: &Connection) -> Result<Option<i64>> {
     Ok(conn.query_row(
-        "SELECT MIN(until) FROM snoozes WHERE returned = 0",
+        "SELECT MIN(s.until) FROM snoozes s
+         JOIN threads t ON t.id = s.thread_id JOIN accounts a ON a.id = t.account_id
+         WHERE s.returned = 0 AND a.use_mail",
         [],
         |r| r.get(0),
     )?)
@@ -92,7 +96,7 @@ pub fn list(conn: &Connection) -> Result<Vec<ThreadRow>> {
         .prepare_cached(
             "SELECT s.thread_id FROM snoozes s
              JOIN threads t ON t.id = s.thread_id JOIN accounts a ON a.id = t.account_id
-             WHERE s.returned = 0 AND a.enabled = 1 ORDER BY s.until, s.thread_id",
+             WHERE s.returned = 0 AND a.enabled = 1 AND a.use_mail ORDER BY s.until, s.thread_id",
         )?
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;

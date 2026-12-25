@@ -58,7 +58,7 @@ pub fn books(conn: &Connection) -> Result<Vec<BookRow>> {
     let mut stmt = conn.prepare_cached(
         "SELECT b.id, b.account_id, b.remote_id, b.name, b.read_only, b.sync_token, b.ctag
          FROM address_books b JOIN accounts a ON a.id = b.account_id
-         ORDER BY a.sort_order, a.id, b.id",
+         WHERE a.use_contacts ORDER BY a.sort_order, a.id, b.id",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(BookRow {
@@ -157,7 +157,8 @@ fn contact_row(r: &Row<'_>) -> rusqlite::Result<ContactRow> {
 
 pub fn contacts(conn: &Connection) -> Result<Vec<ContactRow>> {
     let mut stmt = conn.prepare_cached(&format!(
-        "SELECT {CONTACT_COLUMNS} FROM contacts k JOIN address_books b ON b.id = k.address_book_id"
+        "SELECT {CONTACT_COLUMNS} FROM contacts k JOIN address_books b ON b.id = k.address_book_id
+         JOIN accounts a ON a.id = b.account_id WHERE a.use_contacts"
     ))?;
     let rows = stmt.query_map([], contact_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -329,7 +330,9 @@ pub fn photo_of(conn: &Connection, email: &str) -> Result<Option<Vec<u8>>> {
     Ok(conn
         .prepare_cached(
             "SELECT k.photo FROM contact_emails m JOIN contacts k ON k.id = m.contact_id
-             WHERE m.email = ?1 AND length(k.photo) > 0 ORDER BY k.id LIMIT 1",
+             JOIN address_books b ON b.id = k.address_book_id
+             JOIN accounts a ON a.id = b.account_id
+             WHERE m.email = ?1 AND length(k.photo) > 0 AND a.use_contacts ORDER BY k.id LIMIT 1",
         )?
         .query_row([email], |r| r.get(0))
         .optional()?)

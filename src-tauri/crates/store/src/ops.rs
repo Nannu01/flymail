@@ -84,6 +84,10 @@ pub enum Payload {
     DeleteDraft {
         remote: String,
     },
+    /// Deletes messages for good.
+    Erase {
+        messages: Vec<String>,
+    },
     /// IMAP: puts a message that left among the sent ones. Its text is in the blob `key`.
     StoreSent {
         key: String,
@@ -105,6 +109,7 @@ impl Payload {
             Self::SetLabels { .. } => "set_labels",
             Self::SaveDraft { .. } => "save_draft",
             Self::DeleteDraft { .. } => "delete_draft",
+            Self::Erase { .. } => "delete_permanently",
             Self::StoreSent { .. } => "store_sent",
             Self::Send { .. } => "send",
         }
@@ -112,7 +117,7 @@ impl Payload {
 
     fn target(&self) -> String {
         match self {
-            Self::SetLabels { .. } => "labels".into(),
+            Self::SetLabels { .. } | Self::Erase { .. } => "labels".into(),
             Self::SaveDraft { draft } | Self::Send { draft, .. } => format!("draft:{draft}"),
             Self::DeleteDraft { remote } => format!("remote-draft:{remote}"),
             Self::StoreSent { key, .. } => format!("sent:{key}"),
@@ -284,6 +289,16 @@ pub fn cancel_send(tx: &Transaction<'_>, draft: i64) -> Result<bool> {
            AND json_extract(payload, '$.started') IS NULL",
         params![format!("draft:{draft}"), now_ms()],
     )? > 0)
+}
+
+/// True if the account still has messages to send, now or later.
+pub fn sends_waiting(conn: &Connection, account: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pending_ops
+         WHERE account_id = ?1 AND kind = 'send' AND state IN ('queued', 'running'))",
+        [account],
+        |r| r.get(0),
+    )?)
 }
 
 /// Sends due within `horizon` milliseconds, to finish before the app closes.
@@ -625,6 +640,46 @@ pub fn act(tx: &Transaction<'_>, threads: &[i64], action: &Action) -> Result<Vec
         ops.push(enqueue(tx, account, &Payload::SetLabels { changes }, 0)?);
     }
     Ok(ops)
+}
+
+/// The operations come from an agent: the emergency stop takes back those still waiting.
+pub fn mark_agent(tx: &Transaction<'_>, ids: &[i64]) -> Result<()> {
+    tx.execute(
+        "UPDATE pending_ops SET origin = 'mcp' WHERE id IN (SELECT value FROM json_each(?1))",
+        [serde_json::to_string(ids)?],
+    )?;
+    Ok(())
+}
+
+/// Deletes for good what some threads have in the trash. Returns the operations, or `None` if
+/// one of the threads has nothing there.
+pub fn erase(tx: &Transaction<'_>, threads: &[i64]) -> Result<Option<Vec<i64>>> {
+    let mut by_account: BTreeMap<i64, Vec<String>> = BTreeMap::new();
+    for &thread in threads {
+        let account: Option<i64> = tx
+            .query_row(
+                "SELECT account_id FROM threads WHERE id = ?1",
+                [thread],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let trashed: Vec<String> = messages_of(tx, thread)?
+            .into_iter()
+            .filter(|m| m.labels.iter().any(|l| l == "TRASH"))
+            .map(|m| m.remote)
+            .collect();
+        match account {
+            Some(account) if !trashed.is_empty() => {
+                by_account.entry(account).or_default().extend(trashed);
+            }
+            _ => return Ok(None),
+        }
+    }
+    let mut ops = Vec::new();
+    for (account, messages) in by_account {
+        ops.push(enqueue(tx, account, &Payload::Erase { messages }, 0)?);
+    }
+    Ok(Some(ops))
 }
 
 /// The labels on some threads, with how many of the threads have each.

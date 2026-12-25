@@ -17,6 +17,32 @@ impl Address {
     }
 }
 
+/// What the user wants of an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Services {
+    pub mail: bool,
+    pub calendar: bool,
+    pub contacts: bool,
+}
+
+impl Default for Services {
+    fn default() -> Self {
+        Self {
+            mail: true,
+            calendar: true,
+            contacts: true,
+        }
+    }
+}
+
+impl Services {
+    #[must_use]
+    pub fn any(self) -> bool {
+        self.mail || self.calendar || self.contacts
+    }
+}
+
 /// Smart Inbox categories (`docs/UI_SPEC.md` §4.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

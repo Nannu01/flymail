@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use flymail_core::mail::Address;
 use flymail_core::pim::{
-    Answer, Attendee, ContactFields, EventFields, EventPatch, EventRecord, EventStatus, When,
+    Answer, Attendee, Call, ContactFields, EventFields, EventPatch, EventRecord, EventStatus, When,
 };
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -79,6 +79,7 @@ fn calendar_row(r: &Row<'_>) -> rusqlite::Result<CalendarRow> {
 pub fn calendars(conn: &Connection) -> Result<Vec<CalendarRow>> {
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT {CALENDAR_COLUMNS} FROM calendars c JOIN accounts a ON a.id = c.account_id
+         WHERE a.use_calendar
          ORDER BY a.sort_order, a.id, c.is_primary DESC, c.read_only, c.name COLLATE NOCASE"
     ))?;
     let rows = stmt.query_map([], calendar_row)?;
@@ -175,6 +176,9 @@ const EVENT_COLUMNS: &str = "e.id, e.calendar_id, e.remote_id, e.uid, e.recurren
     e.rrule, e.status, e.transparency, e.organizer, e.attendees, e.my_partstat, e.reminders,
     e.conference_url, e.series";
 
+/// In place of the address of a call that is still to be made.
+const MEET: &str = "meet";
+
 /// JSON columns written by us; unreadable ones count as empty.
 fn json<T: serde::de::DeserializeOwned + Default>(text: Option<String>) -> T {
     text.and_then(|t| serde_json::from_str(&t).ok())
@@ -210,11 +214,14 @@ fn event_row(r: &Row<'_>) -> rusqlite::Result<EventRow> {
                 attendees: json::<Vec<Attendee>>(r.get(18)?),
                 reminders: json::<Option<Vec<u32>>>(r.get(20)?),
                 busy: r.get::<_, Option<String>>(16)?.as_deref() != Some("transparent"),
+                call: r.get::<_, Option<String>>(21)?.map(|c| match c.as_str() {
+                    MEET => Call::Meet,
+                    _ => Call::Link { url: c },
+                }),
             },
             status: EventStatus::parse(&r.get::<_, Option<String>>(15)?.unwrap_or_default()),
             organizer: json::<Option<Address>>(r.get(17)?),
             my_answer: answer.map(|a| Answer::from_partstat(&a)),
-            conference_url: r.get(21)?,
         },
     })
 }
@@ -236,7 +243,8 @@ fn events_where(
 pub fn events_between(conn: &Connection, from: i64, to: i64) -> Result<Vec<EventRow>> {
     events_where(
         conn,
-        "e.calendar_id IN (SELECT id FROM calendars WHERE visible)
+        "e.calendar_id IN (SELECT c.id FROM calendars c JOIN accounts a
+                             ON a.id = c.account_id WHERE c.visible AND a.use_calendar)
            AND e.start_at < ?2
            AND (e.rrule IS NOT NULL OR e.end_at > ?1 OR (e.end_at = e.start_at AND e.start_at >= ?1))
            AND e.status IS NOT 'cancelled'",
@@ -292,7 +300,8 @@ pub fn events_by_uid(conn: &Connection, account: i64, uid: &str) -> Result<Vec<E
     events_where(
         conn,
         "e.uid = ?2 AND e.calendar_id IN
-           (SELECT id FROM calendars WHERE account_id = ?1 AND NOT read_only)
+           (SELECT c.id FROM calendars c JOIN accounts a ON a.id = c.account_id
+            WHERE c.account_id = ?1 AND NOT c.read_only AND a.use_calendar)
          ORDER BY e.recurrence_id IS NOT NULL, e.recurrence_id",
         params![account, uid],
     )
@@ -389,7 +398,7 @@ pub fn put_event(
         serde_json::to_string(&f.attendees)?,
         e.my_answer.map(Answer::as_partstat),
         serde_json::to_string(&f.reminders)?,
-        e.conference_url,
+        f.call.as_ref().map(|c| c.url().unwrap_or(MEET)),
         e.series,
         now_ms(),
         known,

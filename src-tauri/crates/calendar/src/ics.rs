@@ -4,7 +4,7 @@ use chrono::{Datelike, Utc};
 use chrono_tz::Tz;
 use flymail_core::mail::Address;
 use flymail_core::pim::{
-    Answer, Attendee, EventFields, EventPatch, EventRecord, EventStatus, When,
+    Answer, Attendee, Call, EventFields, EventPatch, EventRecord, EventStatus, When,
 };
 use flymail_core::vobject::{Component, Property};
 
@@ -15,7 +15,7 @@ const PRODUCT: &str = "-//Flymail//Flymail//IT";
 const RULES: [&str; 4] = ["RRULE", "RDATE", "EXDATE", "EXRULE"];
 
 /// Hosts of video calls, to offer a "join" button whatever field the link is in.
-const CALLS: [&str; 7] = [
+const CALLS: [&str; 8] = [
     "meet.google.com",
     "zoom.us",
     "teams.microsoft.com",
@@ -23,18 +23,32 @@ const CALLS: [&str; 7] = [
     "webex.com",
     "facetime.apple.com",
     "whereby.com",
+    "meet.jit.si",
 ];
+
+/// Before the link in the notes of an event, so that every calendar shows it and any address
+/// is recognized.
+pub const CALL_LABEL: &str = "Videochiamata: ";
+
+fn address_at(rest: &str) -> Option<url::Url> {
+    let end = rest
+        .find(|c: char| c.is_whitespace() || matches!(c, '"' | '<' | '>' | '\'' | ')'))
+        .unwrap_or(rest.len());
+    url::Url::parse(&rest[..end]).ok()
+}
 
 /// The first link to a video call in some texts.
 #[must_use]
 pub fn call_link<'a>(texts: impl IntoIterator<Item = &'a str>) -> Option<String> {
     for text in texts {
+        for (at, _) in text.match_indices(CALL_LABEL) {
+            let found = address_at(&text[at + CALL_LABEL.len()..]);
+            if let Some(url) = found.filter(|u| u.scheme() == "https") {
+                return Some(url.to_string());
+            }
+        }
         for (at, _) in text.match_indices("https://") {
-            let rest = &text[at..];
-            let end = rest
-                .find(|c: char| c.is_whitespace() || matches!(c, '"' | '<' | '>' | '\'' | ')'))
-                .unwrap_or(rest.len());
-            let Ok(url) = url::Url::parse(&rest[..end]) else {
+            let Some(url) = address_at(&text[at..]) else {
                 continue;
             };
             let host = url.host_str().unwrap_or_default();
@@ -168,7 +182,6 @@ fn record(event: &Component, file: &Component, remote_id: &str, me: &str) -> Opt
             .map(|a| a.answer)
             .filter(|_| !mine),
         organizer,
-        conference_url,
         fields: EventFields {
             summary,
             description,
@@ -189,6 +202,7 @@ fn record(event: &Component, file: &Component, remote_id: &str, me: &str) -> Opt
             busy: !event
                 .text("TRANSP")
                 .is_some_and(|t| t.eq_ignore_ascii_case("TRANSPARENT")),
+            call: conference_url.map(Call::from),
         },
     })
 }
@@ -234,6 +248,7 @@ fn whole(f: &EventFields) -> EventPatch {
         attendees: Some(f.attendees.clone()),
         reminders: Some(f.reminders.clone()),
         busy: Some(f.busy),
+        call: Some(f.call.clone()),
     }
 }
 
@@ -303,6 +318,17 @@ fn apply(event: &mut Component, patch: &EventPatch, me: &Address) {
     if let Some(busy) = patch.busy {
         let value = if busy { "OPAQUE" } else { "TRANSPARENT" };
         event.set("TRANSP", [Property::new("TRANSP", value)]);
+    }
+    if patch.call.is_some() {
+        // The new link is in the notes: the old one must not win over it.
+        event.set("CONFERENCE", []);
+        event.set("X-GOOGLE-CONFERENCE", []);
+        if event
+            .get("URL")
+            .is_some_and(|p| call_link([p.value.as_str()]).is_some())
+        {
+            event.set("URL", []);
+        }
     }
 }
 
@@ -691,15 +717,12 @@ mod tests {
             }],
             reminders: Some(vec![30]),
             busy: false,
+            call: Some("https://us02web.zoom.us/j/123".to_owned().into()),
         };
         let text = create(&fields, "u1", &me()).to_string();
         let back = &read(&open(&text).unwrap(), "", ME)[0];
         assert_eq!(back.fields, fields);
         assert_eq!(back.organizer.as_ref().unwrap().email, ME);
-        assert_eq!(
-            back.conference_url.as_deref(),
-            Some("https://us02web.zoom.us/j/123")
-        );
     }
 
     #[test]

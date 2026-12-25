@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use flymail_core::mail::{Address, AttachmentKind, Category, CategorySource};
+use flymail_core::mail::{Address, AttachmentKind, Category, CategorySource, Services};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +54,7 @@ pub struct AccountRow {
     /// The picture chosen by the user and the provider's one, WebP.
     pub photo: Option<Vec<u8>>,
     pub provider_photo: Option<Vec<u8>>,
+    pub services: Services,
 }
 
 #[derive(Debug, Clone)]
@@ -116,6 +117,11 @@ fn account_from_row(r: &Row<'_>) -> rusqlite::Result<AccountRow> {
         icon: r.get(12)?,
         photo: r.get(13)?,
         provider_photo: r.get(14)?,
+        services: Services {
+            mail: r.get(15)?,
+            calendar: r.get(16)?,
+            contacts: r.get(17)?,
+        },
     })
 }
 
@@ -123,7 +129,7 @@ const ACCOUNT_COLUMNS: &str = "id, provider, email, display_name, label, color, 
     status_detail, sort_order, default_signature_new_id, default_signature_reply_id,
     EXISTS(SELECT 1 FROM account_servers s
            WHERE s.account_id = accounts.id AND s.tls_mode = 'legacy'),
-    icon, photo, provider_photo";
+    icon, photo, provider_photo, use_mail, use_calendar, use_contacts";
 
 pub fn list_accounts(conn: &Connection) -> Result<Vec<AccountRow>> {
     let mut stmt = conn.prepare(&format!(
@@ -155,6 +161,15 @@ pub fn update_account_appearance(
         params![id, label, color, icon, now_ms()],
     )?;
     Ok(n == 1)
+}
+
+/// Chooses what to use of an account. What is off stays downloaded, but is not shown.
+pub fn set_services(tx: &Transaction<'_>, id: i64, s: Services) -> Result<bool> {
+    Ok(tx.execute(
+        "UPDATE accounts SET use_mail = ?2, use_calendar = ?3, use_contacts = ?4, updated_at = ?5
+         WHERE id = ?1",
+        params![id, s.mail, s.calendar, s.contacts, now_ms()],
+    )? > 0)
 }
 
 /// Puts the accounts in the given order; those not named keep theirs, after them.
@@ -381,7 +396,7 @@ pub fn list_folders(conn: &Connection) -> Result<Vec<FolderRow>> {
              JOIN folders i ON i.id = mf.folder_id AND i.role = 'inbox'
              WHERE s.returned = 0 GROUP BY mf.folder_id, m.thread_id)
            GROUP BY folder_id) z ON z.folder_id = f.id
-         WHERE a.enabled = 1
+         WHERE a.enabled = 1 AND a.use_mail
          ORDER BY a.sort_order, a.id, f.name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([], |r| {

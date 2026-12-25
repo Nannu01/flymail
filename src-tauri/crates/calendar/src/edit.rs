@@ -3,7 +3,9 @@
 
 use chrono_tz::Tz;
 use flymail_core::mail::Address;
-use flymail_core::pim::{Answer, EventFields, EventPatch, EventRecord, EventStatus, Scope, When};
+use flymail_core::pim::{
+    Answer, Call, EventFields, EventPatch, EventRecord, EventStatus, Scope, When,
+};
 use flymail_store::StoreError;
 use flymail_store::pim::{self, CalendarRow, Change, EventRow};
 use flymail_store::rusqlite::{Connection, Transaction};
@@ -21,6 +23,8 @@ pub enum EditError {
     ReadOnly,
     #[error("the event ends before it starts")]
     Backwards,
+    #[error("only Google calendars make Google Meet calls")]
+    NoMeet,
 }
 
 type Result<T> = std::result::Result<T, EditError>;
@@ -98,6 +102,44 @@ pub fn open(conn: &Connection, id: i64, at: Option<i64>) -> Result<Opened> {
     })
 }
 
+/// CalDAV collections are addresses, Google's calendars are not.
+#[must_use]
+pub fn makes_meet(c: &CalendarRow) -> bool {
+    !c.remote_id.starts_with("http")
+}
+
+/// The fields as they are saved: a link the user gave goes in the notes, where every calendar
+/// and every guest finds it, in place of the one before.
+fn with_call(
+    calendar: &CalendarRow,
+    old: Option<&EventFields>,
+    new: &EventFields,
+) -> Result<EventFields> {
+    let mut f = new.clone();
+    let before = old.and_then(EventFields::call_url);
+    let changed = old.is_none_or(|o| o.call != f.call);
+    if changed && f.call == Some(Call::Meet) && !makes_meet(calendar) {
+        return Err(EditError::NoMeet);
+    }
+    if let Some(url) = before.filter(|_| changed) {
+        let line = format!("{}{url}", ics::CALL_LABEL);
+        if f.description.contains(&line) {
+            let rest = f.description.replace(&line, "");
+            rest.trim().clone_into(&mut f.description);
+        }
+    }
+    let written =
+        |f: &EventFields, url: &str| f.location.contains(url) || f.description.contains(url);
+    if let Some(url) = f.call_url().map(str::to_owned)
+        && !written(&f, &url)
+        && (changed || old.is_some_and(|o| written(o, &url)))
+    {
+        let gap = if f.description.is_empty() { "" } else { "\n\n" };
+        f.description = format!("{}{gap}{}{url}", f.description, ics::CALL_LABEL);
+    }
+    Ok(f)
+}
+
 fn writable(c: &CalendarRow) -> Result<()> {
     if c.read_only {
         return Err(EditError::ReadOnly);
@@ -115,12 +157,13 @@ pub fn create(
     if fields.when.end < fields.when.start {
         return Err(EditError::Backwards);
     }
+    let mut fields = with_call(calendar, None, fields)?;
+    find_call(&mut fields);
     let uid = google::new_id();
-    // CalDAV collections are addresses, Google's calendars are not.
-    let remote_id = if calendar.remote_id.starts_with("http") {
-        format!("{}/{uid}.ics", calendar.remote_id.trim_end_matches('/'))
-    } else {
+    let remote_id = if makes_meet(calendar) {
         uid.clone()
+    } else {
+        format!("{}/{uid}.ics", calendar.remote_id.trim_end_matches('/'))
     };
     let record = EventRecord {
         remote_id: remote_id.clone(),
@@ -131,7 +174,6 @@ pub fn create(
         status: EventStatus::Confirmed,
         organizer: (!fields.attendees.is_empty()).then(|| me.clone()),
         my_answer: None,
-        conference_url: ics::call_link([fields.location.as_str(), fields.description.as_str()]),
         fields: fields.clone(),
     };
     let id = pim::put_event(tx, calendar.id, &record, None)?;
@@ -140,10 +182,7 @@ pub fn create(
         calendar.account_id,
         calendar.id,
         &remote_id,
-        &Change::CreateEvent {
-            fields: fields.clone(),
-            uid,
-        },
+        &Change::CreateEvent { fields, uid },
     )?;
     Ok(id)
 }
@@ -167,10 +206,10 @@ fn occurrence(o: &Opened, at: i64) -> EventRecord {
     let mut fields = o.fields.clone();
     fields.recurrence.clear();
     EventRecord {
-        remote_id: if o.calendar.remote_id.starts_with("http") {
-            series.clone()
-        } else {
+        remote_id: if makes_meet(&o.calendar) {
             google::instance_id(series, at, o.row.record.fields.when.all_day)
+        } else {
+            series.clone()
         },
         series: Some(series.clone()),
         recurrence_id: Some(at),
@@ -231,6 +270,7 @@ pub fn update(
     if new.when.end < new.when.start {
         return Err(EditError::Backwards);
     }
+    let new = &with_call(&o.calendar, Some(&o.fields), new)?;
     let mut patch = EventPatch::between(&o.fields, new);
     if patch.is_empty() {
         return Ok(id);
@@ -239,7 +279,7 @@ pub fn update(
         // An event on its own (which may begin to repeat now).
         let mut record = o.row.record.clone();
         patch.apply(&mut record.fields);
-        refresh_call(&mut record);
+        find_call(&mut record.fields);
         let saved = pim::put_event(tx, o.calendar.id, &record, o.row.raw.as_deref())?;
         queue(tx, &o, &Change::UpdateEvent { at: o.at, patch })?;
         return Ok(saved);
@@ -251,7 +291,7 @@ pub fn update(
             patch.recurrence = None;
             let mut record = occurrence(&o, at);
             patch.apply(&mut record.fields);
-            refresh_call(&mut record);
+            find_call(&mut record.fields);
             let saved = pim::put_event(tx, o.calendar.id, &record, None)?;
             queue(
                 tx,
@@ -294,7 +334,7 @@ pub fn update(
                 patch.when = Some(when);
             }
             patch.apply(&mut record.fields);
-            refresh_call(&mut record);
+            find_call(&mut record.fields);
             let patch = EventPatch::between(&master.fields, &record.fields);
             let saved = pim::put_event(tx, o.calendar.id, &record, series.raw.as_deref())?;
             forget_orphans(tx, &o.calendar, &record)?;
@@ -304,10 +344,9 @@ pub fn update(
     }
 }
 
-fn refresh_call(record: &mut EventRecord) {
-    if record.conference_url.is_none() {
-        let f = &record.fields;
-        record.conference_url = ics::call_link([f.location.as_str(), f.description.as_str()]);
+fn find_call(f: &mut EventFields) {
+    if f.call.is_none() {
+        f.call = ics::call_link([f.location.as_str(), f.description.as_str()]).map(Call::from);
     }
 }
 

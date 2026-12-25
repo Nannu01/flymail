@@ -44,6 +44,9 @@ pub enum GmailError {
     /// Too many requests: the per-minute quota, or too many at the same time.
     #[error("Gmail asks to slow down: {0}")]
     RateLimited(String),
+    /// The user did not let Flymail read this mailbox.
+    #[error("missing permission")]
+    MissingScope,
     #[error("Gmail API {status}: {message}")]
     Api { status: u16, message: String },
     #[error("network error: {0}")]
@@ -253,6 +256,13 @@ struct ApiErrorDetail {
 }
 
 impl ApiErrorInner {
+    fn is_missing_scope(&self) -> bool {
+        self.errors
+            .iter()
+            .any(|e| e.reason == "insufficientPermissions")
+            || self.message.contains("insufficient authentication scopes")
+    }
+
     /// Gmail reports exceeded quotas as 429 or 403, with several reasons and wordings.
     fn is_rate_limit(&self, status: u16) -> bool {
         let message = self.message.to_lowercase();
@@ -418,6 +428,7 @@ impl GmailClient {
             return Err(match status {
                 _ if limited => GmailError::RateLimited(error.message),
                 404 => GmailError::NotFound,
+                403 if error.is_missing_scope() => GmailError::MissingScope,
                 _ => GmailError::Api {
                     status,
                     message: error.message,
@@ -629,6 +640,19 @@ impl GmailClient {
         self.request(
             Method::DELETE,
             self.url(&format!("drafts/{id}")),
+            Payload::None,
+            cost::DRAFT,
+            true,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Deletes a message for good.
+    pub async fn delete_message(&self, id: &str) -> Result<(), GmailError> {
+        self.request(
+            Method::DELETE,
+            self.url(&format!("messages/{id}")),
             Payload::None,
             cost::DRAFT,
             true,

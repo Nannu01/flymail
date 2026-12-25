@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64URL;
+use flymail_core::mail::Services;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -26,20 +27,32 @@ pub const SCOPE_OTHER_CONTACTS: &str = "https://www.googleapis.com/auth/contacts
 pub const SCOPE_EMAIL: &str = "https://www.googleapis.com/auth/userinfo.email";
 pub const SCOPE_PROFILE: &str = "https://www.googleapis.com/auth/userinfo.profile";
 
-/// Everything Flymail will ever ask for, requested at once so that calendar and contacts
-/// (phase 5) do not need a second consent screen.
-pub const SCOPES: &[&str] = &[
-    "openid",
-    SCOPE_EMAIL,
-    SCOPE_PROFILE,
-    SCOPE_MAIL,
-    SCOPE_CALENDAR,
-    SCOPE_CONTACTS,
-    SCOPE_OTHER_CONTACTS,
-];
-
-/// Scopes without which the account cannot work at all in this phase.
-pub const REQUIRED_SCOPES: &[&str] = &[SCOPE_MAIL];
+/// What to ask for, given what the user wants of the account: `(everything, what is necessary)`.
+#[must_use]
+pub fn scopes_for(wanted: Services) -> (Vec<&'static str>, Vec<&'static str>) {
+    let mut all = vec!["openid", SCOPE_EMAIL, SCOPE_PROFILE];
+    let mut necessary = Vec::new();
+    if wanted.mail {
+        all.push(SCOPE_MAIL);
+        necessary.push(SCOPE_MAIL);
+    }
+    if wanted.calendar {
+        all.push(SCOPE_CALENDAR);
+    }
+    if wanted.contacts {
+        all.extend([SCOPE_CONTACTS, SCOPE_OTHER_CONTACTS]);
+    }
+    // With the mail, a missing calendar is only a warning; on its own it is the account.
+    if !wanted.mail {
+        if wanted.calendar {
+            necessary.push(SCOPE_CALENDAR);
+        }
+        if wanted.contacts {
+            necessary.push(SCOPE_CONTACTS);
+        }
+    }
+    (all, necessary)
+}
 
 /// How long the user has to finish the consent screen in the browser.
 pub const CONSENT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -222,6 +235,8 @@ pub struct PendingAuthorization {
     credentials: ClientCredentials,
     endpoints: Endpoints,
     http: reqwest::Client,
+    /// Without these the account cannot work.
+    necessary: Vec<&'static str>,
 }
 
 impl fmt::Debug for PendingAuthorization {
@@ -239,6 +254,7 @@ pub async fn authorize(
     credentials: ClientCredentials,
     endpoints: Endpoints,
     login_hint: Option<&str>,
+    wanted: Services,
 ) -> Result<PendingAuthorization, AuthError> {
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
@@ -248,6 +264,7 @@ pub async fn authorize(
         .map_err(|e| AuthError::Network(e.to_string()))?
         .port();
     let redirect_uri = format!("http://127.0.0.1:{port}");
+    let (scopes, necessary) = scopes_for(wanted);
     let state = random_token(32);
     let verifier = Zeroizing::new(random_token(64));
     let challenge = B64URL.encode(Sha256::digest(verifier.as_bytes()));
@@ -258,7 +275,7 @@ pub async fn authorize(
         q.append_pair("response_type", "code")
             .append_pair("client_id", &credentials.client_id)
             .append_pair("redirect_uri", &redirect_uri)
-            .append_pair("scope", &SCOPES.join(" "))
+            .append_pair("scope", &scopes.join(" "))
             .append_pair("code_challenge", &challenge)
             .append_pair("code_challenge_method", "S256")
             .append_pair("state", &state)
@@ -278,6 +295,7 @@ pub async fn authorize(
         credentials,
         endpoints,
         http,
+        necessary,
     })
 }
 
@@ -312,7 +330,8 @@ impl PendingAuthorization {
             .split_whitespace()
             .map(str::to_owned)
             .collect();
-        let missing: Vec<String> = REQUIRED_SCOPES
+        let missing: Vec<String> = self
+            .necessary
             .iter()
             .filter(|s| !scopes.iter().any(|g| g == *s))
             .map(|s| (*s).to_owned())
@@ -599,6 +618,7 @@ mod tests {
             credentials(),
             endpoints(&server),
             Some("a@b.it"),
+            Services::default(),
         )
         .await
         .unwrap();
@@ -611,14 +631,22 @@ mod tests {
         assert_eq!(query(url, "access_type"), "offline");
         assert_eq!(query(url, "login_hint"), "a@b.it");
         assert!(query(url, "redirect_uri").starts_with("http://127.0.0.1:"));
-        assert_eq!(query(url, "scope").split(' ').count(), SCOPES.len());
+        assert_eq!(query(url, "scope").split(' ').count(), 7);
+        let only_calendar = Services {
+            mail: false,
+            contacts: false,
+            ..Services::default()
+        };
+        let (all, necessary) = scopes_for(only_calendar);
+        assert!(!all.contains(&SCOPE_MAIL) && !all.contains(&SCOPE_CONTACTS));
+        assert_eq!(necessary, [SCOPE_CALENDAR]);
         assert!(pending.verifier.len() >= 43);
     }
 
     #[tokio::test]
     async fn completes_the_consent() {
         let server = MockServer::start().await;
-        token_endpoint(&server, &SCOPES.join(" ")).await;
+        token_endpoint(&server, &scopes_for(Services::default()).0.join(" ")).await;
         Mock::given(method("GET"))
             .and(path("/userinfo"))
             .and(header("authorization", "Bearer ya29.access"))
@@ -632,6 +660,7 @@ mod tests {
             credentials(),
             endpoints(&server),
             None,
+            Services::default(),
         )
         .await
         .unwrap();
@@ -670,6 +699,7 @@ mod tests {
             credentials(),
             endpoints(&server),
             None,
+            Services::default(),
         )
         .await
         .unwrap();
@@ -695,6 +725,7 @@ mod tests {
             credentials(),
             endpoints(&server),
             None,
+            Services::default(),
         )
         .await
         .unwrap();
@@ -715,6 +746,7 @@ mod tests {
             credentials(),
             endpoints(&server),
             None,
+            Services::default(),
         )
         .await
         .unwrap();
@@ -740,6 +772,7 @@ mod tests {
             credentials(),
             endpoints(&server),
             None,
+            Services::default(),
         )
         .await
         .unwrap();

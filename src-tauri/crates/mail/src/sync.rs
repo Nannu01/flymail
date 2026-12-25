@@ -28,10 +28,13 @@ impl SyncError {
     pub fn needs_reconnect(&self) -> bool {
         matches!(
             self,
-            Self::Gmail(GmailError::Auth(
-                flymail_auth::google::AuthError::InvalidGrant
-                    | flymail_auth::google::AuthError::InvalidClient
-            )) | Self::Imap(ImapError::Auth(_))
+            Self::Gmail(
+                GmailError::MissingScope
+                    | GmailError::Auth(
+                        flymail_auth::google::AuthError::InvalidGrant
+                            | flymail_auth::google::AuthError::InvalidClient
+                    )
+            ) | Self::Imap(ImapError::Auth(_))
         )
     }
 

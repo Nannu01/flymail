@@ -5,7 +5,7 @@ use chrono_tz::Tz;
 use flymail_auth::api::{ApiError, GoogleApi};
 use flymail_core::mail::Address;
 use flymail_core::pim::{
-    Answer, Attendee, EventFields, EventPatch, EventRecord, EventStatus, When,
+    Answer, Attendee, Call, EventFields, EventPatch, EventRecord, EventStatus, When,
 };
 use flymail_store::pim::CalendarRecord;
 use reqwest::Method;
@@ -119,7 +119,13 @@ pub fn read(v: &Value) -> Option<Item> {
         .and_then(|e| e["uri"].as_str())
         .or_else(|| v["hangoutLink"].as_str())
         .map(str::to_owned)
-        .or_else(|| call_link([location.as_str(), description.as_str()]));
+        .or_else(|| call_link([location.as_str(), description.as_str()]))
+        .map(Call::from)
+        // Google answers before the call is ready; the next changes bring the link.
+        .or_else(|| {
+            (v["conferenceData"]["createRequest"]["status"]["statusCode"] == "pending")
+                .then_some(Call::Meet)
+        });
     let reminders = (v["reminders"]["useDefault"] != true).then(|| {
         v["reminders"]["overrides"]
             .as_array()
@@ -144,7 +150,6 @@ pub fn read(v: &Value) -> Option<Item> {
         my_answer: me
             .filter(|_| !mine)
             .map(|a| answer_of(a["responseStatus"].as_str().unwrap_or_default())),
-        conference_url: video,
         remote_id: id,
         fields: EventFields {
             summary: text(v, "summary"),
@@ -167,6 +172,7 @@ pub fn read(v: &Value) -> Option<Item> {
             attendees,
             reminders,
             busy: v["transparency"] != "transparent",
+            call: video,
         },
     })))
 }
@@ -257,6 +263,18 @@ pub fn write(p: &EventPatch, current: Option<&Value>) -> Value {
     if let Some(busy) = p.busy {
         let v = if busy { "opaque" } else { "transparent" };
         out.insert("transparency".into(), json!(v));
+    }
+    if let Some(call) = &p.call {
+        // Links to other calls are in the notes (`edit.rs`): Google only makes its own.
+        let data = if *call == Some(Call::Meet) {
+            json!({ "createRequest": {
+                "requestId": new_id(),
+                "conferenceSolutionKey": { "type": "hangoutsMeet" },
+            }})
+        } else {
+            Value::Null
+        };
+        out.insert("conferenceData".into(), data);
     }
     Value::Object(out)
 }
@@ -393,13 +411,14 @@ impl GoogleCalendar {
                 attendees: (!fields.attendees.is_empty()).then(|| fields.attendees.clone()),
                 reminders: Some(fields.reminders.clone()),
                 busy: Some(fields.busy),
+                call: (fields.call == Some(Call::Meet)).then_some(Some(Call::Meet)),
             },
             None,
         );
         body["id"] = json!(id);
         let url = self.url(
             &["calendars", calendar, "events"],
-            &[("sendUpdates", "all")],
+            &[("sendUpdates", "all"), ("conferenceDataVersion", "1")],
         );
         match self.api.send(Method::POST, url, Some(&body)).await {
             // It had arrived the first time.
@@ -426,7 +445,8 @@ impl GoogleCalendar {
     async fn patch(&self, calendar: &str, id: &str, body: &Value) -> Result<Value, ApiError> {
         let url = self.url(
             &["calendars", calendar, "events", id],
-            &[("sendUpdates", "all")],
+            // The call changes only if the body says so.
+            &[("sendUpdates", "all"), ("conferenceDataVersion", "1")],
         );
         self.api.send(Method::PATCH, url, Some(body)).await
     }

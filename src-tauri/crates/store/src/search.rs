@@ -49,6 +49,8 @@ pub struct Search {
     pub ignored: Vec<String>,
     /// The query names a folder itself: do not hide spam and trash.
     names_folder: bool,
+    /// Only the mail of these accounts.
+    pub accounts: Option<Vec<i64>>,
 }
 
 /// One page of results: threads, most recent match first.
@@ -176,6 +178,11 @@ impl Search {
                    JOIN folders f ON f.id = mf.folder_id WHERE f.role IN ('trash', 'spam'))"
                     .into(),
             );
+        }
+        conds.push("m.account_id IN (SELECT id FROM accounts WHERE use_mail)".into());
+        if let Some(only) = &self.accounts {
+            conds.push("m.account_id IN (SELECT value FROM json_each(?))".into());
+            args.push(serde_json::to_string(only)?.into());
         }
         // CROSS JOIN fixes the order: the text index first, then the messages it found.
         let from = if let Some(q) = fts {

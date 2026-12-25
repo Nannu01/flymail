@@ -76,6 +76,7 @@ fn lesson() -> EventFields {
         attendees: vec![],
         reminders: Some(vec![15]),
         busy: true,
+        call: None,
     }
 }
 
