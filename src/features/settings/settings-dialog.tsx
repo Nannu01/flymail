@@ -1,24 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  Bell,
-  Bot,
-  CalendarDays,
-  Check,
-  Hand,
-  Inbox,
-  Info,
-  Keyboard,
-  LayoutTemplate,
-  Palette,
-  PenLine,
-  RefreshCw,
-  Settings2,
-  Shield,
-  Signature,
-  SlidersHorizontal,
-  UserRound,
-  type LucideIcon,
-} from "lucide-react";
+import { Check } from "lucide-react";
 import { useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -34,11 +15,14 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useMail } from "@/features/mail/store";
 import { AccountsSection } from "@/features/settings/accounts-section";
+import { CalendarSection } from "@/features/settings/calendar-section";
 import { ComposeSection } from "@/features/settings/compose-section";
+import { GeneralSection } from "@/features/settings/general-section";
 import { GesturesSection } from "@/features/settings/gestures-section";
 import { InboxSection } from "@/features/settings/inbox-section";
 import { PrivacySection } from "@/features/settings/privacy-section";
 import { Row } from "@/features/settings/row";
+import { SECTIONS, type SectionId } from "@/features/settings/sections";
 import { ShortcutsSection } from "@/features/settings/shortcuts-section";
 import { SignaturesSection } from "@/features/settings/signatures-section";
 import { TemplatesSection } from "@/features/settings/templates-section";
@@ -48,43 +32,6 @@ import { useSettings, useUpdateSettings } from "@/lib/settings";
 import type { Appearance } from "@/lib/settings-model";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
-
-type SectionId =
-  | "general"
-  | "appearance"
-  | "accounts"
-  | "inbox"
-  | "gestures"
-  | "compose"
-  | "signatures"
-  | "templates"
-  | "calendar"
-  | "notifications"
-  | "privacy"
-  | "shortcuts"
-  | "agents"
-  | "updates"
-  | "advanced"
-  | "about";
-
-const SECTIONS: { id: SectionId; label: string; icon: LucideIcon; phase?: string }[] = [
-  { id: "general", label: "Generale", icon: Settings2, phase: "7" },
-  { id: "appearance", label: "Aspetto", icon: Palette },
-  { id: "accounts", label: "Account", icon: UserRound },
-  { id: "inbox", label: "Posta in arrivo", icon: Inbox },
-  { id: "gestures", label: "Gesti", icon: Hand },
-  { id: "compose", label: "Composizione", icon: PenLine },
-  { id: "signatures", label: "Firme", icon: Signature },
-  { id: "templates", label: "Modelli", icon: LayoutTemplate },
-  { id: "calendar", label: "Calendario", icon: CalendarDays, phase: "5" },
-  { id: "notifications", label: "Notifiche", icon: Bell, phase: "7" },
-  { id: "privacy", label: "Privacy", icon: Shield },
-  { id: "shortcuts", label: "Scorciatoie", icon: Keyboard },
-  { id: "agents", label: "Agenti (MCP)", icon: Bot, phase: "6" },
-  { id: "updates", label: "Aggiornamenti", icon: RefreshCw },
-  { id: "advanced", label: "Avanzate", icon: SlidersHorizontal, phase: "7" },
-  { id: "about", label: "Informazioni", icon: Info },
-];
 
 export function SettingsDialog() {
   const open = useMail((s) => s.settingsOpen);
@@ -131,6 +78,8 @@ export function SettingsDialog() {
           <h2 className="mb-6 font-display text-2xl font-semibold tracking-tight">
             {current.label}
           </h2>
+          {section === "general" && <GeneralSection />}
+          {section === "calendar" && <CalendarSection />}
           {section === "appearance" && <AppearanceSection />}
           {section === "accounts" && <AccountsSection />}
           {section === "inbox" && <InboxSection />}

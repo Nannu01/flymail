@@ -1,0 +1,57 @@
+/** The sections of the settings, in order. */
+import {
+  Bell,
+  Bot,
+  CalendarDays,
+  Hand,
+  Inbox,
+  Info,
+  Keyboard,
+  LayoutTemplate,
+  Palette,
+  PenLine,
+  RefreshCw,
+  Settings2,
+  Shield,
+  Signature,
+  SlidersHorizontal,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
+
+export type SectionId =
+  | "general"
+  | "appearance"
+  | "accounts"
+  | "inbox"
+  | "gestures"
+  | "compose"
+  | "signatures"
+  | "templates"
+  | "calendar"
+  | "notifications"
+  | "privacy"
+  | "shortcuts"
+  | "agents"
+  | "updates"
+  | "advanced"
+  | "about";
+
+export const SECTIONS: { id: SectionId; label: string; icon: LucideIcon; phase?: string }[] = [
+  { id: "general", label: "Generale", icon: Settings2 },
+  { id: "appearance", label: "Aspetto", icon: Palette },
+  { id: "accounts", label: "Account", icon: UserRound },
+  { id: "inbox", label: "Posta in arrivo", icon: Inbox },
+  { id: "gestures", label: "Gesti", icon: Hand },
+  { id: "compose", label: "Composizione", icon: PenLine },
+  { id: "signatures", label: "Firme", icon: Signature },
+  { id: "templates", label: "Modelli", icon: LayoutTemplate },
+  { id: "calendar", label: "Calendario e contatti", icon: CalendarDays },
+  { id: "notifications", label: "Notifiche", icon: Bell, phase: "7" },
+  { id: "privacy", label: "Privacy", icon: Shield },
+  { id: "shortcuts", label: "Scorciatoie", icon: Keyboard },
+  { id: "agents", label: "Agenti (MCP)", icon: Bot, phase: "6" },
+  { id: "updates", label: "Aggiornamenti", icon: RefreshCw },
+  { id: "advanced", label: "Avanzate", icon: SlidersHorizontal, phase: "7" },
+  { id: "about", label: "Informazioni", icon: Info },
+];

@@ -1,0 +1,121 @@
+/** An event of the month, of the all-day strip, or among the hours. */
+import { Video } from "lucide-react";
+
+import { cn } from "@/lib/utils";
+
+import type { Calendar, Occurrence } from "./data";
+import { isLong, timeText } from "./time";
+
+/** How an event looks: solid if sure, outlined if the user has not answered yet. */
+function eventStyle(e: Occurrence, color: string, solid = false): React.CSSProperties {
+  const open = e.myAnswer === "needsAction";
+  const maybe = e.myAnswer === "tentative" || e.status === "tentative";
+  const tint = `color-mix(in oklab, ${color} ${solid ? 26 : 18}%, var(--island))`;
+  return {
+    "--event": color,
+    background: open
+      ? "var(--island)"
+      : maybe
+        ? `repeating-linear-gradient(-45deg, ${tint} 0 6px, color-mix(in oklab, ${color} 8%, var(--island)) 6px 12px)`
+        : tint,
+    boxShadow: open ? `inset 0 0 0 1px ${color}` : undefined,
+  } as React.CSSProperties;
+}
+
+function eventLabel(e: Occurrence): string {
+  return `${e.summary || "Senza titolo"}, ${e.allDay ? "tutto il giorno" : timeText(e.start)}`;
+}
+
+type Props = React.ComponentProps<"button"> & {
+  event: Occurrence;
+  calendar: Calendar | undefined;
+  past: boolean;
+};
+
+/** One line: a bar for whole days, a dot and the time for the others. */
+export function EventLine({ event: e, calendar, past, className, style, ...props }: Props) {
+  const color = calendar?.color ?? "var(--muted-foreground)";
+  const bar = isLong(e);
+  return (
+    <button
+      {...props}
+      type="button"
+      data-event
+      aria-label={eventLabel(e)}
+      className={cn(
+        "flex h-5.5 w-full min-w-0 touch-none items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        bar ? "font-medium" : "hover:bg-hover",
+        past && "opacity-60",
+        e.myAnswer === "declined" && "line-through opacity-60",
+        className,
+      )}
+      style={{ ...(bar ? eventStyle(e, color, true) : {}), ...style }}
+    >
+      {!bar && (
+        <span
+          aria-hidden
+          className="size-1.5 shrink-0 rounded-full"
+          style={
+            e.myAnswer === "needsAction"
+              ? { boxShadow: `inset 0 0 0 1.5px ${color}` }
+              : { background: color }
+          }
+        />
+      )}
+      <span className="min-w-0 flex-1 truncate">{e.summary || "Senza titolo"}</span>
+      {!bar && (
+        <span className="shrink-0 text-2xs text-muted-foreground tabular">{timeText(e.start)}</span>
+      )}
+    </button>
+  );
+}
+
+/** A block among the hours; `height` in pixels decides how much it says. */
+export function EventBlock({
+  event: e,
+  calendar,
+  past,
+  height,
+  className,
+  style,
+  children,
+  ...props
+}: Props & { height: number }) {
+  const color = calendar?.color ?? "var(--muted-foreground)";
+  const small = height < 34;
+  return (
+    <button
+      {...props}
+      type="button"
+      data-event
+      aria-label={eventLabel(e)}
+      className={cn(
+        "absolute flex touch-none overflow-hidden rounded-md pl-2 text-left text-xs outline-none before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-(--event) focus-visible:ring-2 focus-visible:ring-ring",
+        small ? "items-center gap-1.5" : "flex-col py-1",
+        past && "opacity-65",
+        e.myAnswer === "declined" && "line-through opacity-60",
+        className,
+      )}
+      style={{ ...eventStyle(e, color), height, ...style }}
+    >
+      <span
+        className={cn(
+          "min-w-0 pr-1.5 leading-4 font-medium",
+          small ? "truncate" : "line-clamp-2 break-words",
+        )}
+      >
+        {e.summary || "Senza titolo"}
+      </span>
+      <span className="flex min-w-0 items-center gap-1 truncate pr-1.5 text-2xs leading-4 text-muted-foreground tabular">
+        <span className="truncate">
+          {small ? timeText(e.start) : `${timeText(e.start)}–${timeText(e.end)}`}
+        </span>
+        {e.conferenceUrl && <Video className="size-3 shrink-0" />}
+      </span>
+      {height > 66 && e.location && (
+        <span className="truncate pr-1.5 text-2xs text-muted-foreground">{e.location}</span>
+      )}
+      {children}
+    </button>
+  );
+}

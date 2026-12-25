@@ -36,7 +36,7 @@ import {
 } from "@/features/accounts/servers";
 import { mailKeys, refreshAccounts } from "@/features/mail/data";
 import type { Account } from "@/features/mail/types";
-import type { AccountServers_Serialize, Protocol } from "@/lib/bindings";
+import type { AccountServers_Serialize, DavServers, Protocol } from "@/lib/bindings";
 import { api } from "@/lib/tauri";
 
 export function ConnectionDialog({ account, onClose }: { account: Account; onClose: () => void }) {
@@ -133,6 +133,7 @@ function Connection({
     <Tabs defaultValue="servers">
       <TabsList>
         <TabsTrigger value="servers">Server</TabsTrigger>
+        {account.provider === "imap" && <TabsTrigger value="dav">Calendari e contatti</TabsTrigger>}
         <TabsTrigger value="diagnostics">Diagnostica</TabsTrigger>
       </TabsList>
       <TabsContent value="servers">
@@ -194,6 +195,9 @@ function Connection({
           </DialogFooter>
         </form>
       </TabsContent>
+      <TabsContent value="dav">
+        <DavFields account={account} />
+      </TabsContent>
       <TabsContent value="diagnostics" className="max-h-[65vh] overflow-y-auto">
         <div className="flex flex-col divide-y">
           {(["imap", "smtp"] as const).map((p) => (
@@ -202,6 +206,76 @@ function Connection({
         </div>
       </TabsContent>
     </Tabs>
+  );
+}
+
+/** Calendars and contacts of a provider that is neither Google nor iCloud: optional. */
+function DavFields({ account }: { account: Account }) {
+  const client = useQueryClient();
+  const saved = useQuery({
+    queryKey: ["accounts", "dav", account.id],
+    queryFn: () => api.calendar.servers(account.id),
+  });
+  const [draft, setDraft] = useState<Partial<DavServers>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const value = { calendars: "", contacts: "", ...saved.data, ...draft };
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.calendar.saveServers(account.id, value);
+      setDraft({});
+      await saved.refetch();
+      for (const key of ["calendar", "contacts", "pim"])
+        void client.invalidateQueries({ queryKey: [key] });
+      toast.success("Indirizzi salvati");
+    } catch (e) {
+      setError(commandErrorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="flex flex-col gap-4 py-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <p className="text-xs text-muted-foreground">
+        Se il tuo provider offre calendari (CalDAV) e contatti (CardDAV), scrivi qui i loro
+        indirizzi: li trovi nelle sue pagine di aiuto. Uso lo stesso nome utente e la stessa
+        password della posta. Lascia vuoto quello che non c'è.
+      </p>
+      {(
+        [
+          ["calendars", "Server dei calendari"],
+          ["contacts", "Server dei contatti"],
+        ] as const
+      ).map(([key, label]) => (
+        <div key={key} className="flex flex-col gap-1.5">
+          <Label htmlFor={`dav-${key}`}>{label}</Label>
+          <Input
+            id={`dav-${key}`}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://dav.esempio.it"
+            disabled={!saved.data}
+            value={value[key]}
+            onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+          />
+        </div>
+      ))}
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      <DialogFooter>
+        <Button type="submit" disabled={busy || !saved.data}>
+          {busy && <Loader2 className="animate-spin" />}
+          {busy ? "Provo il collegamento…" : "Prova e salva"}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
 

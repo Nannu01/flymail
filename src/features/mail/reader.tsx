@@ -29,6 +29,7 @@ import { toast } from "sonner";
 import { AccountBadge } from "@/components/mail/account-mark";
 import { AttachmentCard, AttachmentTile } from "@/components/mail/attachment";
 import { SenderAvatar } from "@/components/mail/sender-avatar";
+import { InviteCard } from "@/features/calendar/invite-card";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -251,6 +252,7 @@ function Toolbar({
         <ToolButton
           label={name("Ricorda dopo…", "snooze")}
           icon={AlarmClock}
+          tone="later"
           onClick={() => setPicker({ kind: "snooze", threads: ids })}
         />
       )}
@@ -258,11 +260,13 @@ function Toolbar({
       <ToolButton
         label={name("Sposta in…", "move")}
         icon={Folder}
+        tone="organize"
         onClick={() => setPicker({ kind: "move", threads: ids })}
       />
       <ToolButton
         label={name("Etichetta…", "label")}
         icon={Tag}
+        tone="organize"
         onClick={() => setPicker({ kind: "label", threads: ids })}
       />
       <ToolButton
@@ -486,6 +490,12 @@ function MessageView({
           </div>
         </div>
       </div>
+
+      {(m.hasCalendarInvite || m.attachments.some((a) => a.kind === "calendar")) && (
+        <div className="pl-[52px]">
+          <InviteCard messageId={m.id} accountId={m.accountId} />
+        </div>
+      )}
 
       <div className="pl-[52px] select-text">
         {body.isLoading ? (

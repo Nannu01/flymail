@@ -407,6 +407,13 @@ export function useMailEvents() {
             action: { label: "Apri la bozza", onClick: () => void openDraft(draftId) },
           });
         }),
+        listen("calendar-changed", () => void client.invalidateQueries({ queryKey: ["calendar"] })),
+        listen("contacts-changed", () => {
+          void client.invalidateQueries({ queryKey: ["contacts"] });
+          // Names and pictures of the recipients' suggestions.
+          void client.invalidateQueries({ queryKey: ["compose", "addresses"] });
+        }),
+        listen("pim-status", () => void client.invalidateQueries({ queryKey: ["pim"] })),
         listen<SyncProgress>("sync-progress", ({ payload }) => {
           client.setQueryData<SyncProgress[]>(mailKeys.sync, (old = []) => {
             const rest = old.filter((p) => p.accountId !== payload.accountId);
@@ -426,7 +433,7 @@ export function useMailEvents() {
 }
 
 /** Reloads everything account-related after adding, editing or removing an account. */
-export function refreshAccounts(client: QueryClient) {
-  void client.invalidateQueries({ queryKey: mailKeys.accounts });
+export function refreshAccounts(client: QueryClient): Promise<void> {
   invalidateMail(client);
+  return client.invalidateQueries({ queryKey: mailKeys.accounts });
 }

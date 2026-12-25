@@ -21,6 +21,8 @@ const SCOPES: { scope: ShortcutScope; hint: string }[] = [
   { scope: "Globale", hint: "Ovunque nell'app." },
   { scope: "Lista", hint: "Sulla conversazione aperta o su quelle selezionate." },
   { scope: "Lettura", hint: "Con una conversazione aperta." },
+  { scope: "Calendario", hint: "Nella sezione Calendario." },
+  { scope: "Contatti", hint: "Nella sezione Contatti." },
   { scope: "Composizione", hint: "Mentre scrivi un messaggio." },
 ];
 

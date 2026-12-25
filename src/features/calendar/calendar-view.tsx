@@ -1,0 +1,177 @@
+/** The calendar section: header, the chosen view and the editor (docs/UI_SPEC.md §10). */
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { useMemo } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { CalendarView as View } from "@/lib/bindings";
+import { useSettings, useUpdateSettings } from "@/lib/settings";
+import { displayKeys, keysFor } from "@/lib/shortcuts";
+
+import { AgendaView } from "./agenda-view";
+import { useCalendars, useEvents } from "./data";
+import { EventEditor } from "./event-editor";
+import { MonthView } from "./month-view";
+import { newEventAt, periodOf, stepOf } from "./navigate";
+import { useNow } from "./now";
+import { Problems } from "./problems";
+import { useCalendar } from "./store";
+import { TimeGrid } from "./time-grid";
+import { capital, monthName, rangeText } from "./time";
+
+const VIEWS: { id: View; label: string }[] = [
+  { id: "day", label: "Giorno" },
+  { id: "week", label: "Settimana" },
+  { id: "month", label: "Mese" },
+  { id: "agenda", label: "Agenda" },
+];
+const FULL_DAY = new Intl.DateTimeFormat("it-IT", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
+export function CalendarSection() {
+  const prefs = useSettings().calendar;
+  const { setCalendar } = useUpdateSettings();
+  const { custom } = useSettings().shortcuts;
+  const day = useCalendar((s) => s.day);
+  const setDay = useCalendar((s) => s.setDay);
+  const editor = useCalendar((s) => s.editor);
+  const startNew = useCalendar((s) => s.startNew);
+  const now = useNow();
+  const view = prefs.view;
+  const days = useMemo(() => periodOf(view, day, prefs), [view, day, prefs]);
+  const first = days[0]!;
+  const last = days.at(-1)!;
+  const { events } = useEvents(first, last);
+  const { calendars } = useCalendars();
+  const byId = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
+  const openDay = (d: Date) => {
+    setDay(d);
+    setCalendar({ view: "day" });
+  };
+  const title =
+    view === "day"
+      ? capital(FULL_DAY.format(day))
+      : view === "week"
+        ? rangeText(first, last)
+        : monthName(day);
+  const key = (id: "calToday" | "calPrevious" | "calNext" | "calNew") => {
+    const k = keysFor(id, custom)[0];
+    return k ? <Kbd>{displayKeys(k)}</Kbd> : null;
+  };
+
+  return (
+    <div className="flex h-full gap-2">
+      <section
+        aria-label="Calendario"
+        className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-island border bg-island shadow-island"
+      >
+        <header
+          data-tauri-drag-region
+          className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-4 pt-3 pb-3"
+        >
+          <h1
+            data-tauri-drag-region
+            className="mr-auto min-w-0 truncate font-display text-xl font-semibold tracking-tight"
+          >
+            {title}
+          </h1>
+          <div className="flex items-center">
+            <Step
+              label="Precedente"
+              hint={key("calPrevious")}
+              onClick={() => setDay(stepOf(view, day, -1))}
+            >
+              <ChevronLeft />
+            </Step>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="sm" onClick={() => setDay(new Date())}>
+                  Oggi
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Torna a oggi {key("calToday")}</TooltipContent>
+            </Tooltip>
+            <Step
+              label="Successivo"
+              hint={key("calNext")}
+              onClick={() => setDay(stepOf(view, day, 1))}
+            >
+              <ChevronRight />
+            </Step>
+          </div>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            size="sm"
+            aria-label="Vista"
+            value={view}
+            onValueChange={(v) => v && setCalendar({ view: v as View })}
+          >
+            {VIEWS.map((v) => (
+              <ToggleGroupItem key={v.id} value={v.id} className="px-3">
+                {v.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="sm"
+                disabled={!calendars.some((c) => !c.readOnly)}
+                onClick={() => startNew(newEventAt(day, prefs))}
+              >
+                <Plus /> Evento
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Nuovo evento {key("calNew")}</TooltipContent>
+          </Tooltip>
+        </header>
+        <Problems what="calendars" />
+        {view === "month" ? (
+          <MonthView day={day} events={events} calendars={byId} now={now} onDay={openDay} />
+        ) : view === "agenda" ? (
+          <AgendaView day={first} events={events} calendars={byId} now={now} />
+        ) : (
+          <TimeGrid days={days} events={events} calendars={byId} now={now} onDay={openDay} />
+        )}
+      </section>
+      {editor && (
+        <EventEditor
+          key={editor.kind === "new" ? `new${editor.key}` : `${editor.id}:${editor.at}`}
+          target={editor}
+        />
+      )}
+    </div>
+  );
+}
+
+function Step({
+  label,
+  hint,
+  onClick,
+  children,
+}: {
+  label: string;
+  hint: React.ReactNode;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick}>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {label} {hint}
+      </TooltipContent>
+    </Tooltip>
+  );
+}

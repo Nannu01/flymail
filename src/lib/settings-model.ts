@@ -4,7 +4,10 @@
  */
 import type {
   AppearanceSettings_Serialize,
+  CalendarSettings_Serialize,
   ComposeSettings,
+  ContactsSettings_Serialize,
+  GeneralSettings_Serialize,
   GestureSettings,
   Shortcut,
   InboxSettings,
@@ -26,7 +29,11 @@ export type Privacy = {
 };
 export type Gestures = Omit<Required<GestureSettings>, "distance"> & { distance: number };
 export type ComposePrefs = Required<ComposeSettings>;
+export type CalendarPrefs = CalendarSettings_Serialize;
 export type AppSettings = {
+  general: GeneralSettings_Serialize;
+  calendar: CalendarPrefs;
+  contacts: ContactsSettings_Serialize;
   appearance: Appearance;
   inbox: Inbox;
   privacy: Privacy;
@@ -39,6 +46,20 @@ export type AppSettings = {
 export const DEFAULT_ACCENT: Accent = { l: 0.55, c: 0.19, h: 260 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  general: { start: "inbox", showHome: true },
+  calendar: {
+    view: "week",
+    weekStart: 1,
+    dayStart: 8,
+    dayEnd: 19,
+    weekends: true,
+    weekNumbers: false,
+    duration: 60,
+    reminder: null,
+    defaultCalendar: null,
+    declined: false,
+  },
+  contacts: { sort: "given" },
   appearance: {
     theme: "system",
     accent: DEFAULT_ACCENT,
@@ -91,6 +112,9 @@ function accent(value: OklchColor | undefined): Accent {
 export function normalizeSettings(s: Partial<Settings_Serialize> | undefined): AppSettings {
   const a = { ...DEFAULT_SETTINGS.appearance, ...(s?.appearance ?? {}) };
   return {
+    general: { ...DEFAULT_SETTINGS.general, ...(s?.general ?? {}) },
+    calendar: { ...DEFAULT_SETTINGS.calendar, ...(s?.calendar ?? {}) },
+    contacts: { ...DEFAULT_SETTINGS.contacts, ...(s?.contacts ?? {}) },
     appearance: {
       ...a,
       accent: accent(s?.appearance?.accent),
