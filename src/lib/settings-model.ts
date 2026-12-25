@@ -3,12 +3,14 @@
  * non-nullable (Rust serializes non-finite floats as null, which never happens after validation).
  */
 import type {
+  AgentSettings_Serialize,
   AppearanceSettings_Serialize,
   CalendarSettings_Serialize,
   ComposeSettings,
   ContactsSettings_Serialize,
   GeneralSettings_Serialize,
   GestureSettings,
+  HomeSettings_Serialize,
   Shortcut,
   InboxSettings,
   OklchColor,
@@ -30,10 +32,13 @@ export type Privacy = {
 export type Gestures = Omit<Required<GestureSettings>, "distance"> & { distance: number };
 export type ComposePrefs = Required<ComposeSettings>;
 export type CalendarPrefs = CalendarSettings_Serialize;
+export type HomePrefs = HomeSettings_Serialize;
 export type AppSettings = {
   general: GeneralSettings_Serialize;
   calendar: CalendarPrefs;
   contacts: ContactsSettings_Serialize;
+  home: HomePrefs;
+  agents: AgentSettings_Serialize;
   appearance: Appearance;
   inbox: Inbox;
   privacy: Privacy;
@@ -60,6 +65,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
     declined: false,
   },
   contacts: { sort: "given" },
+  home: {
+    layout: "columns",
+    cards: [
+      { card: "mail", shown: true },
+      { card: "calendar", shown: true },
+      { card: "starred", shown: true },
+      { card: "reminders", shown: true },
+      { card: "counters", shown: true },
+    ],
+    rows: 10,
+    light: "sky",
+    dark: "sky",
+  },
   appearance: {
     theme: "system",
     accent: DEFAULT_ACCENT,
@@ -72,6 +90,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     readingPane: "right",
     sidebarCollapsed: false,
     reduceMotion: false,
+    darkMail: true,
   },
   inbox: { layout: "sections", perSection: 5, readGroup: true },
   privacy: {
@@ -95,6 +114,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     externalWarning: false,
   },
   shortcuts: { custom: [] },
+  agents: { http: true, port: 47833, approvalMinutes: 5, keepRunning: false },
 };
 
 function num(value: number | null | undefined, fallback: number): number {
@@ -115,6 +135,8 @@ export function normalizeSettings(s: Partial<Settings_Serialize> | undefined): A
     general: { ...DEFAULT_SETTINGS.general, ...(s?.general ?? {}) },
     calendar: { ...DEFAULT_SETTINGS.calendar, ...(s?.calendar ?? {}) },
     contacts: { ...DEFAULT_SETTINGS.contacts, ...(s?.contacts ?? {}) },
+    agents: { ...DEFAULT_SETTINGS.agents, ...(s?.agents ?? {}) },
+    home: { ...DEFAULT_SETTINGS.home, ...(s?.home ?? {}) },
     appearance: {
       ...a,
       accent: accent(s?.appearance?.accent),

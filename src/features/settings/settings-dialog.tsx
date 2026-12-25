@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   Select,
@@ -13,6 +14,7 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { AgentsSection } from "@/features/agents/agents-section";
 import { useMail } from "@/features/mail/store";
 import { AccountsSection } from "@/features/settings/accounts-section";
 import { CalendarSection } from "@/features/settings/calendar-section";
@@ -22,6 +24,7 @@ import { GesturesSection } from "@/features/settings/gestures-section";
 import { InboxSection } from "@/features/settings/inbox-section";
 import { PrivacySection } from "@/features/settings/privacy-section";
 import { Row } from "@/features/settings/row";
+import { HomeSection } from "@/features/settings/home-section";
 import { SECTIONS, type SectionId } from "@/features/settings/sections";
 import { ShortcutsSection } from "@/features/settings/shortcuts-section";
 import { SignaturesSection } from "@/features/settings/signatures-section";
@@ -81,6 +84,7 @@ export function SettingsDialog() {
           {section === "general" && <GeneralSection />}
           {section === "calendar" && <CalendarSection />}
           {section === "appearance" && <AppearanceSection />}
+          {section === "home" && <HomeSection />}
           {section === "accounts" && <AccountsSection />}
           {section === "inbox" && <InboxSection />}
           {section === "gestures" && <GesturesSection />}
@@ -89,6 +93,7 @@ export function SettingsDialog() {
           {section === "templates" && <TemplatesSection />}
           {section === "privacy" && <PrivacySection />}
           {section === "shortcuts" && <ShortcutsSection />}
+          {section === "agents" && <AgentsSection />}
           {section === "updates" && <UpdatesSection />}
           {section === "about" && <AboutSection />}
           {current.phase && (
@@ -216,6 +221,15 @@ function AppearanceSection() {
       </div>
 
       <div className="border-t">
+        <Row label="Home" hint="Disposizione, sezioni e sfondi per il tema chiaro e quello scuro.">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => useMail.getState().setSettingsOpen(true, "home")}
+          >
+            Personalizza
+          </Button>
+        </Row>
         <Row label="Densità" hint="Righe più alte con anteprima, o più compatte su una riga.">
           <ToggleGroup
             type="single"
@@ -321,6 +335,17 @@ function AppearanceSection() {
             id="collapsed"
             checked={a.sidebarCollapsed}
             onCheckedChange={(sidebarCollapsed) => setAppearance({ sidebarCollapsed })}
+          />
+        </Row>
+        <Row
+          label="Adatta le mail al tema scuro"
+          hint="Gli sfondi bianchi diventano scuri. In ogni messaggio puoi tornare ai colori originali."
+          htmlFor="dark-mail"
+        >
+          <Switch
+            id="dark-mail"
+            checked={a.darkMail}
+            onCheckedChange={(darkMail) => setAppearance({ darkMail })}
           />
         </Row>
         <Row label="Riduci animazioni" hint="Le transizioni diventano immediate." htmlFor="motion">

@@ -5,6 +5,7 @@
 import { Channel } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
+import { mockAgents } from "@/features/agents/mock-agents";
 import { mockCompose } from "@/features/compose/mock-compose";
 import { mockServers } from "@/features/accounts/mock-servers";
 import { mockCalendar } from "@/features/calendar/mock-calendar";
@@ -13,6 +14,13 @@ import { mockMail } from "@/features/mail/mock-backend";
 import {
   commands,
   type Account_Serialize,
+  type ActivityFilter_Serialize,
+  type AgentCall_Serialize,
+  type AgentProfile_Serialize,
+  type Approval_Serialize,
+  type FreshToken,
+  type ProfileSettings,
+  type ServerStatus_Serialize,
   type AccountServers_Serialize,
   type ConnectOutcome_Serialize,
   type Discovered_Serialize,
@@ -33,6 +41,7 @@ import {
   type Occurrence_Serialize,
   type PimStatus_Serialize,
   type Scope,
+  type Services,
   type AppInfo,
   type CommandError,
   type InstallProgress_Deserialize,
@@ -165,6 +174,12 @@ export const api = {
     },
     async syncNow(account: number | null = null): Promise<void> {
       if (isTauri) await commands.syncNow(account);
+    },
+    /** Waits for the end; the accounts it did not work for. */
+    async refresh(account: number | null): Promise<number[]> {
+      if (isTauri) return commands.refreshMail(account);
+      await new Promise((r) => setTimeout(r, 1200));
+      return [];
     },
     async saveAttachment(id: number, force = false): Promise<SaveOutcome> {
       if (!isTauri) return { outcome: "cancelled" };
@@ -397,6 +412,51 @@ export const api = {
     },
   },
 
+  agents: {
+    async server(): Promise<ServerStatus_Serialize> {
+      return isTauri ? commands.agentServer() : mockAgents.server();
+    },
+    async profiles(): Promise<AgentProfile_Serialize[]> {
+      return isTauri ? commands.listAgentProfiles() : mockAgents.profiles();
+    },
+    /** The only time the token is seen. */
+    async create(settings: ProfileSettings): Promise<FreshToken> {
+      return isTauri ? commands.createAgentProfile(settings) : mockAgents.create(settings);
+    },
+    async save(id: number, settings: ProfileSettings): Promise<void> {
+      if (isTauri) await commands.saveAgentProfile(id, settings);
+      else mockAgents.save(id, settings);
+    },
+    async rotate(id: number): Promise<FreshToken> {
+      return isTauri ? commands.rotateAgentToken(id) : mockAgents.rotate(id);
+    },
+    async revoke(id: number): Promise<void> {
+      if (isTauri) await commands.revokeAgentProfile(id);
+      else mockAgents.revoke(id);
+    },
+    async suspend(id: number, suspended: boolean): Promise<void> {
+      if (isTauri) await commands.setAgentSuspended(id, suspended);
+      else mockAgents.suspend(id, suspended);
+    },
+    async stop(): Promise<void> {
+      if (isTauri) await commands.stopAgents();
+      else mockAgents.stop();
+    },
+    async approvals(): Promise<Approval_Serialize[]> {
+      return isTauri ? commands.listApprovals() : mockAgents.approvals();
+    },
+    /** False if the agent no longer waits. */
+    async decide(id: number, approved: boolean): Promise<boolean> {
+      return isTauri ? commands.decideApproval(id, approved) : mockAgents.decide(id);
+    },
+    async activity(filter: ActivityFilter_Serialize): Promise<AgentCall_Serialize[]> {
+      return isTauri ? commands.agentActivity(filter) : mockAgents.activity(filter);
+    },
+    async undo(id: number): Promise<boolean> {
+      return isTauri ? commands.undoAgentCall(id) : mockAgents.undo(id);
+    },
+  },
+
   accounts: {
     async googleClient(): Promise<GoogleClientInfo_Serialize> {
       if (isTauri) return commands.googleClientInfo();
@@ -419,11 +479,13 @@ export const api = {
       account: number | null,
       label: string,
       color: string,
+      /** `null` keeps what the account uses now. */
+      services: Services | null,
     ): Promise<Account_Serialize> {
-      if (isTauri) return commands.connectGoogle(account, label, color);
+      if (isTauri) return commands.connectGoogle(account, label, color, services);
       await new Promise((r) => setTimeout(r, 1200));
       const accounts = await mockMail.listAccounts();
-      return accounts[0]!;
+      return { ...accounts[0]!, ...(services && { services }) };
     },
     async cancelGoogle(): Promise<void> {
       if (isTauri) await commands.cancelGoogleAuth();
@@ -441,6 +503,10 @@ export const api = {
     async setPhoto(id: number, data: string): Promise<Account_Serialize> {
       if (isTauri) return commands.setAccountPhoto(id, data);
       return mockMail.updateAccount(id, { icon: "photo", photo: `data:image/*;base64,${data}` });
+    },
+    async setServices(id: number, services: Services): Promise<Account_Serialize> {
+      if (isTauri) return commands.setAccountServices(id, services);
+      return mockMail.updateAccount(id, { services });
     },
     async order(ids: number[]): Promise<void> {
       if (isTauri) await commands.orderAccounts(ids);

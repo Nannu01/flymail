@@ -4,6 +4,7 @@ import {
   Bot,
   CalendarDays,
   Hand,
+  House,
   Inbox,
   Info,
   Keyboard,
@@ -22,6 +23,7 @@ import {
 export type SectionId =
   | "general"
   | "appearance"
+  | "home"
   | "accounts"
   | "inbox"
   | "gestures"
@@ -40,6 +42,7 @@ export type SectionId =
 export const SECTIONS: { id: SectionId; label: string; icon: LucideIcon; phase?: string }[] = [
   { id: "general", label: "Generale", icon: Settings2 },
   { id: "appearance", label: "Aspetto", icon: Palette },
+  { id: "home", label: "Home", icon: House },
   { id: "accounts", label: "Account", icon: UserRound },
   { id: "inbox", label: "Posta in arrivo", icon: Inbox },
   { id: "gestures", label: "Gesti", icon: Hand },
@@ -50,7 +53,7 @@ export const SECTIONS: { id: SectionId; label: string; icon: LucideIcon; phase?:
   { id: "notifications", label: "Notifiche", icon: Bell, phase: "7" },
   { id: "privacy", label: "Privacy", icon: Shield },
   { id: "shortcuts", label: "Scorciatoie", icon: Keyboard },
-  { id: "agents", label: "Agenti (MCP)", icon: Bot, phase: "6" },
+  { id: "agents", label: "Agenti (MCP)", icon: Bot },
   { id: "updates", label: "Aggiornamenti", icon: RefreshCw },
   { id: "advanced", label: "Avanzate", icon: SlidersHorizontal, phase: "7" },
   { id: "about", label: "Informazioni", icon: Info },

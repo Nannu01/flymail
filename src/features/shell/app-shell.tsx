@@ -2,6 +2,8 @@ import { useCallback, useEffect } from "react";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { AccountWizard } from "@/features/accounts/account-wizard";
+import { ApprovalDialog } from "@/features/agents/approval-dialog";
+import { useAgentEvents } from "@/features/agents/data";
 import { CalendarSection } from "@/features/calendar/calendar-view";
 import { ScopeDialog } from "@/features/calendar/scope-dialog";
 import { Commander } from "@/features/command/commander";
@@ -25,6 +27,7 @@ import { useGlobalShortcuts } from "./shortcuts";
 export function AppShell() {
   useGlobalShortcuts();
   useMailEvents();
+  useAgentEvents();
   useStartSection();
   const section = useMail((s) => s.section);
   const setSettingsOpen = useMail((s) => s.setSettingsOpen);
@@ -46,6 +49,7 @@ export function AppShell() {
       <Commander />
       <SettingsDialog />
       <AccountWizard />
+      <ApprovalDialog />
     </div>
   );
 }

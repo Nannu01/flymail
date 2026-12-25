@@ -20,6 +20,7 @@ import {
   MessagesSquare,
   Moon,
   OctagonAlert,
+  OctagonX,
   PanelLeft,
   Pencil,
   PenLine,
@@ -47,6 +48,7 @@ import { toast } from "sonner";
 
 import { AccountBubble } from "@/components/mail/account-mark";
 import { SenderAvatar } from "@/components/mail/sender-avatar";
+import { useProfiles, useStopAgents } from "@/features/agents/data";
 import { useCalendars, type Occurrence } from "@/features/calendar/data";
 import { keyOfEvent, useCalendar } from "@/features/calendar/store";
 import { daysOf, whenText } from "@/features/calendar/time";
@@ -58,7 +60,7 @@ import { useContactsUi, usePeople } from "@/features/contacts/data";
 import { searchPeople } from "@/features/contacts/people";
 import { useMailActions } from "@/features/mail/actions";
 import { CATEGORY_INFO, CATEGORY_ORDER } from "@/features/mail/categories";
-import { invalidateMail, useAccounts, useFolders } from "@/features/mail/data";
+import { invalidateMail, useMailAccounts, useFolders } from "@/features/mail/data";
 import { snoozeChoices, snoozeWhen } from "@/features/mail/snooze";
 import { useMail } from "@/features/mail/store";
 import { SECTIONS as SETTINGS } from "@/features/settings/sections";
@@ -80,12 +82,14 @@ export function useCommands(
   const run = useAppActions();
   const actions = useMailActions();
   const section = useMail((s) => s.section);
-  const { accounts } = useAccounts();
+  const { accounts } = useMailAccounts();
   const folders = useFolders();
   const templates = useTemplates();
   const { people } = usePeople();
   const { calendars } = useCalendars();
   const { setAppearance } = useUpdateSettings();
+  const stopAgents = useStopAgents();
+  const hasAgents = (useProfiles().data ?? []).some((p) => !p.suspended);
   const selectedContact = useContactsUi((s) => s.selected);
 
   const groups = useMemo((): CommandGroup[] => {
@@ -283,6 +287,18 @@ export function useCommands(
             void api.calendar.syncNow();
           },
         },
+        ...(hasAgents
+          ? [
+              {
+                id: "stop-agents",
+                label: "Interrompi tutti gli agenti",
+                icon: OctagonX,
+                tone: "var(--destructive)",
+                words: "mcp claude ferma emergenza",
+                run: stopAgents,
+              },
+            ]
+          : []),
         act("settings", Settings, { words: "preferenze" }),
         act("sidebar", PanelLeft, { label: "Mostra o comprimi la barra laterale" }),
         act("help", Keyboard),
@@ -341,6 +357,8 @@ export function useCommands(
     client,
     section,
     accounts,
+    hasAgents,
+    stopAgents,
     folders,
     templates,
     people,

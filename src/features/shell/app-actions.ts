@@ -1,12 +1,12 @@
 /** Everything a shortcut or the commander can do. */
 import { useMemo } from "react";
 
-import { newEventAt, stepOf } from "@/features/calendar/navigate";
+import { newEventAt } from "@/features/calendar/navigate";
 import { useCalendar } from "@/features/calendar/store";
 import { startCompose } from "@/features/compose/store";
 import { showMessagesOf, useContactsUi, usePeople } from "@/features/contacts/data";
 import { useMailActions } from "@/features/mail/actions";
-import { useAccounts, useFolders } from "@/features/mail/data";
+import { useMailAccounts, useFolders } from "@/features/mail/data";
 import { listController, readerController } from "@/features/mail/list-controller";
 import { useMail } from "@/features/mail/store";
 import type { FolderRole } from "@/features/mail/types";
@@ -26,7 +26,7 @@ export function useAppActions(): (id: ShortcutId) => boolean {
   const { appearance, calendar } = useSettings();
   const { setAppearance, setCalendar } = useUpdateSettings();
   const actions = useMailActions();
-  const { accounts } = useAccounts();
+  const { accounts } = useMailAccounts();
   const folders = useFolders();
   const { people } = usePeople();
 
@@ -181,11 +181,9 @@ export function useAppActions(): (id: ShortcutId) => boolean {
           setDay(new Date());
           return true;
         case "calPrevious":
-        case "calNext": {
-          const by = id === "calNext" ? 1 : -1;
-          setDay(stepOf(calendar.view, useCalendar.getState().day, by));
+        case "calNext":
+          useCalendar.getState().step(calendar.view, id === "calNext" ? 1 : -1);
           return true;
-        }
         case "calDay":
         case "calWeek":
         case "calMonth":

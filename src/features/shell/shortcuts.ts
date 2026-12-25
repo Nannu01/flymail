@@ -1,7 +1,7 @@
 /** Runs the keyboard shortcuts (docs/UI_SPEC.md §16); the list is in `lib/shortcuts.ts`. */
 import { useEffect, useMemo } from "react";
 
-import { useAccounts, useFolders } from "@/features/mail/data";
+import { useMailAccounts, useFolders } from "@/features/mail/data";
 import { useMail, type Section } from "@/features/mail/store";
 import { useSettings } from "@/lib/settings";
 import { keyOf, SHORTCUTS, shortcutMap, type ShortcutScope } from "@/lib/shortcuts";
@@ -50,7 +50,7 @@ const HEARD_IN: Partial<Record<ShortcutScope, Section>> = {
 export function useGlobalShortcuts() {
   const { shortcuts } = useSettings();
   const run = useAppActions();
-  const { accounts } = useAccounts();
+  const { accounts } = useMailAccounts();
   const folders = useFolders();
   const map = useMemo(() => shortcutMap(shortcuts.custom), [shortcuts.custom]);
 
@@ -101,7 +101,9 @@ export function useGlobalShortcuts() {
         return scope === "Globale" || HEARD_IN[scope] === section;
       });
       if (ids.length > 0) {
-        if (ONLY_IN_LIST.has(pressed) && !inList(target)) return;
+        // In the calendar nothing else uses the arrows, whatever was clicked last.
+        const free = section === "calendar" && /^arrow(left|right)$/.test(pressed);
+        if (ONLY_IN_LIST.has(pressed) && !free && !inList(target)) return;
         if (ids.some(run)) e.preventDefault();
         return;
       }

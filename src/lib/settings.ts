@@ -36,6 +36,14 @@ export function useUpdateSettings() {
       mutation.mutate({ ...current(), appearance: { ...current().appearance, ...patch } }),
     setGeneral: (patch: Partial<AppSettings["general"]>) =>
       mutation.mutate({ ...current(), general: { ...current().general, ...patch } }),
+    setHome: (patch: Partial<AppSettings["home"]>) =>
+      mutation.mutate({ ...current(), home: { ...current().home, ...patch } }),
+    setAgents: (patch: Partial<AppSettings["agents"]>) =>
+      mutation.mutate(
+        { ...current(), agents: { ...current().agents, ...patch } },
+        // The server started or stopped.
+        { onSettled: () => void client.invalidateQueries({ queryKey: ["agents", "server"] }) },
+      ),
     setCalendar: (patch: Partial<AppSettings["calendar"]>) =>
       mutation.mutate({ ...current(), calendar: { ...current().calendar, ...patch } }),
     setContacts: (patch: Partial<AppSettings["contacts"]>) =>

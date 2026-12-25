@@ -28,10 +28,11 @@ import { AccountBubble } from "@/components/mail/account-mark";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { AgentIndicator } from "@/features/agents/indicator";
 import { CalendarSidebar } from "@/features/calendar/calendar-sidebar";
 import { startCompose } from "@/features/compose/store";
 import { ContactsSidebar } from "@/features/contacts/contacts-sidebar";
-import { useAccounts, useFolders, useSyncProgress } from "@/features/mail/data";
+import { useAccounts, useFolders, useMailAccounts, useSyncProgress } from "@/features/mail/data";
 import { useMail, type Section } from "@/features/mail/store";
 import type { Account, Folder, FolderRole } from "@/features/mail/types";
 import { accountColorCss } from "@/lib/colors";
@@ -97,7 +98,7 @@ export function Sidebar() {
   const setSection = useMail((s) => s.setSection);
   const setSettingsOpen = useMail((s) => s.setSettingsOpen);
   const openWizard = useMail((s) => s.openWizard);
-  const { accounts } = useAccounts();
+  const { accounts } = useMailAccounts();
   const folders = useFolders();
   const folderId = useMail((s) => s.folderId);
   const { custom } = useSettings().shortcuts;
@@ -216,6 +217,8 @@ export function Sidebar() {
         )}
       </div>
 
+      <AgentIndicator collapsed={collapsed} />
+
       <div
         className={cn(
           "flex shrink-0 items-center gap-2 border-t px-3 py-2",
@@ -328,7 +331,7 @@ function FolderItem({ folder, account }: { folder: Folder; account?: Account }) 
 
 function MailNav() {
   const folders = useFolders();
-  const { accounts } = useAccounts();
+  const { accounts } = useMailAccounts();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const unified = folders.filter((f) => f.accountId === null);
 
@@ -385,7 +388,7 @@ function MailNav() {
 
 function CollapsedMailNav() {
   const folders = useFolders();
-  const { accounts } = useAccounts();
+  const { accounts } = useMailAccounts();
   const folderId = useMail((s) => s.folderId);
   const setFolder = useMail((s) => s.setFolder);
   const unifiedInbox = folders.find((f) => f.key === "all:inbox");
