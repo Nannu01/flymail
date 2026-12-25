@@ -17,6 +17,9 @@ const account = (id: number, label: string): Account => ({
   signatureNew: null,
   signatureReply: null,
   legacy: false,
+  icon: "auto",
+  photo: null,
+  providerPhoto: null,
 });
 
 const folder = (

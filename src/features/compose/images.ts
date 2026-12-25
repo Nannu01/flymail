@@ -2,7 +2,7 @@
 import type { Editor } from "@tiptap/core";
 import { toast } from "sonner";
 
-import { readFile } from "./data";
+import { readFile } from "@/lib/files";
 
 /** Wider pictures only make the message heavier. */
 const MAX_IMAGE_WIDTH = 1600;

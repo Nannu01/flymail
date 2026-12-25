@@ -319,7 +319,7 @@ function AppearanceStep({ account, onDone }: { account: Account; onDone: () => v
   const save = async () => {
     setBusy(true);
     try {
-      await api.accounts.update(account.id, label, color);
+      await api.accounts.update(account.id, label, color, account.icon);
       refreshAccounts(client);
       toast.success(`${label.trim()} collegato`, {
         description: "Sto scaricando tutta la posta, a partire dai messaggi recenti.",

@@ -7,6 +7,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { mockCompose } from "@/features/compose/mock-compose";
 import { mockServers } from "@/features/accounts/mock-servers";
+import { mockCalendar } from "@/features/calendar/mock-calendar";
+import { mockContacts } from "@/features/contacts/mock-contacts";
 import { mockMail } from "@/features/mail/mock-backend";
 import {
   commands,
@@ -19,6 +21,18 @@ import {
   type Protocol,
   type ServerConfig_Serialize,
   type Address_Serialize,
+  type AddressBook,
+  type Answer,
+  type Calendar_Serialize,
+  type ContactFields_Serialize,
+  type Contact_Serialize,
+  type DavServers,
+  type EventDetail_Serialize,
+  type EventFields_Serialize,
+  type Invite_Serialize,
+  type Occurrence_Serialize,
+  type PimStatus_Serialize,
+  type Scope,
   type AppInfo,
   type CommandError,
   type InstallProgress_Deserialize,
@@ -299,6 +313,90 @@ export const api = {
     },
   },
 
+  calendar: {
+    async list(): Promise<Calendar_Serialize[]> {
+      return isTauri ? commands.listCalendars() : mockCalendar.list();
+    },
+    async set(id: number, visible: boolean, color: string | null): Promise<void> {
+      if (isTauri) await commands.setCalendar(id, visible, color);
+      else mockCalendar.set(id, visible, color);
+    },
+    /** Days without a time are in UTC: ask for a day more on each side. */
+    async events(from: number, to: number): Promise<Occurrence_Serialize[]> {
+      return isTauri ? commands.listEvents(from, to) : mockCalendar.events(from, to);
+    },
+    async search(text: string): Promise<Occurrence_Serialize[]> {
+      return isTauri ? commands.searchEvents(text) : mockCalendar.search(text);
+    },
+    async event(id: number, at: number | null): Promise<EventDetail_Serialize> {
+      return isTauri ? commands.getEvent(id, at) : mockCalendar.event(id, at);
+    },
+    async create(calendar: number, fields: EventFields_Serialize): Promise<number> {
+      return isTauri
+        ? commands.createEvent(calendar, fields)
+        : mockCalendar.create(calendar, fields);
+    },
+    async update(
+      id: number,
+      at: number | null,
+      scope: Scope,
+      fields: EventFields_Serialize,
+      calendar: number,
+    ): Promise<number> {
+      return isTauri
+        ? commands.updateEvent(id, at, scope, fields, calendar)
+        : mockCalendar.update(id, at, scope, fields, calendar);
+    },
+    async remove(id: number, at: number | null, scope: Scope): Promise<void> {
+      if (isTauri) await commands.deleteEvent(id, at, scope);
+      else mockCalendar.remove(id, at, scope);
+    },
+    async respond(id: number, at: number | null, scope: Scope, answer: Answer): Promise<void> {
+      if (isTauri) await commands.respondEvent(id, at, scope, answer);
+      else mockCalendar.respond(id, answer);
+    },
+    async invite(message: number): Promise<Invite_Serialize | null> {
+      return isTauri ? commands.messageInvite(message) : mockCalendar.invite(message);
+    },
+    /** `calendar` is where to keep the event if the account has none that receives it. */
+    async respondInvite(message: number, answer: Answer, calendar: number | null): Promise<void> {
+      if (isTauri) await commands.respondInvite(message, answer, calendar);
+      else mockCalendar.respondInvite(message, answer);
+    },
+    async addInvite(message: number, calendar: number): Promise<void> {
+      if (isTauri) await commands.addInvite(message, calendar);
+      else mockCalendar.addInvite(message, calendar);
+    },
+    async status(): Promise<PimStatus_Serialize[]> {
+      return isTauri ? commands.pimStatus() : [];
+    },
+    async syncNow(): Promise<void> {
+      if (isTauri) await commands.pimSyncNow();
+    },
+    async servers(account: number): Promise<DavServers> {
+      return isTauri ? commands.davServers(account) : { calendars: "", contacts: "" };
+    },
+    async saveServers(account: number, servers: DavServers): Promise<void> {
+      if (isTauri) await commands.saveDavServers(account, servers);
+    },
+  },
+
+  contacts: {
+    async books(): Promise<AddressBook[]> {
+      return isTauri ? commands.listAddressBooks() : mockContacts.books();
+    },
+    async list(): Promise<Contact_Serialize[]> {
+      return isTauri ? commands.listContacts() : mockContacts.list();
+    },
+    async save(id: number | null, book: number, fields: ContactFields_Serialize): Promise<number> {
+      return isTauri ? commands.saveContact(id, book, fields) : mockContacts.save(id, book, fields);
+    },
+    async remove(id: number): Promise<void> {
+      if (isTauri) await commands.deleteContact(id);
+      else mockContacts.remove(id);
+    },
+  },
+
   accounts: {
     async googleClient(): Promise<GoogleClientInfo_Serialize> {
       if (isTauri) return commands.googleClientInfo();
@@ -330,9 +428,23 @@ export const api = {
     async cancelGoogle(): Promise<void> {
       if (isTauri) await commands.cancelGoogleAuth();
     },
-    async update(id: number, label: string, color: string): Promise<Account_Serialize> {
-      if (isTauri) return commands.updateAccount(id, label, color);
-      return mockMail.updateAccount(id, label, color);
+    async update(
+      id: number,
+      label: string,
+      color: string,
+      icon: string,
+    ): Promise<Account_Serialize> {
+      if (isTauri) return commands.updateAccount(id, label, color, icon);
+      return mockMail.updateAccount(id, { label, color, icon });
+    },
+    /** `data` is the picture in base64. */
+    async setPhoto(id: number, data: string): Promise<Account_Serialize> {
+      if (isTauri) return commands.setAccountPhoto(id, data);
+      return mockMail.updateAccount(id, { icon: "photo", photo: `data:image/*;base64,${data}` });
+    },
+    async order(ids: number[]): Promise<void> {
+      if (isTauri) await commands.orderAccounts(ids);
+      else await mockMail.orderAccounts(ids);
     },
     async remove(id: number): Promise<void> {
       if (isTauri) await commands.removeAccount(id);

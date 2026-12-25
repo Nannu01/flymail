@@ -93,6 +93,18 @@ export const mockServers = {
           found: null,
         },
       };
+    if (input.imap.host.includes("alice"))
+      return {
+        account: null,
+        problem: {
+          protocol: "imap",
+          kind: "notAllowed",
+          message:
+            "TIM permette di leggere questa casella con un programma di posta solo da una rete TIM.",
+          probe: null,
+          found: null,
+        },
+      };
     if (input.password === "sbagliata")
       return {
         account: null,

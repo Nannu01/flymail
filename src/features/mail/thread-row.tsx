@@ -465,7 +465,7 @@ function RowActions({
     can.snooze && {
       label: "Ricorda dopo…",
       icon: AlarmClock,
-      tone: "primary" as const,
+      tone: "later" as const,
       run: () => setPicker({ kind: "snooze", threads: [t.id] }),
     },
     {

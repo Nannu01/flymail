@@ -111,7 +111,11 @@ export const commands = {
 	connectGoogle: (account: Id | null, label: string, color: string, options?: InvokeOptions) => __TAURI_INVOKE<Account_Serialize>("connect_google", { account, label, color }, options),
 	/**  Stops the consent in progress (the browser tab stays open; Google's answer is ignored). */
 	cancelGoogleAuth: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_google_auth", undefined, options),
-	updateAccount: (id: Id, label: string, color: string, options?: InvokeOptions) => __TAURI_INVOKE<Account_Serialize>("update_account", { id, label, color }, options),
+	updateAccount: (id: Id, label: string, color: string, icon: string, options?: InvokeOptions) => __TAURI_INVOKE<Account_Serialize>("update_account", { id, label, color, icon }, options),
+	/**  Uses a picture of the user's for an account. `data` is the file in base64. */
+	setAccountPhoto: (id: Id, data: string, options?: InvokeOptions) => __TAURI_INVOKE<Account_Serialize>("set_account_photo", { id, data }, options),
+	/**  The order of the accounts everywhere: sidebar, settings, ⌘1…9. */
+	orderAccounts: (ids: Id[], options?: InvokeOptions) => __TAURI_INVOKE<null>("order_accounts", { ids }, options),
 	/**  Removes the account, its cached mail and its keychain entries. Nothing changes on the server. */
 	removeAccount: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_account", { id }, options),
 	/**  Finds the servers of an address. Only its domain leaves the computer. */
@@ -133,6 +137,49 @@ export const commands = {
 	 *  server now has yet another one, nothing is accepted.
 	 */
 	acceptServerKey: (id: Id, protocol: Protocol, key: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("accept_server_key", { id, protocol, key }, options),
+	listCalendars: (options?: InvokeOptions) => __TAURI_INVOKE<Calendar_Serialize[]>("list_calendars", undefined, options),
+	/**  Shows or hides a calendar, and gives it a color of the user's (`#rrggbb`). */
+	setCalendar: (id: Id, visible: boolean, color: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_calendar", { id, visible, color }, options),
+	/**
+	 *  Events of the visible calendars from `from` to `to` (milliseconds). Days without a time
+	 *  are in UTC: ask for a little more than what is shown.
+	 */
+	listEvents: (from: Millis, to: Millis, options?: InvokeOptions) => __TAURI_INVOKE<Occurrence_Serialize[]>("list_events", { from, to }, options),
+	/**  Finds events by title, place, notes or guests: the next ones first, then the past ones. */
+	searchEvents: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<Occurrence_Serialize[]>("search_events", { text }, options),
+	getEvent: (id: Id, at: Millis | null, options?: InvokeOptions) => __TAURI_INVOKE<EventDetail_Serialize>("get_event", { id, at }, options),
+	/**  Creates an event. Returns its id. */
+	createEvent: (calendar: Id, fields: EventFields_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Id>("create_event", { calendar, fields }, options),
+	/**
+	 *  Changes an event, or part of a repeating one, and the calendar it is in (all of it).
+	 *  Returns the event to show afterwards.
+	 */
+	updateEvent: (id: Id, at: Millis | null, scope: Scope, fields: EventFields_Deserialize, calendar: Id, options?: InvokeOptions) => __TAURI_INVOKE<Id>("update_event", { id, at, scope, fields, calendar }, options),
+	deleteEvent: (id: Id, at: Millis | null, scope: Scope, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_event", { id, at, scope }, options),
+	respondEvent: (id: Id, at: Millis | null, scope: Scope, answer: Answer, options?: InvokeOptions) => __TAURI_INVOKE<null>("respond_event", { id, at, scope, answer }, options),
+	/**  The invitation in a message, if there is one. */
+	messageInvite: (message: Id, options?: InvokeOptions) => __TAURI_INVOKE<Invite_Serialize | null>("message_invite", { message }, options),
+	/**
+	 *  Answers the invitation in a message: through the calendar if the event is there and its
+	 *  server tells who invited, otherwise by mail. `calendar` is where to keep the event if the
+	 *  account has no calendar that receives the invitations.
+	 */
+	respondInvite: (message: Id, answer: Answer, calendar: Id | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("respond_invite", { message, answer, calendar }, options),
+	/**  Keeps a copy of the event of an invitation in a calendar. */
+	addInvite: (message: Id, calendar: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("add_invite", { message, calendar }, options),
+	pimStatus: (options?: InvokeOptions) => __TAURI_INVOKE<PimStatus_Serialize[]>("pim_status", undefined, options),
+	/**  Looks for changes in calendars and contacts at once. */
+	pimSyncNow: (options?: InvokeOptions) => __TAURI_INVOKE<void>("pim_sync_now", undefined, options),
+	/**  Addresses of the calendars and contacts of an IMAP account; empty if it has none. */
+	davServers: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<DavServers>("dav_servers", { id }, options),
+	/**  Checks the addresses with the account's own user name and password, then saves them. */
+	saveDavServers: (id: Id, servers: DavServers, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_dav_servers", { id, servers }, options),
+	listAddressBooks: (options?: InvokeOptions) => __TAURI_INVOKE<AddressBook[]>("list_address_books", undefined, options),
+	/**  Every contact: the interface sorts and searches them in memory. */
+	listContacts: (options?: InvokeOptions) => __TAURI_INVOKE<Contact_Serialize[]>("list_contacts", undefined, options),
+	/**  Saves a contact, new in `book` if `id` is missing. Returns its id. */
+	saveContact: (id: Id | null, book: Id, fields: ContactFields_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Id>("save_contact", { id, book, fields }, options),
+	deleteContact: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_contact", { id }, options),
 };
 
 /* Types */
@@ -169,6 +216,11 @@ export type Account_Deserialize = {
 	signatureReply?: Id | null,
 	/**  A server of this account uses the legacy TLS mode. */
 	legacy: boolean,
+	/**  `auto`, `letter`, `photo` or `icon:<name>`. */
+	icon: string,
+	/**  Pictures as `data:` URLs: the user's own, and the provider's (Google, iCloud). */
+	photo?: string | null,
+	providerPhoto?: string | null,
 };
 
 export type Account_Serialize = {
@@ -187,10 +239,22 @@ export type Account_Serialize = {
 	signatureReply: Id | null,
 	/**  A server of this account uses the legacy TLS mode. */
 	legacy: boolean,
+	/**  `auto`, `letter`, `photo` or `icon:<name>`. */
+	icon: string,
+	/**  Pictures as `data:` URLs: the user's own, and the provider's (Google, iCloud). */
+	photo: string | null,
+	providerPhoto: string | null,
 };
 
 /**  A mailbox: `"Mario Rossi" <mario@example.com>`. */
 export type Address = Address_Serialize | Address_Deserialize;
+
+export type AddressBook = {
+	id: Id,
+	accountId: Id,
+	name: string,
+	readOnly: boolean,
+};
 
 /**  A mailbox: `"Mario Rossi" <mario@example.com>`. */
 export type Address_Deserialize = {
@@ -203,6 +267,9 @@ export type Address_Serialize = {
 	name: string | null,
 	email: string,
 };
+
+/**  The answer of a guest to an invitation. */
+export type Answer = "needsAction" | "accepted" | "tentative" | "declined";
 
 export type AppInfo = {
 	version: string,
@@ -298,6 +365,22 @@ export type Attempt_Serialize = {
 	error: string | null,
 };
 
+export type Attendee = Attendee_Serialize | Attendee_Deserialize;
+
+export type Attendee_Deserialize = {
+	name?: string | null,
+	email: string,
+	answer?: Answer,
+	optional?: boolean,
+};
+
+export type Attendee_Serialize = {
+	name: string | null,
+	email: string,
+	answer: Answer,
+	optional: boolean,
+};
+
 export type AuthMethod = 
 /**  The best the server offers among PLAIN and LOGIN; CRAM-MD5 only if there is nothing else. */
 "auto" | "plain" | "login" | "cram_md5";
@@ -328,6 +411,81 @@ export type AvatarSources_Serialize = {
 	libravatar: boolean,
 	bimi: boolean,
 	favicon: boolean,
+};
+
+export type Calendar = Calendar_Serialize | Calendar_Deserialize;
+
+/**  Settings → Calendar (`docs/UI_SPEC.md` §12). */
+export type CalendarSettings = CalendarSettings_Serialize | CalendarSettings_Deserialize;
+
+/**  Settings → Calendar (`docs/UI_SPEC.md` §12). */
+export type CalendarSettings_Deserialize = {
+	/**  The view it opens with: the last one used. */
+	view?: CalendarView,
+	/**  First day of the week: 0 is Sunday, 1 Monday, 6 Saturday. */
+	weekStart?: number,
+	/**  Working hours, shown lighter than the rest. */
+	dayStart?: number,
+	dayEnd?: number,
+	weekends?: boolean,
+	weekNumbers?: boolean,
+	/**  Length of new events, in minutes. */
+	duration?: number,
+	/**  Reminder of new events, in minutes before; `null` for the calendar's own. */
+	reminder?: number | null,
+	/**  Calendar of new events; `null` for the main one of the first account. */
+	defaultCalendar?: number | null,
+	/**  Shows the invitations the user declined. */
+	declined?: boolean,
+};
+
+/**  Settings → Calendar (`docs/UI_SPEC.md` §12). */
+export type CalendarSettings_Serialize = {
+	/**  The view it opens with: the last one used. */
+	view: CalendarView,
+	/**  First day of the week: 0 is Sunday, 1 Monday, 6 Saturday. */
+	weekStart: number,
+	/**  Working hours, shown lighter than the rest. */
+	dayStart: number,
+	dayEnd: number,
+	weekends: boolean,
+	weekNumbers: boolean,
+	/**  Length of new events, in minutes. */
+	duration: number,
+	/**  Reminder of new events, in minutes before; `null` for the calendar's own. */
+	reminder: number | null,
+	/**  Calendar of new events; `null` for the main one of the first account. */
+	defaultCalendar: number | null,
+	/**  Shows the invitations the user declined. */
+	declined: boolean,
+};
+
+export type CalendarView = "day" | "week" | "month" | "agenda";
+
+export type Calendar_Deserialize = {
+	id: Id,
+	accountId: Id,
+	name: string,
+	/**  `#rrggbb`, or none to use the account's. */
+	color?: string | null,
+	primary: boolean,
+	readOnly: boolean,
+	visible: boolean,
+	/**  The server itself writes to the guests of its events. */
+	schedules: boolean,
+};
+
+export type Calendar_Serialize = {
+	id: Id,
+	accountId: Id,
+	name: string,
+	/**  `#rrggbb`, or none to use the account's. */
+	color: string | null,
+	primary: boolean,
+	readOnly: boolean,
+	visible: boolean,
+	/**  The server itself writes to the guests of its events. */
+	schedules: boolean,
 };
 
 /**  Smart Inbox categories (`docs/UI_SPEC.md` §4.2). */
@@ -416,6 +574,74 @@ export type ConnectOutcome_Serialize = {
 	problem: ServerProblem_Serialize | null,
 };
 
+export type Contact = Contact_Serialize | Contact_Deserialize;
+
+/**  What the user can change in a contact. */
+export type ContactFields = ContactFields_Serialize | ContactFields_Deserialize;
+
+/**  What the user can change in a contact. */
+export type ContactFields_Deserialize = {
+	givenName?: string,
+	familyName?: string,
+	nickname?: string,
+	organization?: string,
+	jobTitle?: string,
+	emails?: Labeled_Deserialize[],
+	phones?: Labeled_Deserialize[],
+	addresses?: Labeled_Deserialize[],
+	/**  `YYYY-MM-DD`, or `--MM-DD` without the year. */
+	birthday?: string,
+	notes?: string,
+};
+
+/**  What the user can change in a contact. */
+export type ContactFields_Serialize = {
+	givenName: string,
+	familyName: string,
+	nickname: string,
+	organization: string,
+	jobTitle: string,
+	emails: Labeled_Serialize[],
+	phones: Labeled_Serialize[],
+	addresses: Labeled_Serialize[],
+	/**  `YYYY-MM-DD`, or `--MM-DD` without the year. */
+	birthday: string,
+	notes: string,
+};
+
+export type Contact_Deserialize = {
+	id: Id,
+	bookId: Id,
+	accountId: Id,
+	displayName: string,
+	fields: ContactFields_Deserialize,
+	/**  Served by `flymail-avatar`, as `contact:<id>`. */
+	hasPhoto: boolean,
+};
+
+export type Contact_Serialize = {
+	id: Id,
+	bookId: Id,
+	accountId: Id,
+	displayName: string,
+	fields: ContactFields_Serialize,
+	/**  Served by `flymail-avatar`, as `contact:<id>`. */
+	hasPhoto: boolean,
+};
+
+/**  Settings → Contacts. */
+export type ContactsSettings = ContactsSettings_Serialize | ContactsSettings_Deserialize;
+
+/**  Settings → Contacts. */
+export type ContactsSettings_Deserialize = {
+	sort?: NameOrder,
+};
+
+/**  Settings → Contacts. */
+export type ContactsSettings_Serialize = {
+	sort: NameOrder,
+};
+
 export type Cursor = {
 	at: number,
 	id: Id,
@@ -424,6 +650,11 @@ export type Cursor = {
 export type DatabaseInfo = { status: "ready"; cipherVersion: string; schemaVersion: number } | {
 	status: "failed",
 } & DbFailure;
+
+export type DavServers = {
+	calendars: string,
+	contacts: string,
+};
 
 /**  Why the database could not be opened, in a form the UI can explain. */
 export type DbFailure = {
@@ -598,6 +829,72 @@ export type ErrorKind =
 /**  The mail server cannot be reached as configured (TLS, certificate, wrong name). */
 "serverConnection";
 
+/**  Everything about an event. */
+export type EventDetail = EventDetail_Serialize | EventDetail_Deserialize;
+
+/**  Everything about an event. */
+export type EventDetail_Deserialize = {
+	id: Id,
+	at?: Millis | null,
+	calendarId: Id,
+	fields: EventFields_Deserialize,
+	status: EventStatus,
+	organizer?: Address_Deserialize | null,
+	myAnswer?: Answer | null,
+	conferenceUrl?: string | null,
+	/**  The user may change it: it is theirs, in a calendar they can write. */
+	editable: boolean,
+};
+
+/**  Everything about an event. */
+export type EventDetail_Serialize = {
+	id: Id,
+	at: Millis | null,
+	calendarId: Id,
+	fields: EventFields_Serialize,
+	status: EventStatus,
+	organizer: Address_Serialize | null,
+	myAnswer: Answer | null,
+	conferenceUrl: string | null,
+	/**  The user may change it: it is theirs, in a calendar they can write. */
+	editable: boolean,
+};
+
+/**  What the user can change in an event. */
+export type EventFields = EventFields_Serialize | EventFields_Deserialize;
+
+/**  What the user can change in an event. */
+export type EventFields_Deserialize = {
+	summary: string,
+	description: string,
+	location: string,
+	when: When_Deserialize,
+	/**  iCalendar lines (`RRULE:…`, `EXDATE…:…`, `RDATE…:…`); empty if it does not repeat. */
+	recurrence: string[],
+	attendees: Attendee_Deserialize[],
+	/**  Minutes before the start; `None` uses the calendar's default. */
+	reminders?: number[] | null,
+	/**  The time counts as busy for others. */
+	busy: boolean,
+};
+
+/**  What the user can change in an event. */
+export type EventFields_Serialize = {
+	summary: string,
+	description: string,
+	location: string,
+	when: When_Serialize,
+	/**  iCalendar lines (`RRULE:…`, `EXDATE…:…`, `RDATE…:…`); empty if it does not repeat. */
+	recurrence: string[],
+	attendees: Attendee_Serialize[],
+	/**  Minutes before the start; `None` uses the calendar's default. */
+	reminders: number[] | null,
+	/**  The time counts as busy for others. */
+	busy: boolean,
+};
+
+export type EventStatus = "confirmed" | "tentative" | "cancelled";
+
 /**  What the reader can show of an attachment that is not an image. */
 export type FilePreview = 
 /**  The whole PDF, base64: pdf.js draws it in the app. */
@@ -633,6 +930,23 @@ export type Folder_Serialize = {
 	hidden: boolean,
 	total: number,
 	unread: number,
+};
+
+/**  Settings → General. */
+export type GeneralSettings = GeneralSettings_Serialize | GeneralSettings_Deserialize;
+
+/**  Settings → General. */
+export type GeneralSettings_Deserialize = {
+	start?: StartView,
+	/**  "Home" is in the sidebar. */
+	showHome?: boolean,
+};
+
+/**  Settings → General. */
+export type GeneralSettings_Serialize = {
+	start: StartView,
+	/**  "Home" is in the sidebar. */
+	showHome: boolean,
 };
 
 /**  Settings → Gestures. */
@@ -733,11 +1047,70 @@ export type InstallProgress_Deserialize = { event: "started"; totalBytes?: numbe
 
 export type InstallProgress_Serialize = { event: "started"; totalBytes: number | null } | { event: "progress"; downloadedBytes: number } | { event: "installing" };
 
+export type Invite = Invite_Serialize | Invite_Deserialize;
+
+/**  What an invitation found in a message says. */
+export type InviteKind = "request" | "cancel" | 
+/**  A guest's answer to an event of the user's. */
+"reply" | 
+/**  An event to look at, or to add. */
+"publish";
+
+export type Invite_Deserialize = {
+	kind: InviteKind,
+	fields: EventFields_Deserialize,
+	organizer?: Address_Deserialize | null,
+	myAnswer?: Answer | null,
+	conferenceUrl?: string | null,
+	/**  The same event in the user's calendars. */
+	event?: Id | null,
+	eventAt?: Millis | null,
+	/**  What else the user has at that time. */
+	conflicts: Occurrence_Deserialize[],
+};
+
+export type Invite_Serialize = {
+	kind: InviteKind,
+	fields: EventFields_Serialize,
+	organizer: Address_Serialize | null,
+	myAnswer: Answer | null,
+	conferenceUrl: string | null,
+	/**  The same event in the user's calendars. */
+	event: Id | null,
+	eventAt: Millis | null,
+	/**  What else the user has at that time. */
+	conflicts: Occurrence_Serialize[],
+};
+
 /**  How many of some conversations have a label. */
 export type LabelUse = {
 	/**  `remoteId` of the folder. */
 	label: string,
 	threads: number,
+};
+
+/**
+ *  A phone number, a postal address… with what it is for (`home`, `work`, `mobile`, or the
+ *  user's own word).
+ */
+export type Labeled = Labeled_Serialize | Labeled_Deserialize;
+
+/**
+ *  A phone number, a postal address… with what it is for (`home`, `work`, `mobile`, or the
+ *  user's own word).
+ */
+export type Labeled_Deserialize = {
+	label?: string,
+	value: string,
+};
+
+/**
+ *  A phone number, a postal address… with what it is for (`home`, `work`, `mobile`, or the
+ *  user's own word).
+ */
+export type Labeled_Serialize = {
+	label: string,
+	value: string,
 };
 
 /**  Options of the legacy compatibility mode, for one server of one account. */
@@ -849,6 +1222,51 @@ export type Message_Serialize = {
 /**  A moment, in milliseconds since the epoch. */
 export type Millis = number;
 
+export type NameOrder = "given" | "family";
+
+/**  An event, or one occurrence of a repeating one, as calendars show it. */
+export type Occurrence = Occurrence_Serialize | Occurrence_Deserialize;
+
+/**  An event, or one occurrence of a repeating one, as calendars show it. */
+export type Occurrence_Deserialize = {
+	id: Id,
+	/**  Which occurrence, by when it was planned; `null` if the event does not repeat. */
+	at?: Millis | null,
+	calendarId: Id,
+	summary: string,
+	location: string,
+	start: Millis,
+	end: Millis,
+	allDay: boolean,
+	status: EventStatus,
+	myAnswer?: Answer | null,
+	busy: boolean,
+	guests: number,
+	conferenceUrl?: string | null,
+	/**  The user may move it. */
+	editable: boolean,
+};
+
+/**  An event, or one occurrence of a repeating one, as calendars show it. */
+export type Occurrence_Serialize = {
+	id: Id,
+	/**  Which occurrence, by when it was planned; `null` if the event does not repeat. */
+	at: Millis | null,
+	calendarId: Id,
+	summary: string,
+	location: string,
+	start: Millis,
+	end: Millis,
+	allDay: boolean,
+	status: EventStatus,
+	myAnswer: Answer | null,
+	busy: boolean,
+	guests: number,
+	conferenceUrl: string | null,
+	/**  The user may move it. */
+	editable: boolean,
+};
+
 /**  Accent color as OKLCH components. */
 export type OklchColor = {
 	/**  Lightness, 0..=1. */
@@ -862,6 +1280,35 @@ export type OklchColor = {
 export type PageCursor = {
 	at: number,
 	id: Id,
+};
+
+/**  Why calendars or contacts are not up to date. */
+export type PimProblem = 
+/**  The API is off in the user's Google Cloud project. */
+"disabled" | 
+/**  The user did not give this permission to Flymail. */
+"missingScope" | 
+/**  User name or password refused. */
+"auth" | "offline" | "other";
+
+export type PimStatus = PimStatus_Serialize | PimStatus_Deserialize;
+
+export type PimStatus_Deserialize = {
+	accountId: number,
+	/**  `false` for an account that has none (IMAP without a `CalDAV` address). */
+	hasCalendars: boolean,
+	hasContacts: boolean,
+	calendars?: PimProblem | null,
+	contacts?: PimProblem | null,
+};
+
+export type PimStatus_Serialize = {
+	accountId: number,
+	/**  `false` for an account that has none (IMAP without a `CalDAV` address). */
+	hasCalendars: boolean,
+	hasContacts: boolean,
+	calendars: PimProblem | null,
+	contacts: PimProblem | null,
 };
 
 /**  Settings → Privacy. */
@@ -911,7 +1358,9 @@ export type ProblemKind =
 /**  The key is not the one remembered: see `found`. */
 "keyChanged" | 
 /**  Wrong name, no network, no answer. */
-"unreachable" | "other";
+"unreachable" | 
+/**  The provider does not offer IMAP to this mailbox, or not from this network. */
+"notAllowed" | "other";
 
 export type Protocol = "imap" | "smtp";
 
@@ -938,6 +1387,9 @@ export type SaveAllOutcome = {
 export type SaveOutcome = { outcome: "saved"; path: string } | { outcome: "cancelled" } | 
 /**  Not saved: the file is (or hides) a program. Saving again with `force` writes it. */
 { outcome: "suspicious"; reason: string };
+
+/**  What a change to a repeating event is about. */
+export type Scope = "one" | "following" | "all";
 
 /**  An operator recognized in a search (`from:mario`), shown as a chip. */
 export type SearchFilter = {
@@ -1055,6 +1507,9 @@ export type Settings_Deserialize = {
 	updates?: UpdateSettings_Deserialize,
 	gestures?: GestureSettings_Deserialize,
 	compose?: ComposeSettings_Deserialize,
+	general?: GeneralSettings_Deserialize,
+	calendar?: CalendarSettings_Deserialize,
+	contacts?: ContactsSettings_Deserialize,
 	/**  Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16). */
 	shortcuts?: Shortcuts_Deserialize,
 };
@@ -1067,6 +1522,9 @@ export type Settings_Serialize = {
 	updates: UpdateSettings_Serialize,
 	gestures: GestureSettings_Serialize,
 	compose: ComposeSettings_Serialize,
+	general: GeneralSettings_Serialize,
+	calendar: CalendarSettings_Serialize,
+	contacts: ContactsSettings_Serialize,
 	/**  Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16). */
 	shortcuts: Shortcuts_Serialize,
 };
@@ -1105,6 +1563,11 @@ export type Source =
 "published" | "dns" | 
 /**  The usual names, which answered. */
 "guess" | "nothing";
+
+/**  What the app shows when it opens. */
+export type StartView = "inbox" | 
+/**  The page that sums up the day. */
+"home";
 
 /**  What a swipe on a message does (`docs/UI_SPEC.md` §4.3). */
 export type SwipeAction = "none" | "toggleRead" | "archive" | "trash" | "toggleStar" | "move" | "label" | "spam" | "category" | "snooze";
@@ -1324,3 +1787,32 @@ export type Weakness =
 "oldCiphers" | 
 /**  Encryption is fine, the certificate is not trusted. */
 "certificate";
+
+/**  When an event takes place. The parts change together. */
+export type When = When_Serialize | When_Deserialize;
+
+/**  When an event takes place. The parts change together. */
+export type When_Deserialize = {
+	/**
+	 *  Milliseconds since the epoch. All-day events go from midnight to midnight **UTC**, the
+	 *  end excluded: they are dates, not moments.
+	 */
+	start: number,
+	end: number,
+	allDay: boolean,
+	/**  IANA name of the time zone the event was made in; `None` for UTC and all-day events. */
+	timeZone?: string | null,
+};
+
+/**  When an event takes place. The parts change together. */
+export type When_Serialize = {
+	/**
+	 *  Milliseconds since the epoch. All-day events go from midnight to midnight **UTC**, the
+	 *  end excluded: they are dates, not moments.
+	 */
+	start: number,
+	end: number,
+	allDay: boolean,
+	/**  IANA name of the time zone the event was made in; `None` for UTC and all-day events. */
+	timeZone: string | null,
+};

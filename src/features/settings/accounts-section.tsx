@@ -1,10 +1,10 @@
 /** Settings → Account (docs/UI_SPEC.md §12): name, color, reconnect, remove; Google client. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Plus, RefreshCw, Server, Trash2 } from "lucide-react";
+import { GripVertical, KeyRound, Plus, RefreshCw, Server, Trash2 } from "lucide-react";
+import { Reorder, useDragControls } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { AccountBubble } from "@/components/mail/account-mark";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ColorPicker } from "@/features/accounts/color-picker";
+import { AccountIconPicker } from "@/features/accounts/icon-picker";
 import { mailKeys, refreshAccounts, useAccounts } from "@/features/mail/data";
 import { useMail } from "@/features/mail/store";
 import type { Account } from "@/features/mail/types";
@@ -43,9 +44,7 @@ export function AccountsSection() {
         {accounts.length === 0 && (
           <p className="text-sm text-muted-foreground">Nessun account collegato.</p>
         )}
-        {accounts.map((a) => (
-          <AccountCard key={a.id} account={a} />
-        ))}
+        <AccountOrder accounts={accounts} />
         <Button variant="outline" className="self-start" onClick={() => openWizard()}>
           <Plus /> Aggiungi account
         </Button>
@@ -55,7 +54,107 @@ export function AccountsSection() {
   );
 }
 
-function AccountCard({ account }: { account: Account }) {
+/** The cards can be dragged by their handle, or moved with the arrows of the keyboard. */
+function AccountOrder({ accounts }: { accounts: Account[] }) {
+  const client = useQueryClient();
+  // The order while dragging; the saved one the rest of the time.
+  const [dragged, setDragged] = useState<number[] | null>(null);
+  const ids = dragged ?? accounts.map((a) => a.id);
+  const save = async (order: number[]) => {
+    setDragged(order);
+    try {
+      await api.accounts.order(order);
+      await refreshAccounts(client);
+    } catch {
+      toast.error("Ordine non salvato");
+    }
+    setDragged(null);
+  };
+  const move = (id: number, by: -1 | 1) => {
+    const from = ids.indexOf(id);
+    const to = from + by;
+    if (to < 0 || to >= ids.length) return;
+    const next = ids.filter((i) => i !== id);
+    next.splice(to, 0, id);
+    void save(next);
+  };
+  return (
+    <Reorder.Group
+      as="div"
+      axis="y"
+      values={ids}
+      onReorder={setDragged}
+      className="flex flex-col gap-3"
+    >
+      {ids.map((id) => {
+        const account = accounts.find((a) => a.id === id);
+        return (
+          account && (
+            <SortableCard
+              key={id}
+              account={account}
+              sortable={accounts.length > 1}
+              onDrop={() => dragged && void save(dragged)}
+              onMove={(by) => move(id, by)}
+            />
+          )
+        );
+      })}
+    </Reorder.Group>
+  );
+}
+
+function SortableCard({
+  account,
+  sortable,
+  onDrop,
+  onMove,
+}: {
+  account: Account;
+  sortable: boolean;
+  onDrop: () => void;
+  onMove: (by: -1 | 1) => void;
+}) {
+  const controls = useDragControls();
+  return (
+    <Reorder.Item
+      as="div"
+      value={account.id}
+      dragListener={false}
+      dragControls={controls}
+      onDragEnd={onDrop}
+      className="relative rounded-[12px] bg-island"
+    >
+      <AccountCard
+        account={account}
+        handle={
+          sortable && (
+            <button
+              type="button"
+              aria-label={`Sposta ${account.label}`}
+              title="Trascina per riordinare, oppure usa le frecce ↑ ↓"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.currentTarget.focus();
+                controls.start(e);
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                e.preventDefault();
+                onMove(e.key === "ArrowUp" ? -1 : 1);
+              }}
+              className="-ml-2 flex h-9 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:cursor-grabbing"
+            >
+              <GripVertical className="size-4" />
+            </button>
+          )
+        }
+      />
+    </Reorder.Item>
+  );
+}
+
+function AccountCard({ account, handle }: { account: Account; handle: React.ReactNode }) {
   const client = useQueryClient();
   const openWizard = useMail((s) => s.openWizard);
   const [label, setLabel] = useState(account.label);
@@ -63,14 +162,19 @@ function AccountCard({ account }: { account: Account }) {
   const [connection, setConnection] = useState(false);
   const status = STATUS[account.status] ?? STATUS.error;
 
-  const save = async (next: { label?: string; color?: AccountColor }) => {
+  const save = async (next: { label?: string; color?: AccountColor; icon?: string }) => {
     const l = (next.label ?? label).trim();
     if (!l) {
       setLabel(account.label);
       return;
     }
     try {
-      await api.accounts.update(account.id, l, next.color ?? account.color);
+      await api.accounts.update(
+        account.id,
+        l,
+        next.color ?? account.color,
+        next.icon ?? account.icon,
+      );
       refreshAccounts(client);
     } catch {
       toast.error("Modifica non salvata");
@@ -91,7 +195,8 @@ function AccountCard({ account }: { account: Account }) {
   return (
     <div className="flex flex-col gap-3 rounded-[12px] border p-4">
       <div className="flex items-center gap-3">
-        <AccountBubble account={account} size={34} />
+        {handle}
+        <AccountIconPicker account={account} onPick={(icon) => void save({ icon })} />
         <div className="min-w-0 flex-1">
           <Input
             aria-label="Nome dell'account"

@@ -65,7 +65,7 @@ export function prng(seed: number) {
   };
 }
 
-const PEOPLE: Person[] = [
+export const PEOPLE: Person[] = [
   { name: "Mario Rossi", email: "mario.rossi@polito.it" },
   { name: "Giulia Bianchi", email: "giulia.bianchi@gmail.com" },
   { name: "Luca Ferrari", email: "luca.ferrari@icloud.com" },

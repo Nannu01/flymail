@@ -4,6 +4,7 @@ import {
   emptyServer,
   fingerprint,
   problemTitle,
+  type Problem,
   weaknessText,
   withSecurity,
 } from "./servers";
@@ -39,6 +40,11 @@ describe("mail servers", () => {
     expect(problemTitle(problem!)).toContain("ricezione");
     expect(weaknessText(problem!.probe!)).toContain("solo DHE con chiave a 1024 bit");
     expect(problem!.probe!.suggested?.verify).toBe("strict");
+  });
+
+  it("says when the provider keeps mail programs out", () => {
+    const text = problemTitle({ protocol: "imap", kind: "notAllowed" } as Problem);
+    expect(text).toContain("non permette");
   });
 
   it("names the old versions of TLS", () => {

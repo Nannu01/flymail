@@ -118,6 +118,8 @@ export function problemTitle(p: Problem): string {
       return `Il server ${where} non accetta una connessione moderna`;
     case "keyChanged":
       return `Il server ${where} ha cambiato chiave`;
+    case "notAllowed":
+      return "Il provider non permette l'accesso da un programma di posta";
     case "unreachable":
       return `Il server ${where} non risponde`;
     default:

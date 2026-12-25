@@ -91,7 +91,6 @@ export function listedAt(t: BackendThread): number {
 }
 
 export function toSummary(t: BackendThread): ThreadSummary {
-  // Services and newsletters get the rounded-square avatar (docs/UI_SPEC.md §7).
   const brand = t.category !== "people";
   return {
     id: t.id,

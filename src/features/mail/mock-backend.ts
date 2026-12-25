@@ -24,6 +24,12 @@ import type {
 import { FAKE_ACCOUNTS, generateThreads, type FakeThread } from "./fake-data";
 
 const THREAD_COUNT = 50_000;
+/** What Google would give as the user's picture. */
+const MOCK_FACE =
+  "data:image/svg+xml," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" fill="#cfe3d4"/><circle cx="48" cy="38" r="18" fill="#7a5a44"/><path d="M12 96a36 32 0 0 1 72 0z" fill="#35574a"/></svg>`,
+  );
 
 /** Mock folder ids: account * 10 + role index. */
 const ROLES = [
@@ -78,6 +84,9 @@ function load(): MockState {
     signatureNew: null,
     signatureReply: null,
     legacy: a.legacy,
+    icon: "auto",
+    photo: null,
+    providerPhoto: a.id === "gmail" ? MOCK_FACE : null,
   }));
   state = { accounts, threads, folderOf };
   return state;
@@ -265,10 +274,14 @@ export const mockMail = {
     );
   },
 
-  async updateAccount(id: number, label: string, color: string): Promise<Account_Serialize> {
+  async updateAccount(id: number, change: Partial<Account_Serialize>): Promise<Account_Serialize> {
     const account = load().accounts.find((a) => a.id === id)!;
-    Object.assign(account, { label, color });
+    Object.assign(account, change);
     return { ...account };
+  },
+
+  async orderAccounts(ids: number[]): Promise<void> {
+    load().accounts.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
   },
 
   async listAccounts(): Promise<Account_Serialize[]> {

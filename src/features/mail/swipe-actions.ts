@@ -26,9 +26,9 @@ export const SWIPE_INFO: Record<
   archive: { label: "Archivia", icon: Archive, color: "var(--success)" },
   trash: { label: "Cestina", icon: Trash2, color: "var(--destructive)" },
   toggleStar: { label: "Speciale", icon: Star, color: "var(--warning)" },
-  move: { label: "Sposta in…", icon: FolderInput, color: "var(--primary)" },
-  label: { label: "Etichetta…", icon: Tag, color: "var(--primary)" },
-  snooze: { label: "Ricorda dopo…", icon: AlarmClock, color: "var(--primary)" },
+  move: { label: "Sposta in…", icon: FolderInput, color: "var(--organize)" },
+  label: { label: "Etichetta…", icon: Tag, color: "var(--organize)" },
+  snooze: { label: "Ricorda dopo…", icon: AlarmClock, color: "var(--later)" },
   spam: { label: "Spam", icon: OctagonAlert, color: "var(--destructive)" },
   category: { label: "Cambia categoria…", icon: Layers, color: "var(--primary)" },
 };

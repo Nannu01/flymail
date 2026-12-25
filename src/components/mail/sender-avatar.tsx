@@ -36,30 +36,32 @@ function initials(name: string): string {
 }
 
 /**
- * Sender avatar: people are round, brands and services are rounded squares
- * (docs/UI_SPEC.md §7). The initials are always there; the picture, if any, covers them.
+ * Sender avatar, always round (docs/UI_SPEC.md §7). The initials are always there; the picture, if any, covers them.
  */
 export function SenderAvatar({
   person,
+  picture,
   size = 36,
   className,
   style,
 }: {
   person: Person;
+  /** URL of a picture that is known to exist (a contact's own). */
+  picture?: string;
   size?: number;
   className?: string;
   style?: React.CSSProperties;
 }) {
   const hue = initialsHue(person.email);
-  const url = usePicture(person.email);
+  const byAddress = usePicture(person.email);
+  const url = picture ?? byAddress;
   const [failed, setFailed] = useState<string | null>(null);
   const show = url !== null && failed !== url && !isMissing(url);
   return (
     <div
       aria-hidden
       className={cn(
-        "avatar-initials relative flex shrink-0 items-center justify-center font-display font-semibold select-none",
-        person.brand ? "rounded-[10px]" : "rounded-full",
+        "avatar-initials relative flex shrink-0 items-center justify-center rounded-full font-display font-semibold select-none",
         className,
       )}
       style={{

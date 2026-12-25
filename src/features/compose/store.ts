@@ -109,7 +109,7 @@ export async function startCompose(
     source?: Source;
     accountId?: number | null;
     to?: Address[];
-    patch?: Partial<Pick<Draft, "cc" | "bcc" | "subject" | "bodyHtml">>;
+    patch?: Partial<Pick<Draft, "cc" | "bcc" | "subject" | "bodyHtml" | "attachments">>;
   } = {},
 ): Promise<void> {
   const { mode = "new", source, accountId = null, to = [], patch } = options;

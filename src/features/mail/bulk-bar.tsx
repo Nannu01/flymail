@@ -72,7 +72,7 @@ export function BulkBar({ role }: { role: FolderRole }) {
           {
             label: "Ricorda dopo…",
             icon: AlarmClock,
-            tone: "primary" as const,
+            tone: "later" as const,
             onClick: () => setPicker({ kind: "snooze", threads: ids }),
           },
         ]
@@ -92,13 +92,13 @@ export function BulkBar({ role }: { role: FolderRole }) {
     {
       label: "Sposta in…",
       icon: FolderInput,
-      tone: "primary",
+      tone: "organize",
       onClick: () => setPicker({ kind: "move", threads: ids }),
     },
     {
       label: "Etichetta…",
       icon: Tag,
-      tone: "primary",
+      tone: "organize",
       onClick: () => setPicker({ kind: "label", threads: ids }),
     },
   ];
