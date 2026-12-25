@@ -90,6 +90,13 @@ fn me(account: &AccountRow) -> Address {
     }
 }
 
+pub fn icloud_urls() -> servers::DavUrls {
+    servers::DavUrls {
+        calendars: Some("https://caldav.icloud.com/".into()),
+        contacts: Some("https://contacts.icloud.com/".into()),
+    }
+}
+
 impl Sources {
     pub fn google(store: &Store, account: &AccountRow, tokens: Arc<TokenManager>) -> Self {
         let api = GoogleApi::new(flymail_net::http_client(), tokens);
@@ -111,11 +118,7 @@ impl Sources {
     ) -> Self {
         let icloud = account.provider == "icloud";
         let (user, urls) = if icloud {
-            let urls = servers::DavUrls {
-                calendars: Some("https://caldav.icloud.com/".into()),
-                contacts: Some("https://contacts.icloud.com/".into()),
-            };
-            (account.email.as_str(), urls)
+            (account.email.as_str(), icloud_urls())
         } else {
             (username, urls)
         };
@@ -137,19 +140,24 @@ impl Sources {
         calendar: Option<Calendars>,
         contacts: Option<Contacts>,
     ) -> Self {
+        let wanted = account.services;
         Self {
-            calendar: calendar.map(|source| CalendarSync {
-                store: store.clone(),
-                account: account.id,
-                me: me(account),
-                source,
-            }),
-            contacts: contacts.map(|source| ContactSync {
-                store: store.clone(),
-                account: account.id,
-                email: account.email.clone(),
-                source,
-            }),
+            calendar: calendar
+                .filter(|_| wanted.calendar)
+                .map(|source| CalendarSync {
+                    store: store.clone(),
+                    account: account.id,
+                    me: me(account),
+                    source,
+                }),
+            contacts: contacts
+                .filter(|_| wanted.contacts)
+                .map(|source| ContactSync {
+                    store: store.clone(),
+                    account: account.id,
+                    email: account.email.clone(),
+                    source,
+                }),
         }
     }
 }

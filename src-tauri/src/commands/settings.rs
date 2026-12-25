@@ -32,6 +32,9 @@ pub async fn save_settings(
             Ok((saved, changed))
         })
         .await?;
+    if let Some(agents) = state.agents.get() {
+        agents.apply().await;
+    }
     if avatars_changed {
         state.avatars.forget_failures();
     }

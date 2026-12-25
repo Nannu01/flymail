@@ -1,5 +1,6 @@
 //! Flymail desktop app: wires the crates together and exposes commands to the frontend.
 
+mod agents;
 mod avatars;
 mod commands;
 mod error;
@@ -10,6 +11,7 @@ mod protocols;
 mod state;
 mod sync;
 mod updates;
+mod window;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -17,6 +19,7 @@ use std::time::Duration;
 use tauri::{Emitter, Manager};
 use tauri_specta::{Builder, collect_commands};
 
+pub use crate::agents::pdf::{FLAG as PDF_TEXT, child as pdf_text};
 use crate::state::AppState;
 
 /// How long the app waits for `frontend_ready` before showing the window regardless.
@@ -46,6 +49,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::mail::show_remote_images,
         commands::mail::sync_status,
         commands::mail::sync_now,
+        commands::mail::refresh_mail,
         commands::mail::save_attachment,
         commands::mail::save_all_attachments,
         commands::mail::set_thread_category,
@@ -85,6 +89,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::accounts::cancel_google_auth,
         commands::accounts::update_account,
         commands::accounts::set_account_photo,
+        commands::accounts::set_account_services,
         commands::accounts::order_accounts,
         commands::accounts::remove_account,
         commands::servers::discover_servers,
@@ -112,6 +117,18 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::contacts::list_contacts,
         commands::contacts::save_contact,
         commands::contacts::delete_contact,
+        commands::agents::agent_server,
+        commands::agents::list_agent_profiles,
+        commands::agents::create_agent_profile,
+        commands::agents::save_agent_profile,
+        commands::agents::rotate_agent_token,
+        commands::agents::revoke_agent_profile,
+        commands::agents::set_agent_suspended,
+        commands::agents::stop_agents,
+        commands::agents::list_approvals,
+        commands::agents::decide_approval,
+        commands::agents::agent_activity,
+        commands::agents::undo_agent_call,
     ])
 }
 
@@ -145,11 +162,9 @@ fn watch_trackpad(app: tauri::AppHandle) {
 fn show_anyway(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(REVEAL_FALLBACK);
-        let ready = app
-            .state::<AppState>()
-            .frontend_ready
-            .load(Ordering::Acquire);
-        if !ready {
+        let state = app.state::<AppState>();
+        let ready = state.frontend_ready.load(Ordering::Acquire);
+        if !ready && !state.hidden.load(Ordering::Acquire) {
             tracing::warn!("frontend not ready in time: showing the window anyway");
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
@@ -158,8 +173,48 @@ fn show_anyway(app: tauri::AppHandle) {
     });
 }
 
+fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    let state = window.state::<AppState>();
+    match event {
+        // Coming back to the window: look for news at once.
+        tauri::WindowEvent::Focused(true) => {
+            if let Some(mail) = state.mail.get() {
+                mail.wake(None);
+                mail.pim().focus();
+            }
+        }
+        // Mail and agents go on, if the user wants so.
+        tauri::WindowEvent::CloseRequested { api, .. }
+            if state.agents.get().is_some_and(|a| a.stays()) =>
+        {
+            api.prevent_close();
+            window::hide(window.app_handle());
+        }
+        _ => {}
+    }
+}
+
+#[allow(clippy::needless_pass_by_value, reason = "the signature Tauri wants")]
+fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
+    match event {
+        tauri::RunEvent::Exit => {
+            if let Some(mail) = app.state::<AppState>().mail.get() {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+                tauri::async_runtime::block_on(mail.finish_sending());
+            }
+        }
+        // The app opened again, or a click on one of its notifications.
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen { .. } => window::show(app),
+        _ => {}
+    }
+}
+
 pub fn run() {
     let smoke_test = std::env::args().any(|a| a == "--smoke-test");
+    let background = std::env::args().any(|a| a == agents::BACKGROUND);
     let builder = specta_builder();
 
     #[cfg(debug_assertions)]
@@ -167,14 +222,17 @@ pub fn run() {
         eprintln!("could not export TypeScript bindings: {e}");
     }
 
-    let result = protocols::register(tauri::Builder::default())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
+    let mut tauri = protocols::register(tauri::Builder::default());
+    // With its own data folder it is another app: tests run beside the user's one.
+    if std::env::var_os("FLYMAIL_DATA_DIR").is_none() {
+        tauri = tauri.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // An agent opening an app already open must not bring it in front.
+            if !args.iter().any(|a| a == agents::BACKGROUND) {
+                window::show(app);
             }
-        }))
+        }));
+    }
+    let result = tauri
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 // The window starts hidden and is shown by `frontend_ready`.
@@ -188,6 +246,8 @@ pub fn run() {
         .plugin(navigation::plugin())
         // Save dialogs for attachments, opened by the backend only (no frontend permission).
         .plugin(tauri_plugin_dialog::init())
+        // Driven only by the backend, when an agent waits for the user.
+        .plugin(tauri_plugin_notification::init())
         // Driven only by the backend (`commands::updates`): no updater permission is granted
         // to the frontend.
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -202,6 +262,8 @@ pub fn run() {
                 smoke_test,
                 frontend_ready: AtomicBool::new(false),
                 updates: tokio::sync::Mutex::default(),
+                hidden: AtomicBool::new(background),
+                agents: std::sync::OnceLock::new(),
                 mail: std::sync::OnceLock::new(),
                 pending_auth: std::sync::Mutex::default(),
                 images_once: std::sync::Mutex::default(),
@@ -214,8 +276,15 @@ pub fn run() {
                 let _ = state.mail.set(supervisor.clone());
                 tauri::async_runtime::spawn(supervisor.clone().run_reminders());
                 tauri::async_runtime::spawn(async move { supervisor.start_all().await });
+                let agents =
+                    agents::Agents::new(app.handle().clone(), store.clone(), dir, background);
+                let _ = state.agents.set(agents.clone());
+                tauri::async_runtime::spawn(async move { agents.start().await });
             }
             let handle = app.handle().clone();
+            if background {
+                window::in_dock(&handle, false);
+            }
             watch_trackpad(handle.clone());
             if smoke_test {
                 std::thread::spawn(move || {
@@ -228,27 +297,10 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            // Coming back to the window: look for news at once.
-            if let tauri::WindowEvent::Focused(true) = event
-                && let Some(mail) = window.state::<AppState>().mail.get()
-            {
-                mail.wake(None);
-                mail.pim().focus();
-            }
-        })
+        .on_window_event(on_window_event)
         .build(tauri::generate_context!())
         .map(|app| {
-            app.run(|app, event| {
-                if let tauri::RunEvent::Exit = event
-                    && let Some(mail) = app.state::<AppState>().mail.get()
-                {
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.hide();
-                    }
-                    tauri::async_runtime::block_on(mail.finish_sending());
-                }
-            });
+            app.run(on_run_event);
         });
 
     if let Err(e) = result {

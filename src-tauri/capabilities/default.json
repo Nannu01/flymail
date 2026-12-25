@@ -42,6 +42,7 @@
     "allow-show-remote-images",
     "allow-sync-status",
     "allow-sync-now",
+    "allow-refresh-mail",
     "allow-save-attachment",
     "allow-save-all-attachments",
     "allow-set-thread-category",
@@ -81,6 +82,7 @@
     "allow-cancel-google-auth",
     "allow-update-account",
     "allow-set-account-photo",
+    "allow-set-account-services",
     "allow-order-accounts",
     "allow-remove-account",
     "allow-discover-servers",
@@ -107,6 +109,18 @@
     "allow-list-address-books",
     "allow-list-contacts",
     "allow-save-contact",
-    "allow-delete-contact"
+    "allow-delete-contact",
+    "allow-agent-server",
+    "allow-list-agent-profiles",
+    "allow-create-agent-profile",
+    "allow-save-agent-profile",
+    "allow-rotate-agent-token",
+    "allow-revoke-agent-profile",
+    "allow-set-agent-suspended",
+    "allow-stop-agents",
+    "allow-list-approvals",
+    "allow-decide-approval",
+    "allow-agent-activity",
+    "allow-undo-agent-call"
   ]
 }

@@ -58,7 +58,8 @@ pub fn frontend_ready(app: AppHandle, state: State<'_, AppState>, eval_blocked: 
     if !eval_blocked {
         tracing::error!("the content security policy does not block eval");
     }
-    if let Some(window) = app.get_webview_window("main")
+    if !state.hidden.load(Ordering::Acquire)
+        && let Some(window) = app.get_webview_window("main")
         && let Err(e) = window.show()
     {
         tracing::warn!(error = %e, "could not show the main window");

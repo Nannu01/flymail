@@ -111,6 +111,9 @@ impl From<SyncError> for CommandError {
         match e {
             SyncError::Store(e) => e.into(),
             SyncError::Gmail(GmailError::Auth(a)) => a.into(),
+            SyncError::Gmail(GmailError::MissingScope) => {
+                Self::new(ErrorKind::GoogleMissingScopes, explain(&e))
+            }
             SyncError::Gmail(GmailError::NotFound) => {
                 Self::new(ErrorKind::NotFound, "not found on the server")
             }
@@ -137,6 +140,11 @@ fn connect_error(e: &SyncError) -> Option<&ConnectError> {
 /// A sync error in the user's words, when there are any.
 pub fn explain(e: &SyncError) -> String {
     match e {
+        SyncError::Gmail(GmailError::MissingScope) => {
+            "Flymail non ha il permesso di leggere la posta: ricollega l'account e lascia \
+             selezionata la voce di Gmail"
+                .into()
+        }
         SyncError::Imap(ImapError::Auth(d)) | SyncError::Smtp(SmtpError::Auth(d)) => {
             format!("Nome utente o password non accettati dal server ({d})")
         }

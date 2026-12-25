@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use flymail_calendar::ics::{self, Method};
 use flymail_calendar::{EditError, edit, recur};
 use flymail_core::mail::{Address, AttachmentKind};
-use flymail_core::pim::{Answer, EventFields, EventStatus, Scope};
+use flymail_core::pim::{Answer, Call, EventFields, EventStatus, Scope};
 use flymail_mail::compose as mime;
 use flymail_store::compose::{self as drafts, DraftRow, File};
 use flymail_store::mail as repo;
@@ -143,15 +143,26 @@ impl From<EditError> for CommandError {
             EditError::Backwards => {
                 Self::new(ErrorKind::Invalid, "L'evento finisce prima di iniziare")
             }
+            EditError::NoMeet => Self::new(
+                ErrorKind::Invalid,
+                "Google Meet si può creare solo nei calendari di Google",
+            ),
         }
     }
 }
 
-/// Runs a change that can be refused: what it wrote before is taken back.
-pub(super) async fn edit<T: Send + 'static>(
+pub(crate) async fn edit<T: Send + 'static>(
     store: &Store,
     f: impl FnOnce(&Transaction<'_>) -> Result<T, EditError> + Send + 'static,
 ) -> CommandResult<T> {
+    Ok(try_edit(store, f).await?)
+}
+
+/// Runs a change that can be refused: what it wrote before is taken back.
+pub(crate) async fn try_edit<T: Send + 'static>(
+    store: &Store,
+    f: impl FnOnce(&Transaction<'_>) -> Result<T, EditError> + Send + 'static,
+) -> Result<T, EditError> {
     let (tx, rx) = std::sync::mpsc::channel();
     let done = store
         .write(move |t| {
@@ -166,12 +177,12 @@ pub(super) async fn edit<T: Send + 'static>(
         .await;
     match (done, rx.try_recv()) {
         (Ok(v), _) => Ok(v),
-        (Err(_), Ok(e)) => Err(e.into()),
+        (Err(_), Ok(e)) => Err(e),
         (Err(e), _) => Err(e.into()),
     }
 }
 
-fn account_of(conn: &Connection, calendar: i64) -> Result<Address, EditError> {
+pub(crate) fn account_of(conn: &Connection, calendar: i64) -> Result<Address, EditError> {
     let c = pim::calendar(conn, calendar)?.ok_or(EditError::Gone)?;
     let a = repo::get_account(conn, c.account_id)?.ok_or(EditError::Gone)?;
     Ok(Address {
@@ -182,17 +193,20 @@ fn account_of(conn: &Connection, calendar: i64) -> Result<Address, EditError> {
 
 /// Guests may answer; only who organizes an event changes it. Shared Google calendars
 /// organize their own.
-fn editable(c: &CalendarRow, organizer: Option<&Address>, me: &str) -> bool {
+pub(crate) fn editable(c: &CalendarRow, organizer: Option<&Address>, me: &str) -> bool {
     !c.read_only
         && organizer.is_none_or(|o| {
             o.email.eq_ignore_ascii_case(me) || o.email.eq_ignore_ascii_case(&c.remote_id)
         })
 }
 
-/// The events in `[from, to)`, one by one, in order.
 /// Every occurrence in a stretch of time: the series unrolled, without the occurrences that
 /// have a record of their own.
-fn occurrences(conn: &Connection, from: i64, to: i64) -> Result<Vec<Occurrence>, StoreError> {
+pub(crate) fn occurrences(
+    conn: &Connection,
+    from: i64,
+    to: i64,
+) -> Result<Vec<Occurrence>, StoreError> {
     let calendars = pim::calendars(conn)?;
     let accounts = repo::list_accounts(conn)?;
     let changed = pim::exceptions(conn)?;
@@ -222,7 +236,7 @@ fn occurrences(conn: &Connection, from: i64, to: i64) -> Result<Vec<Occurrence>,
                 my_answer: r.my_answer,
                 busy: f.busy,
                 guests: u32::try_from(f.attendees.len()).unwrap_or(0),
-                conference_url: r.conference_url.clone(),
+                conference_url: f.call_url().map(str::to_owned),
                 editable: editable(c, r.organizer.as_ref(), me),
             });
         };
@@ -242,7 +256,7 @@ fn occurrences(conn: &Connection, from: i64, to: i64) -> Result<Vec<Occurrence>,
     Ok(out)
 }
 
-fn told(state: &AppState, account: Option<i64>) {
+pub(crate) fn told(state: &AppState, account: Option<i64>) {
     if let Some(mail) = state.mail.get() {
         mail.pim().wake(account, Some(Kind::Calendar));
     }
@@ -351,7 +365,7 @@ pub async fn search_events(
 }
 
 /// Lowercase without accents.
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     s.to_lowercase()
         .chars()
         .map(|c| match c {
@@ -389,7 +403,7 @@ pub async fn get_event(
                 .clone()
                 .or_else(|| series.and_then(|s| s.organizer.clone())),
             my_answer: r.my_answer,
-            conference_url: r.conference_url.clone(),
+            conference_url: o.fields.call_url().map(str::to_owned),
             editable: editable(&o.calendar, r.organizer.as_ref(), &me.email),
             fields: o.fields,
         })
@@ -397,7 +411,7 @@ pub async fn get_event(
     .await
 }
 
-fn clean(mut f: EventFields) -> CommandResult<EventFields> {
+pub(crate) fn clean(mut f: EventFields) -> CommandResult<EventFields> {
     let line = |s: &str| s.replace(['\r', '\n'], " ").trim().to_owned();
     f.summary = line(&f.summary);
     f.location = line(&f.location);
@@ -409,6 +423,18 @@ fn clean(mut f: EventFields) -> CommandResult<EventFields> {
                 format!("L'indirizzo {} non è valido", a.email),
             ));
         }
+    }
+    if let Some(Call::Link { url }) = &mut f.call {
+        let parsed = url::Url::parse(url.trim()).ok();
+        *url = parsed
+            .filter(|u| u.scheme() == "https" && u.host_str().is_some())
+            .ok_or_else(|| {
+                CommandError::new(
+                    ErrorKind::Invalid,
+                    "Il link della videochiamata deve iniziare con https://",
+                )
+            })?
+            .to_string();
     }
     let known = |l: &String| {
         !l.contains(['\r', '\n'])
@@ -430,15 +456,23 @@ pub async fn create_event(
     calendar: Id,
     fields: EventFields,
 ) -> CommandResult<Id> {
+    Ok(Id(add(&state, calendar.0, fields).await?))
+}
+
+pub(crate) async fn add(
+    state: &AppState,
+    calendar: i64,
+    fields: EventFields,
+) -> CommandResult<i64> {
     let fields = clean(fields)?;
     let id = edit(state.store()?, move |tx| {
-        let me = account_of(tx, calendar.0)?;
-        let c = pim::calendar(tx, calendar.0)?.ok_or(EditError::Gone)?;
+        let me = account_of(tx, calendar)?;
+        let c = pim::calendar(tx, calendar)?.ok_or(EditError::Gone)?;
         edit::create(tx, &c, &fields, &me)
     })
     .await?;
-    told(&state, None);
-    Ok(Id(id))
+    told(state, None);
+    Ok(id)
 }
 
 /// Changes an event, or part of a repeating one, and the calendar it is in (all of it).
@@ -701,9 +735,9 @@ pub async fn message_invite(
             .or(e.my_answer),
         event: own.map(Id),
         event_at: f.event.and_then(|e| e.record.recurrence_id).map(Millis),
+        conference_url: e.fields.call_url().map(str::to_owned),
         fields: e.fields,
         organizer: e.organizer,
-        conference_url: e.conference_url,
         conflicts,
     }))
 }

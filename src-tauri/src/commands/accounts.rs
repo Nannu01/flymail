@@ -3,19 +3,21 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use flymail_auth::google::{self, ClientCredentials, Endpoints};
+use flymail_core::mail::Services;
 use flymail_core::{SecretError, SecretKey, SecretStore};
-use flymail_store::Store;
 use flymail_store::mail::{self as repo, NewAccount};
+use flymail_store::{Store, ops, servers};
 use serde::Serialize;
 use specta::Type;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
 use zeroize::Zeroizing;
 
 use super::mail::{Account, Id};
 use crate::error::{CommandError, CommandResult, ErrorKind};
+use crate::pim::Kind;
 use crate::state::{self, AppState};
-use crate::sync::{IMAP_PASSWORD, SMTP_PASSWORD, load_google_client};
+use crate::sync::{AccountEvent, IMAP_PASSWORD, SMTP_PASSWORD, load_google_client};
 
 const REFRESH: &str = "oauth-refresh";
 /// Base64 of a 10 MB picture.
@@ -86,7 +88,8 @@ pub async fn save_google_client(
 ///
 /// Without `account` it adds a new account named `label` with `color`; with `account` it
 /// reconnects that one, which must be the same Google account. Connecting an address that is
-/// already there reconnects it.
+/// already there reconnects it. `services` is what to use of it (as it is now, or everything,
+/// when missing): Google is asked for the permissions these need.
 #[tauri::command]
 #[specta::specta]
 pub async fn connect_google(
@@ -95,6 +98,7 @@ pub async fn connect_google(
     account: Option<Id>,
     label: String,
     color: String,
+    services: Option<Services>,
 ) -> CommandResult<Account> {
     let store = state.store()?.clone();
     let existing = match account {
@@ -111,12 +115,17 @@ pub async fn connect_google(
         .map_err(|e| CommandError::new(ErrorKind::Keychain, e.to_string()))??
         .ok_or_else(|| CommandError::new(ErrorKind::GoogleNoClient, "no Google client"))?;
 
+    let services = services
+        .or(existing.as_ref().map(|a| a.services))
+        .unwrap_or_default();
+    check_services(services)?;
     let http = flymail_net::http_client();
     let pending = google::authorize(
         http,
         creds,
         Endpoints::default(),
         existing.as_ref().map(|a| a.email.as_str()),
+        services,
     )
     .await?;
     app.opener()
@@ -179,7 +188,10 @@ pub async fn connect_google(
         return Err(e);
     }
     store
-        .write(move |tx| repo::set_account_status(tx, id, "syncing", None))
+        .write(move |tx| {
+            repo::set_services(tx, id, services)?;
+            repo::set_account_status(tx, id, "syncing", None)
+        })
         .await?;
     let row = store
         .read(move |c| repo::get_account(c, id))
@@ -253,6 +265,65 @@ pub async fn set_account_photo(
         .write(move |tx| repo::set_account_photo(tx, id.0, &webp))
         .await?;
     account_after(store, id, found).await
+}
+
+pub(super) fn check_services(s: Services) -> CommandResult<()> {
+    if s.any() {
+        Ok(())
+    } else {
+        Err(CommandError::new(
+            ErrorKind::Invalid,
+            "Scegli almeno una cosa tra posta, calendari e contatti",
+        ))
+    }
+}
+
+/// Chooses what to use of an account: mail, calendars, contacts. What is turned off is no
+/// longer synchronized nor shown; what was downloaded stays, ready to come back.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_account_services(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: Id,
+    services: Services,
+) -> CommandResult<Account> {
+    check_services(services)?;
+    let store = state.store()?.clone();
+    let (sending, dav, provider) = store
+        .read(move |c| {
+            Ok((
+                ops::sends_waiting(c, id.0)?,
+                servers::dav_urls(c, id.0)?,
+                repo::get_account(c, id.0)?.map(|a| a.provider),
+            ))
+        })
+        .await?;
+    if !services.mail {
+        let refuse = |why: &str| Err(CommandError::new(ErrorKind::Invalid, why));
+        if sending {
+            return refuse("Ci sono ancora messaggi da inviare da questo account");
+        }
+        let useful = (services.calendar && dav.calendars.is_some())
+            || (services.contacts && dav.contacts.is_some());
+        if provider.as_deref() == Some("imap") && !useful {
+            return refuse(
+                "Senza posta non resterebbe niente: prima aggiungi i calendari o i contatti dalla connessione dell'account",
+            );
+        }
+    }
+    let found = store
+        .write(move |tx| repo::set_services(tx, id.0, services))
+        .await?;
+    let row = store.read(move |c| repo::get_account(c, id.0)).await?;
+    if let Some(row) = row {
+        let mail = state.mail()?;
+        mail.start(&row).await?;
+        let _ = app.emit("mail-changed", AccountEvent { account_id: id.0 });
+        mail.pim().changed(id.0, Kind::Calendar);
+        mail.pim().changed(id.0, Kind::Contacts);
+    }
+    account_after(&store, id, found).await
 }
 
 /// The order of the accounts everywhere: sidebar, settings, ⌘1…9.

@@ -48,7 +48,7 @@ impl From<ContactRow> for Contact {
     }
 }
 
-fn told(state: &AppState) {
+pub(crate) fn told(state: &AppState) {
     if let Some(mail) = state.mail.get() {
         mail.pim().wake(None, Some(Kind::Contacts));
     }

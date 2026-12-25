@@ -19,6 +19,10 @@ pub struct AppState {
     /// Set by `frontend_ready`; the window-reveal fallback in `lib.rs` reads it.
     pub frontend_ready: AtomicBool,
     pub updates: tokio::sync::Mutex<UpdatesState>,
+    /// No window: only the icon in the tray.
+    pub hidden: AtomicBool,
+    /// The server for the agents, started once the database is open.
+    pub agents: OnceLock<Arc<crate::agents::Agents>>,
     /// Background sync, started once the database is open.
     pub mail: OnceLock<Arc<crate::sync::Supervisor>>,
     /// Cancels the Google consent in progress, if any.

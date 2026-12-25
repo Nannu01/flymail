@@ -25,7 +25,7 @@ use flymail_store::snooze;
 use serde::Serialize;
 use specta::Type;
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use zeroize::Zeroizing;
 
 use crate::error::{self, CommandError, ErrorKind};
@@ -40,6 +40,8 @@ const QUEUE_CHECK: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
 /// Recent messages whose bodies are downloaded ahead of time after each sync.
 const PREFETCH: u32 = 20;
+/// How long the list shows it is being updated.
+const REFRESH_WAIT: Duration = Duration::from_secs(30);
 /// How long closing the app may wait for the messages just sent.
 const CLOSE_WAIT: Duration = Duration::from_secs(15);
 /// Failures in a row before the user hears about it: a dropped connection or a computer that
@@ -95,9 +97,20 @@ impl RefusedEvent {
     }
 }
 
+/// How far the sync of an account is, for who waits for it.
+#[derive(Debug, Clone, Copy, Default)]
+struct Rounds {
+    started: u64,
+    finished: u64,
+    /// The last one finished without errors.
+    ok: bool,
+}
+
 struct Worker {
-    sync: Provider,
+    /// `None` if the user does not want the mail of this account.
+    sync: Option<Provider>,
     wake: Arc<Notify>,
+    rounds: watch::Receiver<Rounds>,
     /// New operations in the queue.
     outbox: Arc<Notify>,
     tasks: Vec<tauri::async_runtime::JoinHandle<()>>,
@@ -373,17 +386,51 @@ impl Supervisor {
             return Ok(());
         };
         let wake = Arc::new(Notify::new());
+        let outbox = Arc::new(Notify::new());
+        let (told, rounds) = watch::channel(Rounds::default());
+        let (sync, mut tasks) = if account.services.mail {
+            let healthy = account.status == "ok";
+            let tasks = self.mail_tasks(&sync, &wake, &outbox, told, healthy);
+            (Some(sync), tasks)
+        } else {
+            // Problems of calendars and contacts have their own place.
+            self.set_status(account.id, "ok", None).await;
+            (None, Vec::new())
+        };
+        tasks.extend(self.pim.start(pim));
+        if let Ok(mut workers) = self.workers.lock() {
+            workers.insert(
+                account.id,
+                Worker {
+                    sync,
+                    wake,
+                    rounds,
+                    outbox,
+                    tasks,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    fn mail_tasks(
+        self: &Arc<Self>,
+        sync: &Provider,
+        wake: &Arc<Notify>,
+        outbox: &Arc<Notify>,
+        rounds: watch::Sender<Rounds>,
+        healthy: bool,
+    ) -> Vec<tauri::async_runtime::JoinHandle<()>> {
         let me = Arc::clone(self);
         // The backfill needs the labels, which the first sync step downloads.
         let ready = Arc::new(Notify::new());
-        let healthy = account.status == "ok";
-        let outbox = Arc::new(Notify::new());
-        let mut tasks = vec![
+        vec![
             tauri::async_runtime::spawn(me.run(
                 sync.clone(),
                 wake.clone(),
                 ready.clone(),
                 outbox.clone(),
+                rounds,
                 healthy,
             )),
             tauri::async_runtime::spawn(run_backfill(sync.clone(), ready)),
@@ -392,20 +439,7 @@ impl Supervisor {
                 outbox.clone(),
                 wake.clone(),
             )),
-        ];
-        tasks.extend(self.pim.start(pim));
-        if let Ok(mut workers) = self.workers.lock() {
-            workers.insert(
-                account.id,
-                Worker {
-                    sync,
-                    wake,
-                    outbox,
-                    tasks,
-                },
-            );
-        }
-        Ok(())
+        ]
     }
 
     pub fn stop(&self, account: i64) {
@@ -434,6 +468,35 @@ impl Supervisor {
                 }
             }
         }
+    }
+
+    /// Syncs one account (or all) and waits for it. Returns the accounts it did not work for.
+    pub async fn refresh(&self, account: Option<i64>) -> Vec<i64> {
+        let mut waiting = Vec::new();
+        if let Ok(workers) = self.workers.lock() {
+            for (id, w) in workers.iter() {
+                if w.sync.is_none() || account.is_some_and(|a| a != *id) {
+                    continue;
+                }
+                let rounds = w.rounds.clone();
+                // One already going may have looked before the news came.
+                let wanted = rounds.borrow().started + 1;
+                waiting.push((*id, rounds, wanted));
+                w.wake.notify_one();
+            }
+        }
+        let end = tokio::time::Instant::now() + REFRESH_WAIT;
+        let mut failed = Vec::new();
+        for (id, mut rounds, wanted) in waiting {
+            let done = rounds.wait_for(|r| r.finished >= wanted);
+            // One that takes longer (the first download) goes on by itself.
+            if let Ok(Ok(r)) = tokio::time::timeout_at(end, done).await
+                && !r.ok
+            {
+                failed.push(id);
+            }
+        }
+        failed
     }
 
     /// Tells every account there may be something new to send to the server.
@@ -513,7 +576,7 @@ impl Supervisor {
         self.workers
             .lock()
             .ok()
-            .and_then(|w| w.get(&account).map(|w| w.sync.clone()))
+            .and_then(|w| w.get(&account).and_then(|w| w.sync.clone()))
     }
 
     pub fn progress(&self) -> Vec<SyncProgress> {
@@ -529,12 +592,19 @@ impl Supervisor {
         wake: Arc<Notify>,
         ready: Arc<Notify>,
         outbox: Arc<Notify>,
+        rounds: watch::Sender<Rounds>,
         mut healthy: bool,
     ) {
         let account = sync.account();
         let mut failures: u32 = 0;
         loop {
-            let next = match sync.run_once().await {
+            rounds.send_modify(|r| r.started += 1);
+            let result = sync.run_once().await;
+            rounds.send_modify(|r| {
+                r.finished = r.started;
+                r.ok = result.is_ok();
+            });
+            let next = match result {
                 Ok(_) => {
                     if !healthy {
                         self.set_status(account, "ok", None).await;

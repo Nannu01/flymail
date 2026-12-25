@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-server"
+description = "Enables the agent_server command without any pre-configured scope."
+commands.allow = ["agent_server"]
+
+[[permission]]
+identifier = "deny-agent-server"
+description = "Denies the agent_server command without any pre-configured scope."
+commands.deny = ["agent_server"]

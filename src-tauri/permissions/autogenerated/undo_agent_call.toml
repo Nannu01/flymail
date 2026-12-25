@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-undo-agent-call"
+description = "Enables the undo_agent_call command without any pre-configured scope."
+commands.allow = ["undo_agent_call"]
+
+[[permission]]
+identifier = "deny-undo-agent-call"
+description = "Denies the undo_agent_call command without any pre-configured scope."
+commands.deny = ["undo_agent_call"]

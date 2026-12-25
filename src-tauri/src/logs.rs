@@ -75,7 +75,7 @@ pub fn init(data_dir: &Path) {
     use tracing_subscriber::{EnvFilter, fmt};
 
     let filter = EnvFilter::try_from_env("FLYMAIL_LOG")
-        .unwrap_or_else(|_| EnvFilter::new("info,tao=warn,wry=warn"));
+        .unwrap_or_else(|_| EnvFilter::new("info,tao=warn,wry=warn,rmcp=warn"));
     let file = RotatingFile::open(&data_dir.join("logs"), MAX_BYTES).ok();
     let _ = tracing_subscriber::registry()
         .with(filter)

@@ -239,7 +239,7 @@ fn invalid(message: &str) -> CommandError {
 }
 
 /// Tells the workers there is something to send, if the mail is running.
-fn flush(state: &AppState) {
+pub(crate) fn flush(state: &AppState) {
     if let Some(mail) = state.mail.get() {
         mail.flush();
     }
@@ -440,22 +440,20 @@ fn with_signature(signature: Option<&SignatureRow>) -> String {
     }
 }
 
-/// Starts a message: new, or from another one (`source`).
-#[tauri::command]
-#[specta::specta]
-pub async fn create_draft(
-    state: State<'_, AppState>,
+/// A message to write, not saved yet: new, or from another one (`source`).
+pub(crate) async fn prepare(
+    state: &AppState,
     mode: DraftMode,
-    source: Option<Id>,
-    account: Option<Id>,
+    source: Option<i64>,
+    account: Option<i64>,
     to: Vec<Address>,
-    when: String,
-) -> CommandResult<Draft> {
+    when: &str,
+) -> CommandResult<DraftRow> {
     let store = state.store()?.clone();
     let source = match source {
         Some(id) => Some(
             store
-                .read(move |c| mail::get_message(c, id.0))
+                .read(move |c| mail::get_message(c, id))
                 .await?
                 .ok_or_else(|| not_found("message"))?,
         ),
@@ -467,7 +465,7 @@ pub async fn create_draft(
         ..DraftRow::default()
     };
     if let Some(m) = &source {
-        let html = match stored_body(&state, m).await {
+        let html = match stored_body(state, m).await {
             Ok(b) => b.html_safe.unwrap_or_default(),
             // Without network the start of the text is better than no reply at all.
             Err(e) => {
@@ -476,7 +474,7 @@ pub async fn create_draft(
             }
         };
         draft.source_message_id = Some(m.id);
-        draft.quote_html = quote(m, mode, &when, &html);
+        draft.quote_html = quote(m, mode, when, &html);
         if mode == DraftMode::Forward {
             draft.subject = prefixed(&m.subject, "Fwd:", &["fwd:", "fw:", "i:"]);
             draft.attachments = m
@@ -495,16 +493,15 @@ pub async fn create_draft(
             draft.subject = prefixed(&m.subject, "Re:", &["re:", "r:"]);
         }
     }
-    let row = store
-        .write(move |tx| {
-            let accounts = mail::list_accounts(tx)?;
-            let wanted = account
-                .map(|a| a.0)
-                .or_else(|| source.as_ref().map(|m| m.account_id));
-            let Some(from) = accounts
-                .iter()
+    store
+        .read(move |c| {
+            let accounts = mail::list_accounts(c)?;
+            let wanted = account.or_else(|| source.as_ref().map(|m| m.account_id));
+            let mut senders = accounts.iter().filter(|a| a.services.mail);
+            let Some(from) = senders
+                .clone()
                 .find(|a| Some(a.id) == wanted)
-                .or_else(|| accounts.first())
+                .or_else(|| senders.next())
             else {
                 return Ok(None);
             };
@@ -520,33 +517,60 @@ pub async fn create_draft(
             } else {
                 from.signature_reply
             };
-            let signatures = repo::list_signatures(tx)?;
+            let signatures = repo::list_signatures(c)?;
             draft.body_html =
                 with_signature(signatures.iter().find(|s| Some(s.id) == draft.signature_id));
+            Ok(Some(draft))
+        })
+        .await?
+        .ok_or_else(|| CommandError::new(ErrorKind::AccountUnavailable, "no account"))
+}
+
+/// Starts a message: new, or from another one (`source`).
+#[tauri::command]
+#[specta::specta]
+pub async fn create_draft(
+    state: State<'_, AppState>,
+    mode: DraftMode,
+    source: Option<Id>,
+    account: Option<Id>,
+    to: Vec<Address>,
+    when: String,
+) -> CommandResult<Draft> {
+    let (source, account) = (source.map(|s| s.0), account.map(|a| a.0));
+    let draft = prepare(&state, mode, source, account, to, &when).await?;
+    let row = state
+        .store()?
+        .write(move |tx| {
             let id = repo::insert_draft(tx, &draft)?;
             repo::get_draft(tx, id)
         })
         .await?
-        .ok_or_else(|| CommandError::new(ErrorKind::AccountUnavailable, "no account"))?;
+        .ok_or_else(|| not_found("draft"))?;
     Ok(row.into())
 }
 
-/// Opens in the editor the draft shown by a message of the Drafts folder.
-#[tauri::command]
-#[specta::specta]
-pub async fn open_draft_message(state: State<'_, AppState>, message: Id) -> CommandResult<Draft> {
+/// The draft shown by a message of the Drafts folder.
+pub(crate) async fn open_draft(state: &AppState, message: i64) -> CommandResult<DraftRow> {
     let store = state.store()?.clone();
     let row = store
-        .read(move |c| mail::get_message(c, message.0))
+        .read(move |c| mail::get_message(c, message))
         .await?
         .ok_or_else(|| not_found("message"))?;
     let provider = state
         .mail()?
         .provider(row.account_id)
         .ok_or_else(|| CommandError::new(ErrorKind::AccountUnavailable, "account offline"))?;
-    let id = provider.interactive().open_draft_message(message.0).await?;
+    let id = provider.interactive().open_draft_message(message).await?;
     let draft = store.read(move |c| repo::get_draft(c, id)).await?;
-    Ok(draft.ok_or_else(|| not_found("draft"))?.into())
+    draft.ok_or_else(|| not_found("draft"))
+}
+
+/// Opens in the editor the draft shown by a message of the Drafts folder.
+#[tauri::command]
+#[specta::specta]
+pub async fn open_draft_message(state: State<'_, AppState>, message: Id) -> CommandResult<Draft> {
+    Ok(open_draft(&state, message.0).await?.into())
 }
 
 #[tauri::command]
@@ -626,7 +650,7 @@ pub async fn save_draft(state: State<'_, AppState>, draft: DraftInput) -> Comman
     }
 }
 
-fn queue_upload(
+pub(crate) fn queue_upload(
     tx: &flymail_store::rusqlite::Transaction<'_>,
     row: &DraftRow,
 ) -> Result<(), flymail_store::StoreError> {
@@ -645,7 +669,10 @@ fn queue_upload(
 #[tauri::command]
 #[specta::specta]
 pub async fn discard_draft(state: State<'_, AppState>, id: Id) -> CommandResult<()> {
-    let id = id.0;
+    discard(&state, id.0).await
+}
+
+pub(crate) async fn discard(state: &AppState, id: i64) -> CommandResult<()> {
     let done = state
         .store()?
         .write(move |tx| {
@@ -666,7 +693,7 @@ pub async fn discard_draft(state: State<'_, AppState>, id: Id) -> CommandResult<
     if !done {
         return Err(invalid("the message is being sent"));
     }
-    flush(&state);
+    flush(state);
     Ok(())
 }
 
@@ -684,11 +711,17 @@ pub async fn send_draft(
     at: Option<Millis>,
 ) -> CommandResult<Millis> {
     let id = id.0;
-    let store = state.store()?.clone();
-    let draft = store
+    let draft = state
+        .store()?
         .read(move |c| repo::get_draft(c, id))
         .await?
         .ok_or_else(|| not_found("draft"))?;
+    let when = send(&state, draft, at.map_or(0, |a| a.0), false).await?;
+    Ok(Millis(when))
+}
+
+/// Why a message cannot leave, if anything stops it.
+pub(crate) fn sendable(draft: &DraftRow) -> CommandResult<()> {
     if !matches!(draft.state.as_str(), "editing" | "failed") {
         return Err(invalid("already sent"));
     }
@@ -705,10 +738,27 @@ pub async fn send_draft(
             "more than 25 MB of attachments",
         ));
     }
-    let when = store
+    Ok(())
+}
+
+/// Queues a draft, to leave at `at` but not before the time to undo. It is refused if the
+/// draft is no longer the one given: what leaves is what was seen.
+pub(crate) async fn send(
+    state: &AppState,
+    draft: DraftRow,
+    at: i64,
+    by_agent: bool,
+) -> CommandResult<i64> {
+    sendable(&draft)?;
+    let id = draft.id;
+    let when = state
+        .store()?
         .write(move |tx| {
+            if repo::get_draft(tx, id)?.is_none_or(|now| !same(&now, &draft)) {
+                return Ok(None);
+            }
             let undo = flymail_store::settings::load(tx)?.compose.undo_seconds;
-            let when = at.map_or(0, |a| a.0).max(now_ms() + i64::from(undo) * 1000);
+            let when = at.max(now_ms() + i64::from(undo) * 1000);
             let sender = mail::get_account(tx, draft.account_id)?
                 .map(|a| a.email)
                 .unwrap_or_default();
@@ -719,12 +769,27 @@ pub async fn send_draft(
                 message_id: mime::message_id(&sender),
                 started: None,
             };
-            ops::enqueue(tx, draft.account_id, &send, when)?;
-            Ok(when)
+            let op = ops::enqueue(tx, draft.account_id, &send, when)?;
+            if by_agent {
+                ops::mark_agent(tx, &[op])?;
+            }
+            Ok(Some(when))
         })
-        .await?;
-    flush(&state);
-    Ok(Millis(when))
+        .await?
+        .ok_or_else(|| invalid("the draft has changed in the meantime"))?;
+    flush(state);
+    Ok(when)
+}
+
+/// The same message, whatever happened to its copies on the server.
+fn same(a: &DraftRow, b: &DraftRow) -> bool {
+    a.account_id == b.account_id
+        && (&a.to, &a.cc, &a.bcc) == (&b.to, &b.cc, &b.bcc)
+        && a.subject == b.subject
+        && a.body_html == b.body_html
+        && a.quote_html == b.quote_html
+        && a.attachments == b.attachments
+        && a.state == b.state
 }
 
 /// Takes back a message that has not left yet. False if it is too late.

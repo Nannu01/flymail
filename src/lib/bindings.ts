@@ -39,6 +39,8 @@ export const commands = {
 	syncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<SyncProgress[]>("sync_status", undefined, options),
 	/**  Syncs now (one account, or all). */
 	syncNow: (account: Id | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_now", { account }, options),
+	/**  Syncs now and waits for the end. Returns the accounts that could not be reached. */
+	refreshMail: (account: Id | null, options?: InvokeOptions) => __TAURI_INVOKE<Id[]>("refresh_mail", { account }, options),
 	/**  Saves an attachment where the user chooses. */
 	saveAttachment: (id: Id, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SaveOutcome>("save_attachment", { id, force }, options),
 	/**
@@ -106,14 +108,20 @@ export const commands = {
 	 * 
 	 *  Without `account` it adds a new account named `label` with `color`; with `account` it
 	 *  reconnects that one, which must be the same Google account. Connecting an address that is
-	 *  already there reconnects it.
+	 *  already there reconnects it. `services` is what to use of it (as it is now, or everything,
+	 *  when missing): Google is asked for the permissions these need.
 	 */
-	connectGoogle: (account: Id | null, label: string, color: string, options?: InvokeOptions) => __TAURI_INVOKE<Account_Serialize>("connect_google", { account, label, color }, options),
+	connectGoogle: (account: Id | null, label: string, color: string, services: Services | null, options?: InvokeOptions) => __TAURI_INVOKE<Account_Serialize>("connect_google", { account, label, color, services }, options),
 	/**  Stops the consent in progress (the browser tab stays open; Google's answer is ignored). */
 	cancelGoogleAuth: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_google_auth", undefined, options),
 	updateAccount: (id: Id, label: string, color: string, icon: string, options?: InvokeOptions) => __TAURI_INVOKE<Account_Serialize>("update_account", { id, label, color, icon }, options),
 	/**  Uses a picture of the user's for an account. `data` is the file in base64. */
 	setAccountPhoto: (id: Id, data: string, options?: InvokeOptions) => __TAURI_INVOKE<Account_Serialize>("set_account_photo", { id, data }, options),
+	/**
+	 *  Chooses what to use of an account: mail, calendars, contacts. What is turned off is no
+	 *  longer synchronized nor shown; what was downloaded stays, ready to come back.
+	 */
+	setAccountServices: (id: Id, services: Services, options?: InvokeOptions) => __TAURI_INVOKE<Account_Serialize>("set_account_services", { id, services }, options),
 	/**  The order of the accounts everywhere: sidebar, settings, ⌘1…9. */
 	orderAccounts: (ids: Id[], options?: InvokeOptions) => __TAURI_INVOKE<null>("order_accounts", { ids }, options),
 	/**  Removes the account, its cached mail and its keychain entries. Nothing changes on the server. */
@@ -180,6 +188,24 @@ export const commands = {
 	/**  Saves a contact, new in `book` if `id` is missing. Returns its id. */
 	saveContact: (id: Id | null, book: Id, fields: ContactFields_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Id>("save_contact", { id, book, fields }, options),
 	deleteContact: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_contact", { id }, options),
+	agentServer: (options?: InvokeOptions) => __TAURI_INVOKE<ServerStatus_Serialize>("agent_server", undefined, options),
+	listAgentProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<AgentProfile_Serialize[]>("list_agent_profiles", undefined, options),
+	createAgentProfile: (settings: ProfileSettings, options?: InvokeOptions) => __TAURI_INVOKE<FreshToken>("create_agent_profile", { settings }, options),
+	saveAgentProfile: (id: Id, settings: ProfileSettings, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_agent_profile", { id, settings }, options),
+	/**  Gives a profile a new token: the old one stops working at once. */
+	rotateAgentToken: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<FreshToken>("rotate_agent_token", { id }, options),
+	/**  Removes a profile: its token stops working, its activity stays. */
+	revokeAgentProfile: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("revoke_agent_profile", { id }, options),
+	setAgentSuspended: (id: Id, suspended: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_agent_suspended", { id, suspended }, options),
+	/**  The emergency stop: every profile is suspended, and what was about to happen does not. */
+	stopAgents: (options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_agents", undefined, options),
+	listApprovals: (options?: InvokeOptions) => __TAURI_INVOKE<Approval_Serialize[]>("list_approvals", undefined, options),
+	/**  Answers an agent. False if it no longer waits. */
+	decideApproval: (id: Id, approved: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("decide_approval", { id, approved }, options),
+	/**  What the agents did, the latest first, 100 at a time. */
+	agentActivity: (filter: ActivityFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AgentCall_Serialize[]>("agent_activity", { filter }, options),
+	/**  Takes back what an agent did. False if it is too late. */
+	undoAgentCall: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("undo_agent_call", { id }, options),
 };
 
 /* Types */
@@ -221,6 +247,8 @@ export type Account_Deserialize = {
 	/**  Pictures as `data:` URLs: the user's own, and the provider's (Google, iCloud). */
 	photo?: string | null,
 	providerPhoto?: string | null,
+	/**  What the user wants of this account. */
+	services: Services,
 };
 
 export type Account_Serialize = {
@@ -244,6 +272,26 @@ export type Account_Serialize = {
 	/**  Pictures as `data:` URLs: the user's own, and the provider's (Google, iCloud). */
 	photo: string | null,
 	providerPhoto: string | null,
+	/**  What the user wants of this account. */
+	services: Services,
+};
+
+export type ActivityFilter = ActivityFilter_Serialize | ActivityFilter_Deserialize;
+
+export type ActivityFilter_Deserialize = {
+	profile?: Id | null,
+	outcome?: string | null,
+	/**  Leaves out the calls that only read. */
+	changesOnly: boolean,
+	before?: Id | null,
+};
+
+export type ActivityFilter_Serialize = {
+	profile: Id | null,
+	outcome: string | null,
+	/**  Leaves out the calls that only read. */
+	changesOnly: boolean,
+	before: Id | null,
 };
 
 /**  A mailbox: `"Mario Rossi" <mario@example.com>`. */
@@ -266,6 +314,93 @@ export type Address_Deserialize = {
 export type Address_Serialize = {
 	name: string | null,
 	email: string,
+};
+
+export type AgentCall = AgentCall_Serialize | AgentCall_Deserialize;
+
+export type AgentCall_Deserialize = {
+	id: Id,
+	at: Millis,
+	profile: string,
+	client?: string | null,
+	transport: string,
+	tool: string,
+	title: string,
+	accountId?: Id | null,
+	/**  JSON. */
+	args: string,
+	outcome: string,
+	error?: string | null,
+	durationMs?: Millis | null,
+	/**  The user can take it back. */
+	undoable: boolean,
+	undone: boolean,
+};
+
+export type AgentCall_Serialize = {
+	id: Id,
+	at: Millis,
+	profile: string,
+	client: string | null,
+	transport: string,
+	tool: string,
+	title: string,
+	accountId: Id | null,
+	/**  JSON. */
+	args: string,
+	outcome: string,
+	error: string | null,
+	durationMs: Millis | null,
+	/**  The user can take it back. */
+	undoable: boolean,
+	undone: boolean,
+};
+
+export type AgentProfile = AgentProfile_Serialize | AgentProfile_Deserialize;
+
+export type AgentProfile_Deserialize = {
+	id: Id,
+	settings: ProfileSettings,
+	/**  First characters of the token, to recognize it. */
+	tokenPrefix: string,
+	suspended: boolean,
+	createdAt: Millis,
+	lastUsedAt?: Millis | null,
+};
+
+export type AgentProfile_Serialize = {
+	id: Id,
+	settings: ProfileSettings,
+	/**  First characters of the token, to recognize it. */
+	tokenPrefix: string,
+	suspended: boolean,
+	createdAt: Millis,
+	lastUsedAt: Millis | null,
+};
+
+/**  Settings → Agents (`docs/MCP.md`). */
+export type AgentSettings = AgentSettings_Serialize | AgentSettings_Deserialize;
+
+/**  Settings → Agents (`docs/MCP.md`). */
+export type AgentSettings_Deserialize = {
+	/**  Listens on 127.0.0.1 for the agents that connect over HTTP, once there is a profile. */
+	http?: boolean,
+	port?: number,
+	/**  How long an agent waits for the user's approval (1–30). */
+	approvalMinutes?: number,
+	/**  Closing the window leaves the app in the tray. */
+	keepRunning?: boolean,
+};
+
+/**  Settings → Agents (`docs/MCP.md`). */
+export type AgentSettings_Serialize = {
+	/**  Listens on 127.0.0.1 for the agents that connect over HTTP, once there is a profile. */
+	http: boolean,
+	port: number,
+	/**  How long an agent waits for the user's approval (1–30). */
+	approvalMinutes: number,
+	/**  Closing the window leaves the app in the tray. */
+	keepRunning: boolean,
 };
 
 /**  The answer of a guest to an invitation. */
@@ -293,6 +428,8 @@ export type AppearanceSettings_Deserialize = {
 	readingPane?: ReadingPane,
 	sidebarCollapsed?: boolean,
 	reduceMotion?: boolean,
+	/**  Messages made for a white page change their colors in the dark theme. */
+	darkMail?: boolean,
 };
 
 export type AppearanceSettings_Serialize = {
@@ -309,7 +446,36 @@ export type AppearanceSettings_Serialize = {
 	readingPane: ReadingPane,
 	sidebarCollapsed: boolean,
 	reduceMotion: boolean,
+	/**  Messages made for a white page change their colors in the dark theme. */
+	darkMail: boolean,
 };
+
+/**  An agent waits for the user's answer. */
+export type Approval = Approval_Serialize | Approval_Deserialize;
+
+/**  An agent waits for the user's answer. */
+export type Approval_Deserialize = {
+	id: Id,
+	profile: string,
+	tool: string,
+	summary: string,
+	details: Details_Deserialize,
+	createdAt: Millis,
+	expiresAt: Millis,
+};
+
+/**  An agent waits for the user's answer. */
+export type Approval_Serialize = {
+	id: Id,
+	profile: string,
+	tool: string,
+	summary: string,
+	details: Details_Serialize,
+	createdAt: Millis,
+	expiresAt: Millis,
+};
+
+export type Area = "mail" | "calendar" | "contacts";
 
 export type Attachment = Attachment_Serialize | Attachment_Deserialize;
 
@@ -413,6 +579,11 @@ export type AvatarSources_Serialize = {
 	favicon: boolean,
 };
 
+/**  What is behind the Home (`src/features/home/backdrop.tsx`). */
+export type Backdrop = 
+/**  It changes with the hour. */
+"sky" | "dawn" | "lavender" | "mint" | "dunes" | "peaks" | "waves" | "dots" | "stars" | "plain";
+
 export type Calendar = Calendar_Serialize | Calendar_Deserialize;
 
 /**  Settings → Calendar (`docs/UI_SPEC.md` §12). */
@@ -487,6 +658,11 @@ export type Calendar_Serialize = {
 	/**  The server itself writes to the guests of its events. */
 	schedules: boolean,
 };
+
+/**  The video call of an event. */
+export type Call = 
+/**  A Google Meet still to be made: Google gives the link when the event is saved there. */
+{ kind: "meet" } | { kind: "link"; url: string };
 
 /**  Smart Inbox categories (`docs/UI_SPEC.md` §4.2). */
 export type Category = "people" | "communications" | "notifications" | "newsletters";
@@ -665,6 +841,27 @@ export type DbFailure = {
 export type DbFailureReason = "keyMissing" | "wrongKey" | "tooNew" | "keychainUnavailable" | "other";
 
 export type Density = "comfortable" | "compact";
+
+/**  Everything about what an agent wants to do. */
+export type Details = Details_Serialize | Details_Deserialize;
+
+/**  Everything about what an agent wants to do. */
+export type Details_Deserialize = {
+	facts?: Fact[],
+	/**  The text of a message. */
+	text?: string | null,
+	/**  The conversations involved. */
+	items?: string[],
+};
+
+/**  Everything about what an agent wants to do. */
+export type Details_Serialize = {
+	facts: Fact[],
+	/**  The text of a message. */
+	text: string | null,
+	/**  The conversations involved. */
+	items: string[],
+};
 
 export type Discovered = Discovered_Serialize | Discovered_Deserialize;
 
@@ -876,6 +1073,7 @@ export type EventFields_Deserialize = {
 	reminders?: number[] | null,
 	/**  The time counts as busy for others. */
 	busy: boolean,
+	call?: Call | null,
 };
 
 /**  What the user can change in an event. */
@@ -891,9 +1089,16 @@ export type EventFields_Serialize = {
 	reminders: number[] | null,
 	/**  The time counts as busy for others. */
 	busy: boolean,
+	call: Call | null,
 };
 
 export type EventStatus = "confirmed" | "tentative" | "cancelled";
+
+/**  A line of what an agent wants to do, for the user who has to approve it. */
+export type Fact = {
+	label: string,
+	value: string,
+};
 
 /**  What the reader can show of an attachment that is not an image. */
 export type FilePreview = 
@@ -930,6 +1135,12 @@ export type Folder_Serialize = {
 	hidden: boolean,
 	total: number,
 	unread: number,
+};
+
+/**  A token just made. It is not kept: this is the only time it is seen. */
+export type FreshToken = {
+	profile: Id,
+	token: string,
 };
 
 /**  Settings → General. */
@@ -991,6 +1202,64 @@ export type GoogleClientInfo_Serialize = {
 	/**  Shown so the user can tell which project is in use; the secret never leaves the backend. */
 	clientId: string | null,
 };
+
+/**  An exception to the level of a profile. */
+export type Grant = {
+	accountId: number,
+	area: Area,
+	level: Level,
+};
+
+export type HomeCard = "mail" | "calendar" | "starred" | "reminders" | 
+/**  The other categories of the inbox and the drafts, as numbers. */
+"counters";
+
+/**  How the sections of the Home are laid out. */
+export type HomeLayout = 
+/**  Two equal columns. */
+"columns" | 
+/**  The first section large, the others beside it. */
+"side" | 
+/**  One under the other. */
+"single";
+
+/**  Settings → Appearance → Home (`docs/UI_SPEC.md` §10.1). */
+export type HomeSettings = HomeSettings_Serialize | HomeSettings_Deserialize;
+
+/**  Settings → Appearance → Home (`docs/UI_SPEC.md` §10.1). */
+export type HomeSettings_Deserialize = {
+	layout?: HomeLayout,
+	/**  Every section once, in order. */
+	cards?: HomeSlot[],
+	/**  Lines in each section (5–20). */
+	rows?: number,
+	/**  Backdrops of the two themes. */
+	light?: Backdrop,
+	dark?: Backdrop,
+};
+
+/**  Settings → Appearance → Home (`docs/UI_SPEC.md` §10.1). */
+export type HomeSettings_Serialize = {
+	layout: HomeLayout,
+	/**  Every section once, in order. */
+	cards: HomeSlot[],
+	/**  Lines in each section (5–20). */
+	rows: number,
+	/**  Backdrops of the two themes. */
+	light: Backdrop,
+	dark: Backdrop,
+};
+
+/**  A section of the Home, in its place. */
+export type HomeSlot = {
+	card: HomeCard,
+	shown: boolean,
+};
+
+/**  Why the HTTP server does not run. */
+export type HttpProblem = 
+/**  Another program uses the port. */
+"portBusy" | "other";
 
 /**  A database id. JavaScript numbers hold ids exactly up to 2^53. */
 export type Id = number;
@@ -1123,6 +1392,17 @@ export type LegacyTls = {
 	verify: CertCheck,
 };
 
+/**  Each level includes the ones before it. */
+export type Level = 
+/**  The account does not exist for the agent. */
+"none" | "read" | 
+/**  Reads, and writes drafts. */
+"drafts" | 
+/**  Everything; what matters waits for the user's approval. */
+"confirm" | 
+/**  Everything, without asking. */
+"full";
+
 /**  What the wizard, or the settings, ask to connect. No `Debug`: it holds passwords. */
 export type MailServerInput = MailServerInput_Serialize | MailServerInput_Deserialize;
 
@@ -1140,6 +1420,8 @@ export type MailServerInput_Deserialize = {
 	password: string,
 	/**  Only if sending wants a different one. */
 	smtpPassword?: string | null,
+	/**  What to use of the account; `None` keeps it as it is, or everything. */
+	services?: Services | null,
 };
 
 /**  What the wizard, or the settings, ask to connect. No `Debug`: it holds passwords. */
@@ -1156,6 +1438,8 @@ export type MailServerInput_Serialize = {
 	password: string,
 	/**  Only if sending wants a different one. */
 	smtpPassword: string | null,
+	/**  What to use of the account; `None` keeps it as it is, or everything. */
+	services: Services | null,
 };
 
 export type Message = Message_Serialize | Message_Deserialize;
@@ -1362,6 +1646,20 @@ export type ProblemKind =
 /**  The provider does not offer IMAP to this mailbox, or not from this network. */
 "notAllowed" | "other";
 
+/**  What the user decides about an agent. */
+export type ProfileSettings = {
+	name: string,
+	level: Level,
+	grants: Grant[],
+	/**  Deleting for good needs this too, at every level. */
+	deletePermanently: boolean,
+	sendsPerMinute: number,
+	/**  Trashing, deleting and changes to many objects. */
+	changesPerMinute: number,
+	/**  A change to more objects than this needs approval at the level "with confirmation". */
+	bulk: number,
+};
+
 export type Protocol = "imap" | "smtp";
 
 export type QuickFilter = "all" | "unread" | "read" | "attachments";
@@ -1496,6 +1794,35 @@ export type ServerProblem_Serialize = {
 	found: TlsReport_Serialize | null,
 };
 
+export type ServerStatus = ServerStatus_Serialize | ServerStatus_Deserialize;
+
+export type ServerStatus_Deserialize = {
+	/**  The port it listens on; none if it is off, or there are no profiles. */
+	http?: number | null,
+	httpProblem?: HttpProblem | null,
+	/**  Path of the program that clients start for stdio. */
+	sidecar: string,
+	/**  It is reachable through stdio. */
+	local: boolean,
+};
+
+export type ServerStatus_Serialize = {
+	/**  The port it listens on; none if it is off, or there are no profiles. */
+	http: number | null,
+	httpProblem: HttpProblem | null,
+	/**  Path of the program that clients start for stdio. */
+	sidecar: string,
+	/**  It is reachable through stdio. */
+	local: boolean,
+};
+
+/**  What the user wants of an account. */
+export type Services = {
+	mail: boolean,
+	calendar: boolean,
+	contacts: boolean,
+};
+
 /**  All user settings. */
 export type Settings = Settings_Serialize | Settings_Deserialize;
 
@@ -1510,6 +1837,8 @@ export type Settings_Deserialize = {
 	general?: GeneralSettings_Deserialize,
 	calendar?: CalendarSettings_Deserialize,
 	contacts?: ContactsSettings_Deserialize,
+	home?: HomeSettings_Deserialize,
+	agents?: AgentSettings_Deserialize,
 	/**  Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16). */
 	shortcuts?: Shortcuts_Deserialize,
 };
@@ -1525,6 +1854,8 @@ export type Settings_Serialize = {
 	general: GeneralSettings_Serialize,
 	calendar: CalendarSettings_Serialize,
 	contacts: ContactsSettings_Serialize,
+	home: HomeSettings_Serialize,
+	agents: AgentSettings_Serialize,
 	/**  Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16). */
 	shortcuts: Shortcuts_Serialize,
 };

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use flymail_core::mail::{Address, AttachmentKind, Category, CategorySource};
+use flymail_core::mail::{Address, AttachmentKind, Category, CategorySource, Services};
 use flymail_core::settings::RemoteImages;
 use flymail_store::mail::{self as repo, AttachmentRow, MessageRow, ThreadQuery, ThreadRow};
 use flymail_store::search::Search;
@@ -47,6 +47,8 @@ pub struct Account {
     /// Pictures as `data:` URLs: the user's own, and the provider's (Google, iCloud).
     pub photo: Option<String>,
     pub provider_photo: Option<String>,
+    /// What the user wants of this account.
+    pub services: Services,
 }
 
 fn data_url(webp: &[u8]) -> String {
@@ -70,6 +72,7 @@ impl From<repo::AccountRow> for Account {
             icon: a.icon,
             photo: a.photo.as_deref().map(data_url),
             provider_photo: a.provider_photo.as_deref().map(data_url),
+            services: a.services,
         }
     }
 }
@@ -533,6 +536,17 @@ pub fn sync_now(state: State<'_, AppState>, account: Option<Id>) -> CommandResul
     Ok(())
 }
 
+/// Syncs now and waits for the end. Returns the accounts that could not be reached.
+#[tauri::command]
+#[specta::specta]
+pub async fn refresh_mail(
+    state: State<'_, AppState>,
+    account: Option<Id>,
+) -> CommandResult<Vec<Id>> {
+    let failed = state.mail()?.refresh(account.map(|a| a.0)).await;
+    Ok(failed.into_iter().map(Id).collect())
+}
+
 /// Saves an attachment where the user chooses.
 #[tauri::command]
 #[specta::specta]
@@ -945,7 +959,7 @@ pub fn display_filename(name: Option<&str>, mime: &str) -> String {
 
 /// Why a file must not be saved without asking: it is a program, or its content is one
 /// while its name says otherwise (`docs/UI_SPEC.md` §6).
-fn executable_reason(att: &AttachmentRow, bytes: &[u8]) -> Option<String> {
+pub(crate) fn executable_reason(att: &AttachmentRow, bytes: &[u8]) -> Option<String> {
     let magic = executable_magic(bytes);
     if att.kind == AttachmentKind::Executable {
         return Some("Il file è un programma.".into());

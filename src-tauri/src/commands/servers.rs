@@ -1,23 +1,27 @@
 //! Accounts reached over IMAP and SMTP: finding the servers, checking them, connecting, and the
 //! diagnostics of their connections (`docs/SECURITY.md` §3).
 
+use flymail_core::mail::Services;
 use flymail_core::server::{Protocol, ServerConfig, TlsReport};
 use flymail_core::{SecretKey, SecretStore};
 use flymail_mail::discover::{self, Discovered};
 use flymail_mail::imap::{self, ImapError, Target};
 use flymail_mail::smtp::{self, SmtpError};
 use flymail_mail::sync::SyncError;
+use flymail_net::dav::{CALDAV, CARDDAV, Dav, DavError};
 use flymail_net::{ConnectError, ProbeResult};
 use flymail_store::mail::{self as repo, NewAccount};
 use flymail_store::{Store, servers};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
+use url::Url;
 use zeroize::Zeroizing;
 
-use super::accounts::{clean_color, clean_label, keychain};
+use super::accounts::{check_services, clean_color, clean_label, keychain};
 use super::mail::{Account, Id};
 use crate::error::{CommandError, CommandResult, ErrorKind, explain, explain_connection};
+use crate::pim::icloud_urls;
 use crate::state::AppState;
 use crate::sync::{IMAP_PASSWORD, SMTP_PASSWORD, load_passwords};
 
@@ -46,6 +50,8 @@ pub struct MailServerInput {
     pub password: String,
     /// Only if sending wants a different one.
     pub smtp_password: Option<String>,
+    /// What to use of the account; `None` keeps it as it is, or everything.
+    pub services: Option<Services>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
@@ -222,6 +228,58 @@ async fn check(
     })
 }
 
+/// For an account without mail: signs in to its calendars, or to its contacts.
+async fn check_dav(
+    store: &Store,
+    account: Option<i64>,
+    provider: &str,
+    (email, username): (&str, &str),
+    services: Services,
+    password: &Zeroizing<String>,
+) -> CommandResult<Result<Checked, ServerProblem>> {
+    let (user, urls) = if provider == "icloud" {
+        (email, icloud_urls())
+    } else {
+        let urls = match account {
+            Some(id) => store.read(move |c| servers::dav_urls(c, id)).await?,
+            None => servers::DavUrls::default(),
+        };
+        (username, urls)
+    };
+    let (url, ns) = if services.calendar && urls.calendars.is_some() {
+        (urls.calendars, CALDAV)
+    } else {
+        (urls.contacts.filter(|_| services.contacts), CARDDAV)
+    };
+    let url = url
+        .and_then(|u| Url::parse(&u).ok())
+        .ok_or_else(|| CommandError::new(ErrorKind::Invalid, "Di questo account resta la posta"))?;
+    let failed = |kind, message: &str| ServerProblem {
+        protocol: Protocol::Imap,
+        kind,
+        message: message.into(),
+        probe: None,
+        found: None,
+    };
+    Ok(
+        match Dav::new(user, password.clone()).home(&url, ns).await {
+            Ok(_) => Ok(Checked {
+                imap: None,
+                smtp: None,
+            }),
+            Err(DavError::Auth) => Err(failed(
+                ProblemKind::SignIn,
+                "Nome utente o password non accettati dal server",
+            )),
+            Err(DavError::Network(_)) => Err(failed(
+                ProblemKind::Unreachable,
+                "Il server non è raggiungibile",
+            )),
+            Err(e) => Err(failed(ProblemKind::Other, &e.to_string())),
+        },
+    )
+}
+
 async fn save_passwords(
     id: i64,
     password: Zeroizing<String>,
@@ -271,6 +329,18 @@ async fn save_servers(
     Ok(())
 }
 
+/// The account with this address, if it is here.
+async fn known(store: &Store, email: String) -> CommandResult<Option<i64>> {
+    Ok(store
+        .read(move |c| {
+            Ok(match repo::find_account(c, "icloud", &email)? {
+                Some(id) => Some(id),
+                None => repo::find_account(c, "imap", &email)?,
+            })
+        })
+        .await?)
+}
+
 /// Checks both servers with the user's credentials and saves the account, new or changed.
 /// What does not work comes back as a `problem`, with nothing saved.
 #[tauri::command]
@@ -296,18 +366,9 @@ pub async fn connect_mail_server(
     };
 
     // Connecting an address that is already here changes that account.
-    let existing = if let Some(id) = input.account {
-        Some(id.0)
-    } else {
-        let lookup = email.clone();
-        store
-            .read(move |c| {
-                Ok(match repo::find_account(c, "icloud", &lookup)? {
-                    Some(id) => Some(id),
-                    None => repo::find_account(c, "imap", &lookup)?,
-                })
-            })
-            .await?
+    let existing = match input.account {
+        Some(id) => Some(id.0),
+        None => known(&store, email.clone()).await?,
     };
     if let Some(id) = existing
         && password.is_empty()
@@ -323,8 +384,24 @@ pub async fn connect_mail_server(
         ));
     }
 
+    let services = match (input.services, existing) {
+        (Some(s), _) => s,
+        (None, Some(id)) => store
+            .read(move |c| repo::get_account(c, id))
+            .await?
+            .map(|a| a.services)
+            .unwrap_or_default(),
+        (None, None) => Services::default(),
+    };
+    check_services(services)?;
     let to_send = smtp_password.as_ref().unwrap_or(&password);
-    let reports = match check(&store, existing, &imap, &smtp, &password, to_send).await? {
+    let checked = if services.mail {
+        check(&store, existing, &imap, &smtp, &password, to_send).await?
+    } else {
+        let user = (email.as_str(), imap.username.as_str());
+        check_dav(&store, existing, provider, user, services, &password).await?
+    };
+    let reports = match checked {
         Ok(r) => r,
         Err(problem) => {
             tracing::info!(kind = ?problem.kind, protocol = ?problem.protocol, "server not usable");
@@ -358,6 +435,9 @@ pub async fn connect_mail_server(
         id
     };
     save_servers(&store, id, imap, smtp, reports).await?;
+    store
+        .write(move |tx| repo::set_services(tx, id, services))
+        .await?;
     let row = store
         .read(move |c| repo::get_account(c, id))
         .await?
