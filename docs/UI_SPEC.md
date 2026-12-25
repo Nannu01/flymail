@@ -156,6 +156,7 @@ Lista 300–520 px (default 380), messaggio flessibile. Sotto i 1000 px di largh
 - **Azioni al passaggio del mouse** a destra: archivia, cestina, ricorda dopo, letto/non letto, speciale. Qui, nella barra del messaggio aperto e in quella di selezione, l'icona si colora sotto il puntatore: **verde** archivia, **rosso** cestina, **giallo** speciale, **viola** ricorda dopo, **arancione** sposta ed etichetta, **accento** tutte le altre.
 - In Bozze e Inviati non compaiono Archivia e Spam, che lì non avrebbero effetto.
 - Altezze fisse per densità (comoda 84 px con chip, 72 px senza; compatta 40 px su una riga), così la virtualizzazione resta semplice e lo scorrimento fluido.
+- **Aggiornare**: scorrendo oltre l'inizio della lista compare l'indicatore; al rilascio si controllano solo gli account della vista (tutti in quella unificata, uno solo in una sua casella).
 - Selezione multipla: `x`, `Mod`+clic, `Shift`+clic. Con più elementi selezionati, l'intestazione dell'isola diventa la **barra delle azioni di massa**.
 
 ### 4.2 Smart Inbox: categorie
@@ -223,7 +224,7 @@ Come nello sketch, dall'alto in basso:
 1. **Barra azioni** (icone con tooltip), in gruppi separati da divisori verticali: Archivia, Cestina, Ricorda dopo | Sposta, Etichetta, Letto/non letto, Speciale | **Rispondi, Rispondi a tutti, Inoltra**; a destra Altro (stampa, mostra originale, blocca mittente, cambia categoria).
 2. **Oggetto** in Geist 24 px, sotto: badge account (colore + nome), etichette, categoria.
 3. **Messaggi del thread** impilati: ognuno ha un'intestazione con **avatar** (40 px), nome, indirizzo al passaggio del mouse, destinatari ("a me, Anna e altri 2"), data relativa; i messaggi vecchi sono compressi in una riga, gli ultimi e i non letti espansi.
-4. **Corpo** nell'iframe sicuro, che si adatta all'altezza del contenuto; avviso "Immagini bloccate · Carica · Sempre da questo mittente".
+4. **Corpo** nell'iframe sicuro, che si adatta all'altezza del contenuto; nel tema scuro sfondi chiari e testi scuri vengono adattati, con un pulsante per vedere i colori originali; avviso "Immagini bloccate · Carica · Sempre da questo mittente".
 5. **Allegati** in fondo al messaggio (§6): immagini come miniature, gli altri file come card, con "Salva tutti". Sotto gli allegati non c'è nient'altro: le azioni di risposta stanno solo nella barra in alto (revisione dell'utente, 2026-12-20).
 
 Gli **inviti di calendario** mostrano sopra il testo una card con data, ora, luogo, chi invita (nome **e indirizzo**: il nome lo scrive chi manda) e *Sì · Forse · No*, più gli impegni alla stessa ora.
@@ -339,8 +340,8 @@ Chip con avatar, autocompletamento da rubrica + indirizzi usati (ordinati per fr
 Sezione separata (`CalendarDays` nella barra laterale) per **vedere e modificare** i calendari sincronizzati da Google (e iCloud).
 
 - **Barra laterale**: mini-mese, elenco dei calendari raggruppati per account con caselle di visibilità e colori.
-- **Isola principale**: viste **Giorno / Settimana / Mese / Agenda** (`ToggleGroup`), linea dell'ora attuale, eventi colorati con il colore del calendario.
-- **Interazioni**: trascina su uno spazio vuoto per creare, trascina un evento per spostarlo, trascina il bordo per cambiarne la durata; clic → popover con dettagli e risposta all'invito; doppio clic o `Invio` → editor completo in un pannello laterale (titolo, inizio/fine con fuso orario, tutto il giorno, ricorrenza, partecipanti con autocompletamento, luogo, videochiamata, descrizione, calendario, promemoria).
+- **Isola principale**: viste **Giorno / Settimana / Mese / Agenda** (`ToggleGroup`); nella vista Mese la rotella passa da un mese all'altro, l'Agenda scorre senza pagine nelle due direzioni, linea dell'ora attuale, eventi colorati con il colore del calendario.
+- **Interazioni**: trascina su uno spazio vuoto per creare, trascina un evento per spostarlo, trascina il bordo per cambiarne la durata; clic → popover con dettagli e risposta all'invito; doppio clic o `Invio` → editor completo in un pannello laterale (titolo, inizio/fine con fuso orario, tutto il giorno, ricorrenza, partecipanti con autocompletamento, luogo, videochiamata (Google Meet creato da Google per i suoi calendari, oppure un indirizzo incollato), descrizione, calendario, promemoria).
 - Le modifiche a eventi ricorrenti chiedono "Solo questo · Questo e i successivi · Tutti".
 - Gli inviti senza risposta hanno il bordo e nessuno sfondo; quelli rifiutati sono barrati; il passato è attenuato.
 - Il colore di un calendario è quello del server finché non se ne sceglie uno qui.
@@ -348,9 +349,9 @@ Sezione separata (`CalendarDays` nella barra laterale) per **vedere e modificare
 
 ### 10.1 Home
 
-Schermata facoltativa sul modello di Spark (richiesta dell'utente): saluto e data su un cielo che cambia con l'ora, il campo dei comandi, *Posta in arrivo*. Sotto, due riquadri: **Da leggere** (i messaggi nuovi delle Persone e i promemoria di oggi) e **Prossimi impegni** (oggi e domani, con quanto manca al prossimo e *Partecipa* se la videochiamata è entro un quarto d'ora). In fondo i numeri di Comunicazioni, Notifiche, Newsletter e bozze.
+Schermata facoltativa sul modello di Spark (richiesta dell'utente): saluto e data su un cielo che cambia con l'ora, il campo dei comandi, *Posta in arrivo*. Sotto, i riquadri: **Da leggere** (i messaggi nuovi delle Persone e i promemoria di oggi), **Prossimi impegni** (con quanto manca al prossimo e *Partecipa* se la videochiamata è entro un quarto d'ora) e i numeri di Comunicazioni, Notifiche, Newsletter e bozze. Ogni riquadro occupa l'altezza disponibile e porta alla sua parte dell'app (*Vai a…*).
 
-*Impostazioni → Generale*: mostrarla nella barra, e aprire l'app sulla Home o sulla Posta (predefinita).
+*Impostazioni → Home* (anche dal pulsante nella Home): mostrarla nella barra, aprire l'app sulla Home o sulla Posta (predefinita), **disposizione**, sezioni visibili e loro ordine, e uno **sfondo per il tema chiaro e uno per quello scuro**, disegnati con sfumature in CSS.
 
 ## 11. Contatti
 
@@ -362,9 +363,9 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 
 | Sezione | Impostazioni |
 |---|---|
-| **Generale** | avvio con il sistema, resta nella tray alla chiusura, lingua (italiano/inglese), Flymail come app predefinita per `mailto:`, conferme prima delle azioni di massa |
+| **Generale** | avvio con il sistema, lingua (italiano/inglese), Flymail come app predefinita per `mailto:`, conferme prima delle azioni di massa |
 | **Aspetto** | tema (Sistema/Chiaro/Scuro), colore d'accento, densità (comoda/compatta), dimensione del testo (90–125%), righe di anteprima (0–2), mostra avatar, mostra chip allegati, indicatore account (striscia/puntino/anello/nessuno), posizione del pannello di lettura, barra laterale compressa di default, riduci animazioni |
-| **Account** | per ogni account: **nome**, **colore**, nome mittente, firme predefinite (nuovi / risposte), cartelle da sincronizzare, giorni di sync iniziale, notifiche, cartella archivio, connessione e modalità legacy, diagnostica; ordine degli account |
+| **Account** | per ogni account: **che cosa usare** (posta, calendari, contatti), **nome**, **colore**, nome mittente, firme predefinite (nuovi / risposte), cartelle da sincronizzare, giorni di sync iniziale, notifiche, cartella archivio, connessione e modalità legacy, diagnostica; ordine degli account |
 | **Posta in arrivo** | Smart Inbox (a sezioni / a schede / classica), categorie attive e loro ordine, messaggi per sezione, gruppo "Lette", speciali in alto, dove applicarla (unificata, per account), **regole mittente/dominio → categoria**, raggruppa in conversazioni, ordine dei messaggi nel thread, quando segnare come letto (subito / dopo N secondi / mai), cosa aprire dopo archivia/cestina (successivo / precedente / torna alla lista) |
 | **Gesti** | le 4 azioni di swipe con anteprima animata, sensibilità, swipe col trascinamento del mouse |
 | **Composizione** | formato predefinito (rich-text / testo), font e dimensione predefiniti, apertura (popup / schermo intero), ritardo "annulla invio" (0–30 s), risposta predefinita (rispondi / rispondi a tutti), posizione della citazione, avvisi destinatari esterni, promemoria "hai citato un allegato ma non c'è" |
@@ -374,7 +375,7 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 | **Notifiche** | per account e per categoria (es. solo Persone), suono, anteprima del contenuto nella notifica, promemoria eventi, ore di silenzio |
 | **Privacy** | immagini remote (blocca / chiedi / consenti), anti-tracciamento, pulizia dei parametri di tracciamento nei link, **fonti degli avatar** (rubrica, Gravatar, Libravatar, loghi dei domini) |
 | **Scorciatoie** | elenco riassegnabile, ripristina predefinite |
-| **Agenti (MCP)** | profili, permessi, attività, server (vedi §13) |
+| **Agenti (MCP)** | profili, permessi, attività; connessione: server HTTP, porta, tempo per approvare, resta attiva quando chiudi la finestra (vedi §13) |
 | **Aggiornamenti** | versione installata; **Cerca aggiornamenti** (stati: aggiornato · disponibile vX.Y.Z con note di rilascio e data · download con barra di avanzamento · pronto, "Riavvia e aggiorna" · errore spiegato); controllo automatico all'avvio e ogni 24 h (sì/no, default sì: avvisa, non installa mai da solo); **token GitHub** (incolla, sostituisci, rimuovi; mostra solo "salvato il …", mai il token; link alle istruzioni per crearlo) |
 | **Avanzate** | livello di log, apri cartella dati, svuota cache, ricostruisci indice di ricerca, esporta/importa impostazioni |
 
@@ -387,13 +388,13 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 | **Ricerca** | campo con suggerimenti di operatori e contatti; i filtri riconosciuti diventano chip | Command, Badge |
 | **Account → Connessione** | server, sicurezza, nome utente, password (vuota = invariata), interruttore **Modalità compatibilità legacy** con avviso di due righe e opzioni; "Prova e salva" non salva nulla che non funzioni | Dialog, Tabs, Switch, Select, Input |
 | **Account → Diagnostica** | ultimo report TLS (protocollo, cifrario, scambio chiavi, certificati e impronte), **Esegui sonda** con l'elenco dei tentativi e il motivo | Tabs |
-| **Agenti → Profili** | card per profilo; "Nuovo profilo" mostra il token una volta e gli snippet per Claude Desktop e Claude Code | Card, Dialog |
-| **Profilo → Permessi** | matrice account × (Posta, Calendario, Contatti) con il livello per cella; interruttore "Accesso completo senza conferma" con due righe di spiegazione; "Può eliminare definitivamente"; limiti di frequenza; ruota/revoca token | Table, Select, Switch, AlertDialog |
-| **Agenti → Attività** | registro con filtri (profilo, tool, esito, periodo), dettaglio, "Annulla" dove possibile | Table, Select, Calendar, Sheet |
-| **Richiesta di approvazione** | "Claude Desktop vuole **inviare** un'email": riepilogo, anteprima, scadenza, **Approva / Rifiuta** | Dialog, Progress |
-| **Interruttore d'emergenza** | nel menu della tray e nell'indicatore agente: un clic, nessuna conferma, toast con "Riattiva…" | DropdownMenu, Sonner |
+| **Agenti → Profili** | una riga per profilo con livello, ultimo uso e interruttore; "Nuovo profilo" mostra il token una volta e i testi per Claude Desktop, Claude Code e altri | Tabs, Switch |
+| **Profilo** | livello (Nessuno · Sola lettura · Lettura e bozze · Con conferma · Completo, con l'avviso); eccezioni in una matrice account × (Posta, Calendario, Contatti); "Può eliminare definitivamente"; limiti; nuovo token, elimina | Select, Switch, AlertDialog |
+| **Agenti → Attività** | registro con filtri (profilo, esito, solo le modifiche), dettaglio, "Annulla" dove possibile | Select, Switch |
+| **Richiesta di approvazione** | chi chiede, che cosa, destinatari, testo o elenco, scadenza, **Approva / Rifiuta** (inattivi per i primi istanti); `Esc` la mette da parte nell'indicatore | AlertDialog |
+| **Interruttore d'emergenza** | nel menu della tray, nell'indicatore, nelle impostazioni e in `Mod K`: un clic, nessuna conferma, toast con "Riattiva…" | DropdownMenu, Sonner |
 
-**Indicatore agente**: pillola in fondo alla barra laterale (in modalità icone: solo il puntino) con nome del profilo e azione corrente; clic → ultime azioni, link all'attività, interruttore d'emergenza.
+**Indicatore agente**: pillola in fondo alla barra laterale (in modalità icone: solo il puntino) con nome del profilo e azione corrente; clic → ultime azioni, link all'attività, interruttore d'emergenza. Se un agente aspetta una risposta diventa gialla e il clic riapre la richiesta.
 
 **Stati vuoti**: un'icona Lucide sottile e una frase ("Posta in arrivo vuota. Goditi il silenzio.").
 
@@ -463,7 +464,7 @@ Stroke 1.75, 16 px nell'interfaccia, 18 px nelle barre azioni.
 | | `Esc` | chiudi (la bozza resta) |
 | Calendario | `t` | oggi |
 | | `d` / `w` / `m` / `a` (o `1`…`4`) | giorno / settimana / mese / agenda |
-| | `←` / `→` (o `k` / `j`) | periodo precedente / successivo |
+| | `←` / `→` | periodo precedente / successivo |
 | | `n` | nuovo evento |
 
 ### 16.1 Comandi (`Mod K`)

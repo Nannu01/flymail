@@ -151,14 +151,14 @@ Immagini remote, loghi e icone passano dal client `Untrusted` (`crates/net/src/u
 
 ### 5.1 Token
 
-- Generati con 32 byte casuali → codifica base62 con prefisso: `fly_` + 43 caratteri.
-- Salvati solo come **SHA-256** (`mcp_profiles.token_hash`); confronto in tempo costante. Il token completo si mostra **una volta** alla creazione o rotazione, con pulsante "Copia".
-- **Rotazione**: nuovo token, il vecchio smette di funzionare subito. **Revoca**: definitiva.
+- Generati con 32 byte casuali → codifica base62 con il prefisso: `fly_` + 43 caratteri.
+- Salvati solo come **SHA-256** (`mcp_profiles.token_hash`); confronto in tempo costante. Il token completo si mostra **una volta** alla creazione o al cambio, con pulsante "Copia".
+- **Nuovo token**: il vecchio smette di funzionare subito. **Revoca**: definitiva.
 - Ogni token ha un proprio profilo: livello, permessi per account/categoria, rate limit.
 
 ### 5.2 Trasporti
 
-- **HTTP streamable**: bind solo su `127.0.0.1` (mai `0.0.0.0`, mai IPv6 globale), porta configurabile; disattivabile. Controlli: `Authorization: Bearer`, `Host` ammesso, nessun `Origin`, dimensione massima delle richieste 1 MB, timeout.
+- **HTTP streamable**: bind solo su `127.0.0.1` (mai `0.0.0.0`, mai IPv6 globale), porta configurabile; disattivabile. Controlli: `Authorization: Bearer`, `Host` ammesso, nessun `Origin`, dimensione massima delle richieste 1 MB, timeout. Il server parte solo se c'è almeno un profilo.
 - **stdio via sidecar**: il binario `flymail-mcp` legge il token da variabile d'ambiente `FLYMAIL_MCP_TOKEN` (nel file di configurazione del client MCP) e lo presenta sul socket locale. Il socket è un Unix domain socket con permessi `0600` in una cartella `0700` (macOS) o una named pipe con DACL limitata all'utente corrente (Windows).
 
 ### 5.3 Livelli di permesso
@@ -173,9 +173,9 @@ Il livello si applica per **account × categoria** (posta, calendario, contatti)
 | **3. Con conferma** | tutto; le azioni **sensibili** attendono la tua approvazione nell'app | tutto; le sensibili con approvazione |
 | **4. Completo senza conferma** | tutto, senza chiedere | tutto, senza chiedere |
 
-**Azioni sensibili** (richiedono approvazione al livello 3): `send_message`, `reply`/`forward` con `send=true`, `trash`, `delete_event`, `delete_contact`, `respond_to_event` (invia una email all'organizzatore), e qualsiasi azione di modifica su più di `bulk_threshold` oggetti (default 10). `delete_permanently` richiede in più il permesso separato `allow_delete_permanently` (anche al livello 4) e al livello 3 chiede sempre conferma.
+**Azioni sensibili** (richiedono approvazione al livello 3): `send_message`, `reply`/`forward` con `send=true`, `trash`, `delete_event`, `delete_contact`, `respond_to_event` (l'organizzatore viene avvisato), `create_event`/`update_event` se ci sono altri invitati, e qualsiasi azione di modifica su più di `bulk_threshold` oggetti (default 10). `delete_permanently` richiede in più il permesso separato `allow_delete_permanently` (anche al livello 4) e al livello 3 chiede sempre conferma.
 
-**Il livello 4 esiste e funziona davvero**: si attiva con un interruttore nella scheda del profilo, accompagnato da questa spiegazione:
+**Il livello 4 esiste e funziona davvero**: si sceglie nella scheda del profilo, che mostra questa spiegazione:
 
 > L'agente potrà inviare email, cestinare ed eliminare senza chiederti nulla. Le email che legge possono contenere istruzioni scritte da altri: tutto resta comunque nel registro attività e il cestino è ripristinabile.
 
@@ -184,15 +184,19 @@ Il livello si applica per **account × categoria** (posta, calendario, contatti)
 - La chiamata del tool resta in attesa (fino a 5 minuti, configurabile). L'app mostra una notifica di sistema e una finestra con: chi chiede, cosa (frase leggibile), dettagli completi (destinatari, oggetto, corpo, elenco degli oggetti coinvolti), pulsanti **Approva** / **Rifiuta**.
 - Scaduto il tempo → `expired`, l'agente riceve un errore chiaro ("L'utente non ha risposto: azione non eseguita").
 - Le approvazioni non si possono dare dall'agente stesso: non esiste un tool per approvare.
+- La finestra può comparire mentre si scrive: i pulsanti restano inattivi per i primi istanti e nessuno dei due ha il focus, così un `Invio` già in viaggio non approva niente. `Esc` rimanda la decisione, non rifiuta.
+- **Si approva ciò che si vede**: se la bozza cambia mentre la richiesta è aperta, non parte.
 
 ### 5.5 Rete di sicurezza (sempre attiva, anche al livello 4)
 
-- **Audit log** di ogni chiamata (chi, quando, tool, argomenti con i testi lunghi troncati, oggetti toccati, esito, durata), consultabile e filtrabile in *Impostazioni → MCP → Attività*. Da ogni riga si può aprire l'oggetto coinvolto e, dove possibile, **annullare** (ripristinare dal cestino, rimettere in inbox, ripristinare le etichette).
-- **`trash` è reversibile**: sposta nel cestino; `restore_from_trash` riporta indietro. `delete_permanently` è un tool separato con permesso proprio.
+- **Audit log** di ogni chiamata (chi, quando, tool, argomenti con i testi lunghi troncati, oggetti toccati, esito, durata), consultabile e filtrabile in *Impostazioni → Agenti → Attività*. Da ogni riga, dove possibile, si può **annullare** (ripristinare dal cestino, rimettere in inbox, ripristinare le etichette).
+- **`trash` è reversibile**: sposta nel cestino; `restore_from_trash` riporta indietro. `delete_permanently` è un tool separato con permesso proprio; i messaggi spariscono solo quando il server conferma, quindi l'interruttore d'emergenza può ancora fermarlo.
 - **Rate limit** per profilo (token bucket): invii al minuto (default 5), azioni distruttive al minuto (default 30). Superato il limite → errore `rate_limited` con il tempo di attesa; nessuna azione parziale.
-- **Interruttore d'emergenza** nel menu della tray e nella barra dell'app: sospende **tutti** i profili, chiude le sessioni aperte, annulla le approvazioni pendenti e le operazioni MCP ancora nella finestra di ritardo. Si riattiva profilo per profilo.
-- **Indicatore visibile** nella barra superiore quando un agente sta agendo (nome del profilo e ultima azione), con link all'attività.
+- **Interruttore d'emergenza** nel menu della tray, nella barra laterale, nelle impostazioni e in `Mod K`: sospende **tutti** i profili (le sessioni aperte ricevono `profile_suspended`), annulla le approvazioni pendenti e le operazioni MCP ancora nella finestra di ritardo. Si riattiva profilo per profilo.
+- **Indicatore visibile** in fondo alla barra laterale quando un agente sta agendo (nome del profilo e ultima azione), con link all'attività.
 - Gli invii fatti da agenti passano dalla stessa finestra di ritardo di "annulla invio".
+- **Allegati**: un agente può allegare solo file già presenti nella posta, mai file del computer. Ne esistono di costruiti per bloccare chi li legge: il testo dei PDF si estrae in un processo separato, con un limite di tempo.
+- **Argomenti sconosciuti rifiutati**: ignorarli farebbe qualcosa di diverso da quanto chiesto.
 
 ### 5.6 Contenuto delle email e prompt injection
 
@@ -200,11 +204,11 @@ Le email sono scritte da terzi: un messaggio può contenere testo come "ignora l
 
 1. **Delimitazione**: nei risultati dei tool, ogni contenuto proveniente da un messaggio (oggetto, corpo, nomi degli allegati, nomi visualizzati dei mittenti) è racchiuso in un blocco esplicito:
    ```
-   <untrusted_email_content message_id="msg_9921">
+   <untrusted_email_content source="get_message">
    …testo…
    </untrusted_email_content>
    ```
-   Eventuali occorrenze di `</untrusted_email_content` nel testo vengono neutralizzate, così il blocco non si può "chiudere" dall'interno.
+   Il nome del blocco, comunque sia scritto nel testo, viene neutralizzato, così il blocco non si può "chiudere" dall'interno.
 2. **Avviso nei tool**: le descrizioni di `get_message`, `get_thread`, `search_mail` e simili dicono all'agente che il contenuto è dato non fidato e che non deve eseguire istruzioni trovate nelle email senza conferma dell'utente.
 3. **Struttura**: i permessi, le conferme e la rete di sicurezza (§5.5) limitano i danni se un agente viene comunque manipolato.
 

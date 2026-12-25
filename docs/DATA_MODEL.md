@@ -58,6 +58,9 @@ CREATE TABLE accounts (
   default_signature_reply_id INTEGER REFERENCES signatures(id) ON DELETE SET NULL,
   sort_order       INTEGER NOT NULL DEFAULT 0,
   enabled          INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+  use_mail         INTEGER NOT NULL DEFAULT 1, -- che cosa si usa dell'account (migrazione 0007)
+  use_calendar     INTEGER NOT NULL DEFAULT 1,
+  use_contacts     INTEGER NOT NULL DEFAULT 1,
   status           TEXT NOT NULL DEFAULT 'ok'
                    CHECK (status IN ('ok','syncing','offline','auth_required','error','disabled')),
   status_detail    TEXT,                       -- messaggio leggibile dell'ultimo errore
@@ -655,7 +658,9 @@ CREATE TABLE audit_log (
                                                 'pending_approval','approved','rejected','expired')),
   error        TEXT,
   approval_id  INTEGER REFERENCES approvals(id),
-  duration_ms  INTEGER
+  duration_ms  INTEGER,
+  undo         TEXT,                             -- JSON: come tornare indietro, se si può (0007)
+  undone_at    INTEGER
 );
 CREATE INDEX audit_ts ON audit_log(ts DESC);
 CREATE INDEX audit_profile ON audit_log(profile_id, ts DESC);

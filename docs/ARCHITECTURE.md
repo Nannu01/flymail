@@ -90,8 +90,9 @@ flymail/
 │   │   ├── mail/                 # provider Gmail API, IMAP, SMTP; MIME; sanitizzazione; threading; classificatore
 │   │   ├── calendar/             # Google Calendar API, CalDAV, iCalendar, ricorrenze
 │   │   ├── contacts/             # People API, CardDAV, vCard; servizio avatar e miniature
-│   │   └── mcp/                  # server rmcp, tool, permessi, approvazioni, rate limit, audit
-│   └── bins/flymail-mcp/         # sidecar stdio ↔ socket locale
+│   │   ├── mcp/                  # server rmcp, catalogo dei tool, permessi, approvazioni, limiti, audit
+│   │   └── link/                 # socket locale tra il sidecar e l'app
+│   └── src/bin/flymail-mcp.rs    # sidecar stdio ↔ socket locale
 ├── tests/
 │   ├── docker/                   # docker-compose: Dovecot moderno, Dovecot legacy TLS 1.0,
 │   │                             # Dovecot "stile PoliTo" (DHE-1024), Postfix, Radicale
@@ -263,15 +264,15 @@ Le immagini vengono decodificate dal crate `image` (sicuro sulla memoria anche c
 
 Riassunto (dettagli in [MCP.md](MCP.md) e [SECURITY.md](SECURITY.md#5-server-mcp)):
 
-- **`rmcp`** (SDK ufficiale Rust). Il server è un unico `FlymailMcp` che implementa i tool chiamando i servizi di `core`.
-- **Trasporto HTTP streamable** (`rmcp` + `axum`) su `127.0.0.1:<porta>` (default 47833, configurabile), autenticazione `Authorization: Bearer <token>`, controllo di `Host`/`Origin` contro il DNS rebinding.
-- **Trasporto stdio**: il binario `flymail-mcp` è un *tubo*: legge JSON-RPC da stdin e lo inoltra all'app via **Unix domain socket** (macOS, file `0600` nella cartella dati dell'app) o **named pipe** (Windows, ACL solo per l'utente corrente), prima riga = token. Se l'app non è in esecuzione la avvia in background e attende fino a 10 s.
-- **Pipeline di ogni chiamata**: autenticazione token → profilo → controllo permessi (livello × account × categoria) → rate limit → [approvazione se livello "con conferma" e azione sensibile] → esecuzione tramite `core` (stessa OpQueue della UI) → audit → risposta con il contenuto delle email delimitato come dato non fidato.
-- **Tray**: l'app può restare viva chiudendo la finestra (opzione), con voce **"Interrompi tutti gli agenti"** (kill switch) sempre visibile nel menu.
+- **`flymail-mcp-server`** (`crates/mcp`, su `rmcp`) contiene il catalogo dei tool e tutto ciò che vale per ogni chiamata; non sa che cosa fanno. L'app gli risponde con un **piano** (`src/agents/`): di quali permessi ha bisogno, quanti oggetti tocca, se è sensibile, che cosa mostrare all'utente e la funzione che lo esegue. Il piano si prepara senza cambiare nulla, così si può rifiutare o far approvare prima.
+- **Ogni chiamata**: token → profilo → argomenti ammessi → piano → permessi (livello × account × categoria) → limiti di frequenza → [approvazione] → esecuzione con gli stessi servizi e la stessa coda dell'interfaccia → registro → risposta con il contenuto di terzi delimitato. Il profilo si rilegge ogni volta: permessi, sospensione e revoca valgono subito, anche a sessione aperta.
+- **HTTP streamable** (`rmcp` + `axum`), senza sessione, su `127.0.0.1:<porta>` (47833, configurabile): `Authorization: Bearer`, `Host` ammesso, nessun `Origin`.
+- **stdio**: `flymail-mcp` è un *tubo* tra il client e l'app attraverso un **Unix domain socket** (`0600`) o una **named pipe** (`crates/link`); la prima riga è il token. Se l'app è chiusa la avvia con `--background` (nessuna finestra) e attende fino a 10 s.
+- **Tray**: *Apri Flymail · Interrompi tutti gli agenti · Esci da Flymail*. Con *Resta attiva quando chiudi la finestra* l'app continua lì; di norma chiudere la finestra la chiude.
 
 ### 4.10 App Tauri e frontend
 
-- **IPC**: comandi Tauri tipizzati; i tipi TypeScript vengono **generati** dai tipi Rust con `tauri-specta` (fallback: `ts-rs`), così frontend e backend non divergono. Eventi backend → UI (`sync:progress`, `mail:changed`, `agent:activity`, `approval:requested`) via `tauri::Emitter`.
+- **IPC**: comandi Tauri tipizzati; i tipi TypeScript vengono **generati** dai tipi Rust con `tauri-specta` (fallback: `ts-rs`), così frontend e backend non divergono. Eventi backend → UI (`mail-changed`, `agent-activity`, `agent-approvals`, `agents-changed`, …) via `tauri::Emitter`.
 - **Stato frontend**: **TanStack Query** per i dati dal backend (cache, invalidazione su evento `mail:changed`), **Zustand** per lo stato puramente UI (selezione, pannelli, composizioni aperte). Liste con **TanStack Virtual**.
 - **Paginazione a keyset** (non `OFFSET`): la lista chiede "50 thread prima di (data, id)"; lo scroll virtuale carica le pagine in anticipo.
 - **Plugin Tauri**: `opener` (solo `http/https/mailto`), `notification`, `autostart`, `single-instance`, `window-state`, `updater` (anticipato a prima della fase 2, vedi D20). Nient'altro.
@@ -417,3 +418,8 @@ Il dataset sintetico è in `crates/store/src/synthetic.rs` (feature `synthetic`,
 - 2026-12-25 — **Comandi e Home anticipati** dalla fase 7 su richiesta dell'utente. La Home è facoltativa: l'app continua ad aprirsi sulla posta.
 - 2026-12-25 — **Limite noto, Alice Mail (TIM)**: `NO IMAP4 access not allowed` arriva dal server dopo una password giusta. TIM ammette i programmi di posta solo dalla sua rete o con una casella associata a una linea TIM; negli altri casi resta la webmail. L'app lo spiega e riprova da sola, ma non può aggirarlo.
 - 2026-12-25 — **Limite noto in sviluppo**: macOS sospende il WebView di una finestra coperta dopo qualche secondo. Le prove automatiche nell'app vera devono essere brevi o tenere la finestra in vista.
+- 2026-12-25 — **Servizi per account** (`use_mail`, `use_calendar`, `use_contacts`): ciò che è spento non si sincronizza e non si mostra, ma quello già scaricato resta, così riaccenderlo è immediato.
+- 2026-12-25 — **Google Meet**: il link lo crea Google salvando l'evento (`conferenceData.createRequest`), quindi si può chiedere solo per i calendari di Google; per gli altri si incolla un indirizzo.
+- 2026-12-25 — **Mail nel tema scuro**: i colori si invertono in luminosità mantenendo la tinta, sul DOM già sanitizzato e senza script nel messaggio; immagini e loghi non si toccano. Un pulsante torna ai colori originali.
+- 2026-12-25 — **Eliminazione definitiva da un agente**: i messaggi restano nel cestino finché il server non conferma, a differenza delle altre azioni, che si vedono subito. È l'unica che non si può annullare.
+- 2026-12-25 — **Un'altra cartella dati è un'altra app**: con `FLYMAIL_DATA_DIR` non vale l'istanza unica, così le prove girano accanto all'app dell'utente.

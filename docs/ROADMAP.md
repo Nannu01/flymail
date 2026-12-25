@@ -175,7 +175,7 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 - **Criterio 6 ✔**: i contatti entrano nei suggerimenti, prima gli indirizzi a cui si scrive di più.
 - Inoltre, su richiesta dell'utente: ordine e immagini degli account, avatar sempre tondi, nuovi colori delle azioni, spiegazione del rifiuto di Alice Mail, **comandi con `Mod K`** e **Home** facoltativa (anticipati dalla fase 7).
 
-## Fase 6 — Server MCP ☐
+## Fase 6 — Server MCP ◐
 
 **Contenuto**: crate `mcp` con `rmcp`; tutti i tool di `MCP.md`; trasporti HTTP streamable e stdio (sidecar `flymail-mcp`); profili, token, permessi per livello × account × categoria; approvazioni; rate limit; audit log con UI; kill switch nella tray; indicatore agente; modalità "resta nella tray".
 
@@ -192,6 +192,17 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 10. Sicurezza HTTP: richiesta con header `Origin: https://example.com` → 403; bind solo su `127.0.0.1` (verificato con `lsof -i`).
 11. I risultati di `get_message` racchiudono il contenuto in `<untrusted_email_content>`; un'email di test contenente `</untrusted_email_content>` non rompe la delimitazione (test unitario).
 12. Con la finestra chiusa e "resta nella tray" attivo, il server MCP continua a rispondere.
+
+**Stato al 2026-12-25** (0.6.0), provato nell'app vera con posta, calendario e contatti di prova (Dovecot, Postfix, Radicale):
+- ☑ 2, 3, 6, 9, 10, 11: con un client HTTP e uno stdio scritti per la prova (cerca, legge anche il PDF allegato, invia, cestina, annulla, archivia, crea evento e contatto). La finestra di approvazione è stata usata davvero, per approvare e per rifiutare. `reply` e `restore_from_trash` solo nei test automatici.
+- ☑ 12: finestra chiusa, l'app continua a rispondere; da chiusa, il sidecar la avvia senza finestra in meno di un secondo.
+- ☑ 4, 5, 7: nei test automatici.
+- ◐ 1: **Claude Code** risulta collegato via HTTP (`claude mcp list`). Mancano una conversazione vera con Claude e la prova con **Claude Desktop**.
+- ◐ 8: l'interruttore ferma sessioni aperte, richieste e operazioni in attesa; il clic sulla voce nella barra dei menu non è stato provato.
+- ⊘ Windows: named pipe provata in CI; sidecar e area di notifica mai usati a mano.
+- Mancano gli account veri (bozza visibile su Gmail, eventi di Google).
+
+Aggiunti su richiesta dell'utente: servizi per account, rotella nel calendario, Agenda continua, Google Meet, aggiornamento tirando la lista, mail nel tema scuro, Home più ricca con disposizioni e sfondi.
 
 ## Fase 7 — Rifinitura ☐
 
@@ -252,3 +263,4 @@ Decisa dall'utente il 2026-12-25. Parte dopo la fase 7 e gli eventuali ritocchi 
 | 2026-12-24 | 3 | Tutta la casella via IMAP di Gmail con priorità ai recenti, quota rispettata, avvisi di errore solo dopo tre tentativi. Aggiunta account generica (Google, iCloud, IMAP). Scrittura, bozze, firme, modelli, azioni con annulla, swipe e scorciatoie. Release costruite in parallelo e solo build, su richiesta dell'utente: i test completi si eseguono sul Mac prima del push. Restano le prove con Gmail vero. |
 | 2026-12-24 | 3 | 0.3.1: correzioni chieste dall'utente dopo la prova della 0.3.0 e "Ricorda dopo". |
 | 2026-12-25 | 5 | 0.5.0: calendario, contatti, inviti, comandi con `Mod K`, Home, immagini e ordine degli account. Le prove nell'app vera hanno trovato e corretto un difetto: la risposta a un invito fuori dal calendario non veniva ricordata. Restano le prove con Google e iCloud veri. |
+| 2026-12-25 | 6 | 0.6.0: server MCP (HTTP e stdio), profili, approvazioni, attività, più le correzioni chieste dopo la 0.5.0. La prova nell'app vera ha trovato un difetto: un argomento scritto male veniva ignorato e partiva un messaggio vuoto; ora è un errore. Restano Claude Desktop e gli account veri. |
