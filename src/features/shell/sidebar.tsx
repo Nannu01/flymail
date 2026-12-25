@@ -7,6 +7,7 @@ import {
   ChevronDown,
   FilePen,
   Folder as FolderIcon,
+  House,
   Inbox,
   Mail,
   Mails,
@@ -23,11 +24,13 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import { AccountBubble, AccountDot } from "@/components/mail/account-mark";
+import { AccountBubble } from "@/components/mail/account-mark";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { CalendarSidebar } from "@/features/calendar/calendar-sidebar";
 import { startCompose } from "@/features/compose/store";
+import { ContactsSidebar } from "@/features/contacts/contacts-sidebar";
 import { useAccounts, useFolders, useSyncProgress } from "@/features/mail/data";
 import { useMail, type Section } from "@/features/mail/store";
 import type { Account, Folder, FolderRole } from "@/features/mail/types";
@@ -62,6 +65,7 @@ const ROLE_ICON: Record<FolderRole, LucideIcon> = {
 };
 
 const SECTIONS: { id: Section; label: string; icon: LucideIcon }[] = [
+  { id: "home", label: "Home", icon: House },
   { id: "mail", label: "Posta", icon: Mail },
   { id: "calendar", label: "Calendario", icon: CalendarDays },
   { id: "contacts", label: "Contatti", icon: BookUser },
@@ -86,7 +90,7 @@ function WithTooltip({
 }
 
 export function Sidebar() {
-  const { appearance } = useSettings();
+  const { appearance, general } = useSettings();
   const { setAppearance } = useUpdateSettings();
   const collapsed = appearance.sidebarCollapsed;
   const section = useMail((s) => s.section);
@@ -157,23 +161,25 @@ export function Sidebar() {
         aria-label="Sezioni"
         className={cn("flex gap-1 px-3", collapsed ? "flex-col items-center px-0" : "")}
       >
-        {SECTIONS.map(({ id, label, icon: Icon }) => (
-          <WithTooltip key={id} show label={label}>
-            <button
-              role="tab"
-              aria-selected={section === id}
-              aria-label={label}
-              onClick={() => setSection(id)}
-              className={cn(
-                "flex h-9 flex-1 items-center justify-center gap-2 rounded-lg text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
-                collapsed && "w-10 flex-none",
-                section === id && "bg-selection text-foreground",
-              )}
-            >
-              <Icon className="size-[18px]" strokeWidth={1.75} />
-            </button>
-          </WithTooltip>
-        ))}
+        {SECTIONS.filter((s) => s.id !== "home" || general.showHome).map(
+          ({ id, label, icon: Icon }) => (
+            <WithTooltip key={id} show label={label}>
+              <button
+                role="tab"
+                aria-selected={section === id}
+                aria-label={label}
+                onClick={() => setSection(id)}
+                className={cn(
+                  "flex h-9 flex-1 items-center justify-center gap-2 rounded-lg text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+                  collapsed && "w-10 flex-none",
+                  section === id && "bg-selection text-foreground",
+                )}
+              >
+                <Icon className="size-[18px]" strokeWidth={1.75} />
+              </button>
+            </WithTooltip>
+          ),
+        )}
       </div>
 
       <div className={cn("px-3 pt-3 pb-2", collapsed && "flex justify-center px-0")}>
@@ -199,20 +205,14 @@ export function Sidebar() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        {section === "mail" ? (
+        {section === "mail" || section === "home" ? (
           collapsed ? (
             <CollapsedMailNav />
           ) : (
             <MailNav />
           )
         ) : (
-          !collapsed && (
-            <p className="px-2 pt-2 text-xs text-muted-foreground">
-              {section === "calendar"
-                ? "I calendari compariranno qui nella fase 5."
-                : "Le rubriche compariranno qui nella fase 5."}
-            </p>
-          )
+          !collapsed && (section === "calendar" ? <CalendarSidebar /> : <ContactsSidebar />)
         )}
       </div>
 
@@ -351,7 +351,7 @@ function MailNav() {
               aria-expanded={isOpen}
               className="group flex h-7 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
             >
-              <AccountDot account={account} />
+              <AccountBubble account={account} size={18} />
               <span className="truncate">{account.label}</span>
               {account.legacy && (
                 <span

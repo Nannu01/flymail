@@ -4,12 +4,15 @@ import type { Shortcut } from "@/lib/bindings";
 
 import { isMac } from "./platform";
 
-export type ShortcutScope = "Globale" | "Lista" | "Lettura" | "Composizione";
+export type ShortcutScope =
+  "Globale" | "Lista" | "Lettura" | "Calendario" | "Contatti" | "Composizione";
 type Definition = { scope: ShortcutScope; label: string; keys: string[] };
 
 export const SHORTCUTS = {
+  commands: { scope: "Globale", label: "Comandi", keys: ["mod+k"] },
   compose: { scope: "Globale", label: "Scrivi", keys: ["c"] },
   search: { scope: "Globale", label: "Cerca", keys: ["/", "mod+f"] },
+  sectionHome: { scope: "Globale", label: "Home", keys: ["g h", "mod+shift+0"] },
   sectionMail: { scope: "Globale", label: "Posta", keys: ["mod+shift+1"] },
   sectionCalendar: { scope: "Globale", label: "Calendario", keys: ["mod+shift+2"] },
   sectionContacts: { scope: "Globale", label: "Contatti", keys: ["mod+shift+3"] },
@@ -43,6 +46,18 @@ export const SHORTCUTS = {
   forward: { scope: "Lettura", label: "Inoltra", keys: ["f"] },
   nextMessage: { scope: "Lettura", label: "Messaggio successivo", keys: ["n"] },
   previousMessage: { scope: "Lettura", label: "Messaggio precedente", keys: ["p"] },
+  calNew: { scope: "Calendario", label: "Nuovo evento", keys: ["n"] },
+  calToday: { scope: "Calendario", label: "Torna a oggi", keys: ["t"] },
+  calPrevious: { scope: "Calendario", label: "Periodo precedente", keys: ["k", "arrowleft"] },
+  calNext: { scope: "Calendario", label: "Periodo successivo", keys: ["j", "arrowright"] },
+  calDay: { scope: "Calendario", label: "Vista giorno", keys: ["d", "1"] },
+  calWeek: { scope: "Calendario", label: "Vista settimana", keys: ["w", "2"] },
+  calMonth: { scope: "Calendario", label: "Vista mese", keys: ["m", "3"] },
+  calAgenda: { scope: "Calendario", label: "Vista agenda", keys: ["a", "4"] },
+  contactNew: { scope: "Contatti", label: "Nuovo contatto", keys: ["n"] },
+  contactWrite: { scope: "Contatti", label: "Scrivi al contatto", keys: ["r"] },
+  contactMessages: { scope: "Contatti", label: "Vedi i messaggi del contatto", keys: ["m"] },
+  contactEdit: { scope: "Contatti", label: "Modifica il contatto", keys: ["e"] },
   send: { scope: "Composizione", label: "Invia", keys: ["mod+enter"] },
   fullScreen: { scope: "Composizione", label: "Schermo intero", keys: ["mod+shift+f"] },
   minimize: { scope: "Composizione", label: "Riduci a pillola", keys: ["mod+shift+m"] },
@@ -91,12 +106,22 @@ export function shortcutMap(custom: Shortcut[]): Map<string, ShortcutId[]> {
   return map;
 }
 
+/** Shortcuts that can be heard at the same time. */
+function together(a: ShortcutScope, b: ShortcutScope): boolean {
+  if (a === b) return true;
+  if (a === "Composizione" || b === "Composizione") return false;
+  const mail = (s: ShortcutScope) => s === "Lista" || s === "Lettura";
+  return a === "Globale" || b === "Globale" || (mail(a) && mail(b));
+}
+
 /** Another action of the same context that already uses these keys. */
 export function conflict(id: ShortcutId, keys: string, custom: Shortcut[]): ShortcutId | null {
-  const compose = (x: ShortcutId) => SHORTCUTS[x].scope === "Composizione";
   return (
     SHORTCUT_IDS.find(
-      (x) => x !== id && compose(x) === compose(id) && keysFor(x, custom).includes(keys),
+      (x) =>
+        x !== id &&
+        together(SHORTCUTS[x].scope, SHORTCUTS[id].scope) &&
+        keysFor(x, custom).includes(keys),
     ) ?? null
   );
 }

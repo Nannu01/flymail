@@ -28,6 +28,9 @@
   --warning: oklch(0.76 0.15 75);
   --success: oklch(0.62 0.15 155);
   --agent: oklch(0.57 0.18 300);
+  /* "Ricorda dopo", and putting in a folder or label. */
+  --later: oklch(0.55 0.22 300);
+  --organize: oklch(0.66 0.19 48);
 
   /* Account palette: strong colors, apart in lightness as well as hue so that no two can be
      mistaken for each other even in a thin stripe (src/lib/colors.test.ts checks it). */
@@ -90,6 +93,8 @@
   --warning: oklch(0.8 0.13 75);
   --success: oklch(0.72 0.13 155);
   --agent: oklch(0.72 0.14 300);
+  --later: oklch(0.73 0.16 302);
+  --organize: oklch(0.76 0.16 55);
   --account-blue: oklch(0.64 0.194 258);
   --account-indigo: oklch(0.5 0.24 280);
   --account-violet: oklch(0.72 0.18 305);
@@ -120,6 +125,8 @@
   --color-warning: var(--warning);
   --color-success: var(--success);
   --color-agent: var(--agent);
+  --color-later: var(--later);
+  --color-organize: var(--organize);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -296,4 +303,40 @@ html[data-reduce-motion="true"] *::after {
 }
 .compose-dragging iframe {
   pointer-events: none;
+}
+
+/* The Home's sky, by the time of day: two soft lights over the island. */
+@layer components {
+  .home-sky {
+    --sky-a: oklch(0.86 0.09 70);
+    --sky-b: oklch(0.85 0.07 230);
+    --sky-strength: 70%;
+    background:
+      radial-gradient(
+        90% 70% at 12% -10%,
+        color-mix(in oklch, var(--sky-a) var(--sky-strength), transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        90% 80% at 92% 0%,
+        color-mix(in oklch, var(--sky-b) var(--sky-strength), transparent),
+        transparent 72%
+      ),
+      var(--island);
+  }
+  .home-sky[data-moment="afternoon"] {
+    --sky-a: oklch(0.87 0.07 215);
+    --sky-b: oklch(0.88 0.08 95);
+  }
+  .home-sky[data-moment="evening"] {
+    --sky-a: oklch(0.82 0.1 40);
+    --sky-b: oklch(0.78 0.1 320);
+  }
+  .home-sky[data-moment="night"] {
+    --sky-a: oklch(0.76 0.09 280);
+    --sky-b: oklch(0.8 0.07 250);
+  }
+  .dark .home-sky {
+    --sky-strength: 26%;
+  }
 }

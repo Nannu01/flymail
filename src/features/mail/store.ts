@@ -3,7 +3,7 @@ import { create } from "zustand";
 
 import type { Category } from "./types";
 
-export type Section = "mail" | "calendar" | "contacts";
+export type Section = "home" | "mail" | "calendar" | "contacts";
 /** What the picker window chooses for some conversations. */
 export type Picker = { kind: "move" | "label" | "category" | "snooze"; threads: number[] };
 /** An action that can be taken back. */
@@ -36,6 +36,8 @@ type MailState = {
   settingsOpen: boolean;
   /** Section shown when the settings open (e.g. "updates" from the update toast). */
   settingsSection: string | null;
+  /** The commander (⌘K), and the text it opens with. */
+  commander: { open: boolean; text: string };
   /** The add-account wizard; `reconnect` is the account to sign in again. */
   wizard: { open: boolean; reconnect: number | null };
   setSection: (s: Section) => void;
@@ -51,6 +53,7 @@ type MailState = {
   setCategory: (c: Category | null) => void;
   setSearch: (text: string | null) => void;
   setSettingsOpen: (open: boolean, section?: string) => void;
+  setCommander: (open: boolean, text?: string) => void;
   openWizard: (reconnect?: number) => void;
   closeWizard: () => void;
 };
@@ -71,6 +74,7 @@ export const useMail = create<MailState>((set, get) => ({
   search: null,
   settingsOpen: false,
   settingsSection: null,
+  commander: { open: false, text: "" },
   wizard: { open: false, reconnect: null },
   setSection: (section) => set({ section }),
   setFolder: (folderId) =>
@@ -105,6 +109,7 @@ export const useMail = create<MailState>((set, get) => ({
   setSearch: (search) => set({ search }),
   setSettingsOpen: (settingsOpen, section) =>
     set({ settingsOpen, settingsSection: section ?? null }),
+  setCommander: (open, text = "") => set({ commander: { open, text } }),
   openWizard: (reconnect) => set({ wizard: { open: true, reconnect: reconnect ?? null } }),
   closeWizard: () => set({ wizard: { open: false, reconnect: null } }),
 }));

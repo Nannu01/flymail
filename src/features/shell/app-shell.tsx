@@ -1,9 +1,13 @@
-import { BookUser, CalendarDays } from "lucide-react";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { AccountWizard } from "@/features/accounts/account-wizard";
+import { CalendarSection } from "@/features/calendar/calendar-view";
+import { ScopeDialog } from "@/features/calendar/scope-dialog";
+import { Commander } from "@/features/command/commander";
 import { ComposeLayer } from "@/features/compose/compose-layer";
+import { ContactsSection } from "@/features/contacts/contacts-view";
+import { HomeSection } from "@/features/home/home-view";
 import { useMailEvents } from "@/features/mail/data";
 import { PickerDialog } from "@/features/mail/picker";
 import { Reader } from "@/features/mail/reader";
@@ -11,6 +15,7 @@ import { useMail } from "@/features/mail/store";
 import { ThreadList } from "@/features/mail/thread-list";
 import { SettingsDialog } from "@/features/settings/settings-dialog";
 import { useSettings } from "@/lib/settings";
+import { api } from "@/lib/tauri";
 import { useAutoUpdateCheck } from "@/lib/updates";
 
 import { Sidebar } from "./sidebar";
@@ -20,6 +25,7 @@ import { useGlobalShortcuts } from "./shortcuts";
 export function AppShell() {
   useGlobalShortcuts();
   useMailEvents();
+  useStartSection();
   const section = useMail((s) => s.section);
   const setSettingsOpen = useMail((s) => s.setSettingsOpen);
   const openUpdates = useCallback(() => setSettingsOpen(true, "updates"), [setSettingsOpen]);
@@ -30,24 +36,32 @@ export function AppShell() {
       <Sidebar />
       <main className="relative min-w-0 flex-1">
         {section === "mail" && <MailSection />}
-        {section === "calendar" && (
-          <Placeholder icon={CalendarDays} title="Calendario" phase="5">
-            Viste giorno, settimana e mese dei calendari Google e iCloud, con eventi da creare e
-            spostare trascinandoli.
-          </Placeholder>
-        )}
-        {section === "contacts" && (
-          <Placeholder icon={BookUser} title="Contatti" phase="5">
-            La rubrica unificata di tutti gli account, con ricerca istantanea.
-          </Placeholder>
-        )}
+        {section === "home" && <HomeSection />}
+        {section === "calendar" && <CalendarSection />}
+        {section === "contacts" && <ContactsSection />}
         <ComposeLayer />
       </main>
       <PickerDialog />
+      <ScopeDialog />
+      <Commander />
       <SettingsDialog />
       <AccountWizard />
     </div>
   );
+}
+
+/** Opens on the Home for those who asked for it, unless they are already elsewhere. */
+function useStartSection() {
+  useEffect(() => {
+    void api
+      .getSettings()
+      .then(({ general }) => {
+        const { section, selectedId, setSection } = useMail.getState();
+        if (general.start === "home" && section === "mail" && selectedId === null)
+          setSection("home");
+      })
+      .catch(() => undefined);
+  }, []);
 }
 
 function MailSection() {
@@ -78,31 +92,5 @@ function MailSection() {
         <Reader />
       </ResizablePanel>
     </ResizablePanelGroup>
-  );
-}
-
-function Placeholder({
-  icon: Icon,
-  title,
-  phase,
-  children,
-}: {
-  icon: typeof CalendarDays;
-  title: string;
-  phase: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section
-      data-tauri-drag-region
-      className="flex h-full flex-col items-center justify-center gap-3 rounded-island border bg-island px-8 text-center shadow-island"
-    >
-      <Icon className="size-10 text-muted-foreground" strokeWidth={1.1} />
-      <h1 className="font-display text-3xl font-semibold tracking-tight">{title}</h1>
-      <p className="max-w-md text-sm text-muted-foreground">{children}</p>
-      <span className="rounded-full border px-3 py-1 text-xs text-muted-foreground">
-        In arrivo nella fase {phase}
-      </span>
-    </section>
   );
 }

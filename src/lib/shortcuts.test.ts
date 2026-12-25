@@ -36,7 +36,7 @@ describe("shortcuts", () => {
   it("follows the user's changes", () => {
     const custom = [{ action: "archive", keys: "y" }];
     expect(shortcutMap(custom).get("y")).toEqual(["archive"]);
-    expect(shortcutMap(custom).get("e")).toBeUndefined();
+    expect(shortcutMap(custom).get("e")).not.toContain("archive");
     expect(conflict("trash", "y", custom)).toBe("archive");
   });
 

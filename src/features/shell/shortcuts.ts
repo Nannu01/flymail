@@ -1,15 +1,12 @@
 /** Runs the keyboard shortcuts (docs/UI_SPEC.md §16); the list is in `lib/shortcuts.ts`. */
 import { useEffect, useMemo } from "react";
 
-import { startCompose } from "@/features/compose/store";
-import { useMailActions } from "@/features/mail/actions";
 import { useAccounts, useFolders } from "@/features/mail/data";
-import { listController, readerController } from "@/features/mail/list-controller";
-import { useMail } from "@/features/mail/store";
-import type { FolderRole } from "@/features/mail/types";
-import type { ThreadAction } from "@/lib/bindings";
-import { useSettings, useUpdateSettings } from "@/lib/settings";
-import { keyOf, SHORTCUTS, shortcutMap, type ShortcutId } from "@/lib/shortcuts";
+import { useMail, type Section } from "@/features/mail/store";
+import { useSettings } from "@/lib/settings";
+import { keyOf, SHORTCUTS, shortcutMap, type ShortcutScope } from "@/lib/shortcuts";
+
+import { useAppActions } from "./app-actions";
 
 const SEQUENCE_MS = 1200;
 
@@ -21,7 +18,7 @@ function isTyping(target: Element | null): boolean {
 /** Keys pressed inside a dialog or menu belong to it (Escape closes it, nothing more). */
 function inOverlay(target: Element | null): boolean {
   return !!target?.closest?.(
-    '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not([data-thread-list])',
+    '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not([data-thread-list]):not([data-contact-list])',
   );
 }
 
@@ -32,6 +29,8 @@ const ONLY_IN_LIST = new Set([
   "shift+tab",
   "arrowdown",
   "arrowup",
+  "arrowleft",
+  "arrowright",
   "backspace",
   "delete",
 ]);
@@ -40,152 +39,23 @@ function inList(target: Element | null): boolean {
   return !target || target === document.body || target.matches?.("[data-thread-list]");
 }
 
+/** Where the shortcuts of a scope are heard. */
+const HEARD_IN: Partial<Record<ShortcutScope, Section>> = {
+  Lista: "mail",
+  Lettura: "mail",
+  Calendario: "calendar",
+  Contatti: "contacts",
+};
+
 export function useGlobalShortcuts() {
-  const { appearance, shortcuts } = useSettings();
-  const { setAppearance } = useUpdateSettings();
-  const actions = useMailActions();
+  const { shortcuts } = useSettings();
+  const run = useAppActions();
   const { accounts } = useAccounts();
   const folders = useFolders();
   const map = useMemo(() => shortcutMap(shortcuts.custom), [shortcuts.custom]);
 
   useEffect(() => {
     let prefix: { key: string; at: number } | null = null;
-
-    const goTo = (role: FolderRole) => {
-      const mail = useMail.getState();
-      // In the open account when there is one, otherwise in the unified view.
-      const here = folders.find((f) => f.key === mail.folderId)?.accountId ?? null;
-      const target =
-        folders.find((f) => f.accountId === here && f.role === role) ??
-        folders.find((f) => f.accountId === null && f.role === role);
-      if (target) mail.setFolder(target.key);
-    };
-    const targets = () => {
-      const { checked, selectedId } = useMail.getState();
-      if (checked.size > 0) return [...checked];
-      return selectedId === null ? [] : [selectedId];
-    };
-    /** False when there is nothing to act on: the key stays free. */
-    const act = (action: ThreadAction) => {
-      const ids = targets();
-      if (ids.length === 0) return false;
-      void actions.run(ids, action);
-      return true;
-    };
-    const pick = (kind: "move" | "label" | "snooze") => {
-      const threads = targets();
-      if (threads.length === 0) return false;
-      useMail.getState().setPicker({ kind, threads });
-      return true;
-    };
-
-    const run = (id: ShortcutId): boolean => {
-      const mail = useMail.getState();
-      const list = listController.current;
-      switch (id) {
-        case "compose": {
-          const accountId = folders.find((f) => f.key === mail.folderId)?.accountId ?? null;
-          if (accounts.length === 0) return false;
-          void startCompose({ accountId });
-          return true;
-        }
-        case "search":
-          mail.setSection("mail");
-          mail.setSearch(mail.search ?? "");
-          document.querySelector<HTMLInputElement>("[data-mail-search]")?.select();
-          return true;
-        case "sectionMail":
-        case "sectionCalendar":
-        case "sectionContacts":
-          mail.setSection(
-            (
-              {
-                sectionMail: "mail",
-                sectionCalendar: "calendar",
-                sectionContacts: "contacts",
-              } as const
-            )[id],
-          );
-          return true;
-        case "goInbox":
-          goTo("inbox");
-          return true;
-        case "goStarred":
-          goTo("starred");
-          return true;
-        case "goDrafts":
-          goTo("drafts");
-          return true;
-        case "goSent":
-          goTo("sent");
-          return true;
-        case "goAll":
-          goTo("all");
-          return true;
-        case "settings":
-          mail.setSettingsOpen(true);
-          return true;
-        case "help":
-          mail.setSettingsOpen(true, "shortcuts");
-          return true;
-        case "sidebar":
-          setAppearance({ sidebarCollapsed: !appearance.sidebarCollapsed });
-          return true;
-        case "undo":
-          void actions.undo();
-          return true;
-        case "next":
-          list?.move(1);
-          return !!list;
-        case "previous":
-          list?.move(-1);
-          return !!list;
-        case "open":
-          if (mail.selectedId === null) list?.move(1);
-          else document.querySelector<HTMLElement>("[data-reader]")?.focus();
-          return true;
-        case "check":
-          if (mail.selectedId === null || !list) return false;
-          mail.toggleChecked(mail.selectedId);
-          return true;
-        case "checkAll":
-          if (!list) return false;
-          mail.setChecked(list.ids());
-          return true;
-        case "archive":
-        case "trash":
-        case "read":
-        case "unread":
-          return act({ kind: id });
-        case "star": {
-          const all = targets().every((t) => list?.thread(t)?.starred);
-          return act({ kind: all ? "unstar" : "star" });
-        }
-        case "move":
-        case "label":
-        case "snooze":
-          return pick(id);
-        case "nextSection":
-          return list?.moveSection(1) ?? false;
-        case "previousSection":
-          return list?.moveSection(-1) ?? false;
-        case "back":
-          if (mail.checked.size > 0) mail.setChecked([], null);
-          else if (mail.selectedId !== null) mail.select(null);
-          else return false;
-          return true;
-        case "reply":
-        case "replyAll":
-        case "forward":
-          return readerController.current?.reply(id) ?? false;
-        case "nextMessage":
-          return readerController.current?.step(1) ?? false;
-        case "previousMessage":
-          return readerController.current?.step(-1) ?? false;
-        default:
-          return false;
-      }
-    };
 
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
@@ -222,13 +92,13 @@ export function useGlobalShortcuts() {
         return;
       }
 
-      const inMail = useMail.getState().section === "mail";
+      const { section } = useMail.getState();
       const ids = (map.get(pressed) ?? []).filter((id) => {
         const { scope } = SHORTCUTS[id];
         if (scope === "Composizione") return false;
         // While writing only the app-wide ones with a modifier: ⌘A and ⌘Z belong to the text.
         if (typing) return scope === "Globale" && pressed.startsWith("mod+");
-        return scope === "Globale" || inMail;
+        return scope === "Globale" || HEARD_IN[scope] === section;
       });
       if (ids.length > 0) {
         if (ONLY_IN_LIST.has(pressed) && !inList(target)) return;
@@ -241,5 +111,5 @@ export function useGlobalShortcuts() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [map, actions, accounts, folders, appearance.sidebarCollapsed, setAppearance]);
+  }, [map, run, accounts, folders]);
 }
