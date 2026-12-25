@@ -63,8 +63,9 @@ jobs:
               -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" -f name="Flymail ${TAG#v}" \
               -F draft=true -F generate_release_notes=true --jq .id)"
           else
-            # The tag will be created on the commit built now, not on the failed one.
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
+            # The tag will be created on the commit built now, not on the failed one. Its name
+            # is needed too: without it GitHub gives the draft a made-up one.
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -f tag_name="$TAG" \
               -f target_commitish="$GITHUB_SHA" > /dev/null
             # Assets from the failed run would clash with the new upload.
             for asset in $(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" --jq '.[].id'); do
