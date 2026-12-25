@@ -61,6 +61,10 @@ CREATE TABLE accounts (
   status           TEXT NOT NULL DEFAULT 'ok'
                    CHECK (status IN ('ok','syncing','offline','auth_required','error','disabled')),
   status_detail    TEXT,                       -- messaggio leggibile dell'ultimo errore
+  icon             TEXT NOT NULL DEFAULT 'auto', -- 'auto' | 'letter' | 'photo' | 'icon:<nome>'
+  photo            BLOB,                       -- scelta dall'utente, 96x96 WebP
+  provider_photo   BLOB,                       -- da Google o iCloud
+  provider_photo_url TEXT,                     -- da dove viene, per accorgersi se cambia
   sync_window_days INTEGER NOT NULL DEFAULT 90,-- sync iniziale; il resto in backfill
   archive_folder_id INTEGER,                   -- per IMAP senza SPECIAL-USE \Archive
   created_at       INTEGER NOT NULL,
@@ -456,13 +460,15 @@ CREATE TABLE calendars (
   account_id   INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   remote_id    TEXT NOT NULL,                  -- calendarId Google o href CalDAV
   name         TEXT NOT NULL,
-  color        TEXT,
+  color        TEXT,                           -- del server
+  own_color    TEXT,                           -- scelto qui: vince
   timezone     TEXT,
   is_primary   INTEGER NOT NULL DEFAULT 0,
   read_only    INTEGER NOT NULL DEFAULT 0,
   visible      INTEGER NOT NULL DEFAULT 1,
   sync_token   TEXT,                           -- syncToken Google / sync-token WebDAV
   ctag         TEXT,
+  schedules    INTEGER NOT NULL DEFAULT 1,     -- il server avvisa da solo gli invitati
   UNIQUE (account_id, remote_id)
 );
 
@@ -471,6 +477,7 @@ CREATE TABLE events (
   calendar_id    INTEGER NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
   remote_id      TEXT NOT NULL,                -- id evento Google o href della risorsa .ics
   uid            TEXT NOT NULL,                -- UID iCalendar
+  series         TEXT,                         -- remote_id della serie, per le eccezioni
   recurrence_id  INTEGER,                      -- per le eccezioni di una serie (istanza modificata)
   etag           TEXT,
   ical_raw       TEXT,                         -- risorsa originale (CalDAV) per non perdere campi sconosciuti
@@ -498,6 +505,29 @@ CREATE INDEX events_recurring ON events(calendar_id) WHERE rrule IS NOT NULL;
 
 Le serie ricorrenti si espandono in lettura per la finestra richiesta (mese visibile ± 1 settimana) con `rrule`, applicando le eccezioni (`recurrence_id`) e le `EXDATE`.
 
+```sql
+-- Modifiche a eventi e contatti ancora da mandare, in ordine.
+CREATE TABLE pim_ops (
+  id          INTEGER PRIMARY KEY,
+  account_id  INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL CHECK (kind IN ('event','contact')),
+  container   INTEGER NOT NULL,                -- calendario o rubrica
+  target      TEXT NOT NULL,                   -- remote_id dell'evento (o della serie) o del contatto
+  payload     TEXT NOT NULL,                   -- JSON
+  created_at  INTEGER NOT NULL
+);
+
+-- Che cosa ha fatto l'utente di un invito che non è nei calendari del suo account.
+CREATE TABLE invites (
+  account_id  INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  uid         TEXT NOT NULL,
+  occurrence  INTEGER NOT NULL DEFAULT 0,      -- di una serie; 0 = tutta
+  answer      TEXT,                            -- PARTSTAT
+  event_id    INTEGER REFERENCES events(id) ON DELETE SET NULL,  -- la copia
+  PRIMARY KEY (account_id, uid, occurrence)
+) WITHOUT ROWID;
+```
+
 ### 3.7 Contatti
 
 ```sql
@@ -524,7 +554,8 @@ CREATE TABLE contacts (
   addresses       TEXT NOT NULL DEFAULT '[]',
   birthday        TEXT,
   notes           TEXT,
-  photo           BLOB,                        -- miniatura 96x96 WebP
+  photo           BLOB,                        -- miniatura 96x96 WebP; vuota se non si può avere
+  photo_url       TEXT,                        -- da dove viene
   updated_at      INTEGER NOT NULL,
   UNIQUE (address_book_id, remote_id)
 );
@@ -534,6 +565,7 @@ CREATE TABLE contact_emails (
   email      TEXT NOT NULL COLLATE NOCASE,
   label      TEXT,
   is_primary INTEGER NOT NULL DEFAULT 0,
+  position   INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (contact_id, email)
 ) WITHOUT ROWID;
 CREATE INDEX contact_emails_email ON contact_emails(email);
@@ -546,15 +578,9 @@ CREATE TABLE known_addresses (
   received_count INTEGER NOT NULL DEFAULT 0,
   last_used_at   INTEGER NOT NULL
 ) WITHOUT ROWID;
-
-CREATE VIRTUAL TABLE contacts_fts USING fts5(
-  name, emails, organization,
-  content='', contentless_delete=1,
-  tokenize="unicode61 remove_diacritics 2", prefix='1 2 3'
-);
 ```
 
-L'autocompletamento unisce `contacts_fts` e `known_addresses`, ordinando per `sent_count` e recenza.
+La ricerca nella rubrica avviene in memoria. L'autocompletamento unisce `contact_emails` e `known_addresses`, ordinando per `sent_count` e recenza.
 
 ### 3.8 Sync generico
 

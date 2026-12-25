@@ -30,8 +30,8 @@ La scelta è **definitiva per quel progetto**: per cambiare strada si crea un al
 Con lo stesso progetto selezionato in alto, apri ogni pagina e premi **Abilita**:
 
 - [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com)
-- [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) (servirà dalla fase 5)
-- [People API](https://console.cloud.google.com/apis/library/people.googleapis.com) (servirà dalla fase 5)
+- [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com)
+- [People API](https://console.cloud.google.com/apis/library/people.googleapis.com)
 
 Poi vai a [Collega l'account in Flymail](#collega-laccount-in-flymail).
 
@@ -66,6 +66,12 @@ Un progetto esterno in stato **Test** emette refresh token che **scadono dopo 7 
 4. Solo con la strada B: schermata **"Google non ha verificato questa app"** → **Avanzate** → **Vai a Flymail (non sicura)**. È la tua app, nel tuo progetto: l'avviso è previsto.
 5. Google mostra le autorizzazioni, a volte con una **casella per ciascuna**: **selezionale tutte**, altrimenti alcune funzioni non andranno (Flymail ti dirà quali mancano).
 6. Il browser mostra "Puoi chiudere questa scheda" e Flymail inizia la sincronizzazione.
+
+## Calendario e contatti non compaiono
+
+Servono la **Google Calendar API** e la **People API** nello stesso progetto del client (punto 2 della strada A): dopo averle abilitate possono passare alcuni minuti. Flymail riprova da solo ogni 15 minuti e quando torni sulla sua finestra, e nella sezione *Calendario* o *Contatti* dice quale manca.
+
+Se invece dice che **manca il permesso**, durante il collegamento non era selezionata la casella dei calendari o dei contatti: *Impostazioni → Account → Ricollega* e selezionale tutte.
 
 ## Errore `invalid_grant`
 

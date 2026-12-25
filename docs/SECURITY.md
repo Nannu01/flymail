@@ -138,6 +138,13 @@ Immagini remote, loghi e icone passano dal client `Untrusted` (`crates/net/src/u
 - Lo stesso controllo vale per gli IP scritti nell'URL; i nomi locali (`.local`, `localhost`, nomi senza punto) sono rifiutati. Segue al massimo 5 redirect, ognuno ricontrollato.
 - Nessun cookie, nessun `Referer`, user-agent generico, dimensione massima della risposta.
 
+### 4.3 Inviti, calendari e contatti
+
+- Il file di un invito è **contenuto non fidato**: si legge fino a 1 MB, le note si mostrano come testo semplice e i link si aprono nel browser. Il nome dell'organizzatore lo sceglie chi scrive, quindi la scheda mostra sempre anche l'**indirizzo**.
+- **Nessuna risposta automatica** e nessun evento aggiunto da solo: Flymail scrive all'organizzatore solo quando si preme *Sì*, *Forse* o *No*.
+- **CalDAV e CardDAV**: nome utente e password partono solo verso `https` (in chiaro solo verso questo computer) e solo verso il dominio dell'indirizzo scelto dall'utente; un redirect o un link verso un altro dominio non riceve le credenziali. Gli indirizzi si provano prima di salvarli.
+- Eventi, contatti e foto stanno nel database cifrato; i log non contengono titoli, nomi né indirizzi.
+
 ---
 
 ## 5. Server MCP

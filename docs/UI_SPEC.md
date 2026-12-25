@@ -109,9 +109,10 @@ La barra laterale ha in alto le sezioni dell'app, separate e con il proprio layo
 
 | Sezione | Icona | Contenuto |
 |---|---|---|
+| **Home** | `House` | ciò che conta oggi (§10.1); si può nascondere e può essere la schermata d'avvio |
 | **Posta** | `Mail` | tre isole: barra laterale, lista, messaggio |
-| **Calendario** | `CalendarDays` | calendari sincronizzati (Google, iCloud) da vedere e modificare (§9) |
-| **Contatti** | `BookUser` | rubrica unificata (§10) |
+| **Calendario** | `CalendarDays` | calendari sincronizzati (Google, iCloud, CalDAV) da vedere e modificare (§10) |
+| **Contatti** | `BookUser` | rubrica unificata (§11) |
 
 In fondo alla barra: stato di sync, indicatore agente, **Impostazioni**.
 
@@ -120,7 +121,9 @@ In fondo alla barra: stato di sync, indicatore agente, **Impostazioni**.
 - **Larga** (232 px): sezioni in alto, pulsante **Scrivi**, poi per la Posta: *Posta unificata* (In arrivo, Speciali, Bozze, Inviati, Archivio, Cestino), quindi ogni account con il suo **colore e nome**, cartelle/etichette e contatori. Badge "Legacy" sugli account in modalità compatibilità.
 - **Comprimibile in sole icone** (88 px: su macOS 26 il semaforo occupa 59 px e resta centrato nella colonna, a circa 14 px dai due bordi) con `Mod \`, con il pulsante in cima o trascinando il bordo. In modalità icone: sezioni, Scrivi, In arrivo unificata, un'icona per account (cerchio con il colore e l'iniziale del nome, contatore come badge), Impostazioni. Tooltip con il nome completo.
 - L'icona della cartella aperta prende il **colore d'accento** nella posta unificata e il **colore dell'account** nelle sue cartelle. Gli account si aggiungono da *Impostazioni → Account*, non dalla barra.
-- Account e cartelle riordinabili trascinandoli; cartelle preferite fissabili in alto.
+- Accanto al nome di ogni account c'è la sua **immagine**: quella del profilo di Google o iCloud, un'icona, una foto scelta dall'utente o l'iniziale (*Impostazioni → Account*). Il bordo resta nel colore dell'account.
+- Gli **account si riordinano** trascinandoli in *Impostazioni → Account* (o con le frecce della tastiera); l'ordine vale ovunque.
+- Nelle sezioni Calendario e Contatti sotto *Scrivi* ci sono il mini-mese con i calendari, oppure le rubriche.
 
 ### 3.3 Barra del titolo
 
@@ -145,12 +148,12 @@ Lista 300–520 px (default 380), messaggio flessibile. Sotto i 1000 px di largh
 ▲ striscia di 4 px nel colore dell'account (solo nelle viste con più account)
 ```
 
-- **Avatar** del mittente a sinistra (§7): cerchio per le persone, quadrato arrotondato per aziende e servizi.
+- **Avatar** del mittente a sinistra (§7): **sempre tondo**, per persone, aziende e iniziali (richiesta dell'utente); i loghi quadrati sono rimpiccioliti quanto basta per stare nel cerchio.
 - **Colore dell'account**: striscia verticale sul bordo sinistro della riga. In alternativa, puntino accanto all'ora o anello attorno all'avatar (*Aspetto → Indicatore account*).
 - **Non letto**: puntino nel colore d'accento prima del nome + grassetto. Mai solo colore.
 - **Chip allegati**: fino a 2 con icona colorata per tipo (§6) e nome troncato al centro, poi "+N". Le immagini mostrano una micro-miniatura.
 - Icone di stato: allegato, speciale, invito di calendario, bozza in corso, risposta inviata.
-- **Azioni al passaggio del mouse** a destra: archivia, cestina, ricorda dopo, letto/non letto, speciale. Qui, nella barra del messaggio aperto e in quella di selezione, l'icona si colora sotto il puntatore: **verde** archivia, **rosso** cestina, **giallo** speciale, **accento** tutte le altre.
+- **Azioni al passaggio del mouse** a destra: archivia, cestina, ricorda dopo, letto/non letto, speciale. Qui, nella barra del messaggio aperto e in quella di selezione, l'icona si colora sotto il puntatore: **verde** archivia, **rosso** cestina, **giallo** speciale, **viola** ricorda dopo, **arancione** sposta ed etichetta, **accento** tutte le altre.
 - In Bozze e Inviati non compaiono Archivia e Spam, che lì non avrebbero effetto.
 - Altezze fisse per densità (comoda 84 px con chip, 72 px senza; compatta 40 px su una riga), così la virtualizzazione resta semplice e lo scorrimento fluido.
 - Selezione multipla: `x`, `Mod`+clic, `Shift`+clic. Con più elementi selezionati, l'intestazione dell'isola diventa la **barra delle azioni di massa**.
@@ -223,7 +226,11 @@ Come nello sketch, dall'alto in basso:
 4. **Corpo** nell'iframe sicuro, che si adatta all'altezza del contenuto; avviso "Immagini bloccate · Carica · Sempre da questo mittente".
 5. **Allegati** in fondo al messaggio (§6): immagini come miniature, gli altri file come card, con "Salva tutti". Sotto gli allegati non c'è nient'altro: le azioni di risposta stanno solo nella barra in alto (revisione dell'utente, 2026-12-20).
 
-Gli inviti di calendario mostrano una card con data, ora, luogo, partecipanti e *Accetta · Forse · Rifiuta*.
+Gli **inviti di calendario** mostrano sopra il testo una card con data, ora, luogo, chi invita (nome **e indirizzo**: il nome lo scrive chi manda) e *Sì · Forse · No*, più gli impegni alla stessa ora.
+
+- Se l'evento è già nel calendario dell'account, la risposta passa da lì; altrimenti parte un'email all'organizzatore, come fanno gli altri programmi.
+- Con *Sì* o *Forse* da un account che non riceve gli inviti nel calendario (IMAP generico, CalDAV) l'evento entra nel calendario predefinito; con *No* ne esce. La card ricorda la risposta.
+- Un invito aggiornato aggiorna la copia; per uno annullato la card propone di toglierla.
 
 ## 6. Allegati
 
@@ -331,14 +338,23 @@ Chip con avatar, autocompletamento da rubrica + indirizzi usati (ordinati per fr
 
 Sezione separata (`CalendarDays` nella barra laterale) per **vedere e modificare** i calendari sincronizzati da Google (e iCloud).
 
-- **Barra laterale**: mini-mese, pulsante *Nuovo evento*, elenco dei calendari raggruppati per account con caselle di visibilità e colori.
+- **Barra laterale**: mini-mese, elenco dei calendari raggruppati per account con caselle di visibilità e colori.
 - **Isola principale**: viste **Giorno / Settimana / Mese / Agenda** (`ToggleGroup`), linea dell'ora attuale, eventi colorati con il colore del calendario.
 - **Interazioni**: trascina su uno spazio vuoto per creare, trascina un evento per spostarlo, trascina il bordo per cambiarne la durata; clic → popover con dettagli e risposta all'invito; doppio clic o `Invio` → editor completo in un pannello laterale (titolo, inizio/fine con fuso orario, tutto il giorno, ricorrenza, partecipanti con autocompletamento, luogo, videochiamata, descrizione, calendario, promemoria).
 - Le modifiche a eventi ricorrenti chiedono "Solo questo · Questo e i successivi · Tutti".
+- Gli inviti senza risposta hanno il bordo e nessuno sfondo; quelli rifiutati sono barrati; il passato è attenuato.
+- Il colore di un calendario è quello del server finché non se ne sceglie uno qui.
+- Se Google rifiuta l'accesso (API spenta, permesso mancante) un avviso dice che cosa fare e porta alla pagina giusta.
+
+### 10.1 Home
+
+Schermata facoltativa sul modello di Spark (richiesta dell'utente): saluto e data su un cielo che cambia con l'ora, il campo dei comandi, *Posta in arrivo*. Sotto, due riquadri: **Da leggere** (i messaggi nuovi delle Persone e i promemoria di oggi) e **Prossimi impegni** (oggi e domani, con quanto manca al prossimo e *Partecipa* se la videochiamata è entro un quarto d'ora). In fondo i numeri di Comunicazioni, Notifiche, Newsletter e bozze.
+
+*Impostazioni → Generale*: mostrarla nella barra, e aprire l'app sulla Home o sulla Posta (predefinita).
 
 ## 11. Contatti
 
-Lista virtualizzata con indice alfabetico e avatar, ricerca istantanea, dettaglio nell'isola di destra con modifica in linea, scorciatoie "Scrivi" e "Vedi messaggi".
+Lista virtualizzata con indice alfabetico e avatar, ricerca istantanea (nome, indirizzo, telefono), dettaglio nell'isola di destra con modifica in linea, scorciatoie "Scrivi" e "Vedi messaggi". La stessa persona in più rubriche compare **una volta sola**, con un puntino per account; ogni scheda si modifica per conto suo. Nella barra laterale si sceglie una sola rubrica.
 
 ## 12. Impostazioni
 
@@ -395,7 +411,7 @@ Stroke 1.75, 16 px nell'interfaccia, 18 px nelle barre azioni.
 
 | Concetto | Icona |
 |---|---|
-| Sezioni Posta, Calendario, Contatti, Impostazioni | `Mail`, `CalendarDays`, `BookUser`, `Settings` |
+| Sezioni Home, Posta, Calendario, Contatti, Impostazioni | `House`, `Mail`, `CalendarDays`, `BookUser`, `Settings` |
 | In arrivo, Inviati, Bozze, Cestino, Spam, Archivio | `Inbox`, `Send`, `FilePen`, `Trash2`, `ShieldAlert`, `Archive` |
 | Speciali, Etichetta, Cartella | `Star`, `Tag`, `Folder` |
 | Categorie | `User`, `Megaphone`, `Bell`, `Newspaper`, `MailOpen` |
@@ -415,7 +431,8 @@ Stroke 1.75, 16 px nell'interfaccia, 18 px nelle barre azioni.
 
 | Ambito | Tasto | Azione |
 |---|---|---|
-| Globale | `Mod K` | palette dei comandi (fase 7) |
+| Globale | `Mod K` | comandi (§16.1) |
+| | `g h` o `Mod Shift 0` | Home |
 | | `/` o `Mod F` | cerca |
 | | `c` | scrivi |
 | | `Mod Shift 1` / `2` / `3` | sezione Posta / Calendario / Contatti |
@@ -445,9 +462,18 @@ Stroke 1.75, 16 px nell'interfaccia, 18 px nelle barre azioni.
 | | `Mod Shift D` | elimina bozza |
 | | `Esc` | chiudi (la bozza resta) |
 | Calendario | `t` | oggi |
-| | `d` / `w` / `m` / `l` | giorno / settimana / mese / agenda |
-| | `←` / `→` | periodo precedente / successivo |
+| | `d` / `w` / `m` / `a` (o `1`…`4`) | giorno / settimana / mese / agenda |
+| | `←` / `→` (o `k` / `j`) | periodo precedente / successivo |
 | | `n` | nuovo evento |
+
+### 16.1 Comandi (`Mod K`)
+
+Una finestra al centro, come in Spark: si scrive che cosa si vuole fare e `Invio` lo fa.
+
+- **Prima ciò che riguarda quello che si ha davanti**: con una conversazione aperta o selezionata le sue azioni (con i loro colori), nel calendario le viste e il nuovo evento, nei contatti le azioni sulla persona. In cima è scritto a che cosa si applicano.
+- Poi creare (messaggio, evento, contatto, da modello), andare (sezioni, cartelle, account), impostazioni e tema.
+- Ogni riga mostra a destra la sua **scorciatoia**, quella attuale se è stata cambiata.
+- La ricerca ignora accenti e maiuscole e trova anche sinonimi ("elimina" per *Cestina*), persone, eventi e, per ultima, la ricerca nella posta.
 
 ## 17. Accessibilità
 

@@ -150,7 +150,7 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 - **App nativa** su macOS contro Dovecot e Postfix di prova: rifiuto del DHE a 1024 bit con proposta legacy, password errata, collegamento, invio, arrivo via IDLE 0,3 s dopo la fine di «Annulla invio», archiviazione e annullamento.
 - Sync, azioni, annullamento, bozze e invio sono provati con un server in memoria, con e senza estensioni (`imap_sync.rs`).
 
-## Fase 5 — Calendario e contatti ☐
+## Fase 5 — Calendario e contatti ◐
 
 **Contenuto**: **sezione Calendario** separata dalla Posta; Google Calendar API, People API, CalDAV/CardDAV per iCloud; viste giorno/settimana/mese/agenda con creazione, spostamento e ridimensionamento degli eventi trascinandoli; editor evento; ricorrenze; fusi orari; inviti iMIP con risposta; rubrica unificata; autocompletamento dai contatti.
 
@@ -161,9 +161,19 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 4. Un invito ricevuto via email mostra la scheda Accetta/Forse/Rifiuta; la risposta arriva all'organizzatore (verificato da un altro account).
 5. Rubrica unificata con ricerca < 20 ms; creo/modifico/cancello un contatto su Google e su iCloud e la modifica si propaga.
 6. In composizione l'autocompletamento propone prima i contatti a cui scrivo più spesso.
-7. Test CalDAV/CardDAV con Radicale in Docker verdi in CI.
+7. Test CalDAV/CardDAV con Radicale verdi (in locale: GitHub fa solo la build).
 8. Trascinando un evento Google in vista settimana a un altro giorno e ora, la modifica appare su Google Calendar web; trascinandone il bordo cambia la durata.
 9. Le foto dei contatti Google diventano gli avatar dei rispettivi mittenti nella lista.
+
+**Stato al 2026-12-25** (0.5.0; i criteri con login reale aspettano gli account dell'utente)
+
+- **Criterio 2 ✔**: serie settimanale con una lezione spostata e una tolta, in tutte le viste; modifiche a *questo*, *questo e i successivi* e *tutti*, anche a cavallo del cambio dell'ora (`crates/calendar/tests/edit.rs`).
+- **Criterio 3 ✔**: nell'app vera, un evento alle 18:00 di New York si vede a mezzanotte a Roma e sul server è `TZID=America/New_York:…T180000`.
+- **Criterio 4 ◐**: nell'app vera con Postfix e Radicale: invito letto, *Sì*, risposta `ACCEPTED` arrivata all'organizzatore, evento nel calendario, *No* che lo toglie. Da provare con un secondo account Google.
+- **Criterio 7 ✔** in locale (`tests/dav/run.sh`, Radicale senza Docker): due computer sullo stesso account, serie, eccezioni, contatti. Non gira su GitHub, che fa solo la build.
+- **Criteri 1, 5, 8, 9 ◐**: codice completo e provato con risposte registrate di Google (`crates/contacts/tests/google.rs`), con Radicale e con il finto backend dell'anteprima. **Da provare con gli account dell'utente**: Google Calendar, People API, iCloud.
+- **Criterio 6 ✔**: i contatti entrano nei suggerimenti, prima gli indirizzi a cui si scrive di più.
+- Inoltre, su richiesta dell'utente: ordine e immagini degli account, avatar sempre tondi, nuovi colori delle azioni, spiegazione del rifiuto di Alice Mail, **comandi con `Mod K`** e **Home** facoltativa (anticipati dalla fase 7).
 
 ## Fase 6 — Server MCP ☐
 
@@ -185,7 +195,7 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 
 ## Fase 7 — Rifinitura ☐
 
-**Contenuto**: palette dei comandi (`Mod K`), misure di prestazioni sull'app vera, accessibilità, notifiche, avvio automatico, rifinitura degli installer, documentazione utente, elenco dei limiti noti.
+**Contenuto**: misure di prestazioni sull'app vera, accessibilità, notifiche, avvio automatico, rifinitura degli installer, documentazione utente, elenco dei limiti noti.
 
 **Criteri di accettazione**
 1. Tutti i budget di `ARCHITECTURE.md` §6 misurati sull'app reale (casella Gmail vera + dataset sintetico da 100k) e riportati in `docs/perf/REPORT.md`; quelli mancati hanno un'analisi e un piano.
@@ -209,3 +219,4 @@ Rinviati (fuori dai criteri): riordino delle sezioni, trascinamento tra sezioni,
 | 2026-12-20 | 1 | Scheletro completo: workspace Rust con store SQLCipher e chiave nel portachiavi, app Tauri con CSP e comandi tipizzati, layout a isole con 50.000 thread finti, Impostazioni → Aspetto, CI. Corretto un difetto che avrebbe lasciato la finestra invisibile (`requestAnimationFrame` non scatta in una finestra nascosta). Resta da vedere la CI su Windows. |
 | 2026-12-24 | 3 | Tutta la casella via IMAP di Gmail con priorità ai recenti, quota rispettata, avvisi di errore solo dopo tre tentativi. Aggiunta account generica (Google, iCloud, IMAP). Scrittura, bozze, firme, modelli, azioni con annulla, swipe e scorciatoie. Release costruite in parallelo e solo build, su richiesta dell'utente: i test completi si eseguono sul Mac prima del push. Restano le prove con Gmail vero. |
 | 2026-12-24 | 3 | 0.3.1: correzioni chieste dall'utente dopo la prova della 0.3.0 e "Ricorda dopo". |
+| 2026-12-25 | 5 | 0.5.0: calendario, contatti, inviti, comandi con `Mod K`, Home, immagini e ordine degli account. Le prove nell'app vera hanno trovato e corretto un difetto: la risposta a un invito fuori dal calendario non veniva ricordata. Restano le prove con Google e iCloud veri. |
