@@ -15,10 +15,12 @@ import {
   MailOpen,
   Moon,
   MoreHorizontal,
+  MoreVertical,
   OctagonAlert,
   PenLine,
   Reply,
   ReplyAll,
+  Share2,
   ShieldCheck,
   Star,
   Sun,
@@ -57,6 +59,7 @@ import { openDraftMessage, startCompose } from "@/features/compose/store";
 import type { CommandError, MessageBody, ThreadAction } from "@/lib/bindings";
 import { formatSize } from "@/lib/attachments";
 import { listDate, longDate } from "@/lib/format";
+import { isPhone } from "@/lib/platform";
 import { useSettings } from "@/lib/settings";
 import { displayKeys, keysFor, withReplyAll, type ShortcutId } from "@/lib/shortcuts";
 import { api, isTauri, protocolUrl } from "@/lib/tauri";
@@ -121,6 +124,7 @@ export function Reader({ onBack }: { onBack?: () => void }) {
             <div data-reader tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">
               <ThreadView thread={thread} messages={detail.data.messages} />
             </div>
+            {isPhone && <Answers messages={detail.data.messages} />}
           </motion.div>
         ) : (
           <motion.div
@@ -209,6 +213,33 @@ function answer(mode: ReplyMode, messages: Message[]): boolean {
   return true;
 }
 
+/** On a phone the answers are under the thumb. */
+function Answers({ messages }: { messages: Message[] }) {
+  const { replyAll } = useSettings().compose;
+  const last = messages.findLast((m) => !m.isDraft);
+  if (!last) return null;
+  const several = last.to.length + last.cc.length > 1;
+  const modes: { mode: ReplyMode; label: string; icon: typeof Reply }[] = [
+    { mode: "reply", label: "Rispondi", icon: Reply },
+    ...(several ? [{ mode: "replyAll" as const, label: "A tutti", icon: ReplyAll }] : []),
+    { mode: "forward", label: "Inoltra", icon: Forward },
+  ];
+  return (
+    <div className="flex shrink-0 gap-2 border-t px-3 py-2">
+      {modes.map(({ mode, label, icon: Icon }) => (
+        <Button
+          key={mode}
+          variant={mode === (replyAll && several ? "replyAll" : "reply") ? "default" : "secondary"}
+          className="flex-1 rounded-full"
+          onClick={() => answer(mode, messages)}
+        >
+          <Icon /> {label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 function Toolbar({
   thread,
   messages,
@@ -233,6 +264,71 @@ function Toolbar({
     const keys = keysFor(id, custom)[0];
     return keys ? `${label} (${displayKeys(keys)})` : label;
   };
+  if (isPhone)
+    return (
+      <div className="flex h-13 shrink-0 items-center border-b px-1.5">
+        <ToolButton label="Torna alla lista" icon={ArrowLeft} onClick={onBack} />
+        <div className="flex-1" />
+        {away ? (
+          <ToolButton label="Riporta in arrivo" icon={Inbox} onClick={run({ kind: "toInbox" })} />
+        ) : (
+          can.archive && (
+            <ToolButton label="Archivia" icon={Archive} onClick={run({ kind: "archive" })} />
+          )
+        )}
+        {role !== "trash" && (
+          <ToolButton label="Cestina" icon={Trash2} onClick={run({ kind: "trash" })} />
+        )}
+        {can.snooze && (
+          <ToolButton
+            label="Ricorda dopo…"
+            icon={AlarmClock}
+            onClick={() => setPicker({ kind: "snooze", threads: ids })}
+          />
+        )}
+        <ToolButton
+          label={thread.unread ? "Segna come letto" : "Segna come non letto"}
+          icon={thread.unread ? MailOpen : Mail}
+          onClick={() => {
+            void actions.toggleRead(thread);
+            // Unread again: it is for later.
+            if (!thread.unread) onBack?.();
+          }}
+        />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Altro"
+              className="text-muted-foreground"
+            >
+              <MoreVertical />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-56">
+            <DropdownMenuItem onSelect={() => void actions.toggleStar(thread)}>
+              <Star className={cn("text-warning", thread.starred && "fill-current")} />
+              {thread.starred ? "Togli speciale" : "Speciale"}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setPicker({ kind: "move", threads: ids })}>
+              <Folder className="text-organize" /> Sposta in…
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setPicker({ kind: "label", threads: ids })}>
+              <Tag className="text-organize" /> Etichetta…
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setPicker({ kind: "category", threads: ids })}>
+              <Layers /> Cambia categoria…
+            </DropdownMenuItem>
+            {can.spam && (
+              <DropdownMenuItem onSelect={run({ kind: "spam" })}>
+                <OctagonAlert /> Segnala come spam
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
   return (
     <div data-tauri-drag-region className="flex h-12 shrink-0 items-center gap-0.5 border-b px-3">
       {onBack && (
@@ -413,9 +509,12 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
   });
 
   return (
-    <article ref={article} className="mx-auto flex max-w-3xl flex-col gap-4 px-8 pt-6 pb-10">
+    <article
+      ref={article}
+      className="mx-auto flex max-w-3xl flex-col gap-4 px-8 pt-6 pb-10 phone:px-4 phone:pt-4 phone:pb-6"
+    >
       <header className="flex flex-col gap-2.5">
-        <h2 className="font-display text-2xl leading-8 font-semibold tracking-tight text-balance select-text">
+        <h2 className="font-display text-2xl leading-8 font-semibold tracking-tight text-balance phone:text-xl phone:leading-7 select-text">
           {thread.subject}
         </h2>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -451,7 +550,7 @@ function CollapsedMessage({ message: m, onOpen }: { message: Message; onOpen: ()
       className="flex items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-hover"
     >
       <SenderAvatar person={sender} size={28} />
-      <span className="w-36 shrink-0 truncate text-sm font-medium">{sender.name}</span>
+      <span className="w-36 shrink-0 truncate phone:w-24 text-sm font-medium">{sender.name}</span>
       <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{m.snippet}</span>
       <span className="shrink-0 text-xs text-muted-foreground tabular">
         {listDate(m.receivedAt)}
@@ -496,7 +595,7 @@ function MessageView({
             <span className="truncate font-semibold" title={sender.email}>
               {sender.name}
             </span>
-            <span className="truncate text-xs text-muted-foreground select-text">
+            <span className="truncate text-xs text-muted-foreground select-text phone:hidden">
               {sender.email}
             </span>
             <span
@@ -528,12 +627,12 @@ function MessageView({
       </div>
 
       {(m.hasCalendarInvite || m.attachments.some((a) => a.kind === "calendar")) && (
-        <div className="pl-[52px]">
+        <div className="pl-[52px] phone:pl-0">
           <InviteCard messageId={m.id} accountId={m.accountId} />
         </div>
       )}
 
-      <div className="pl-[52px] select-text">
+      <div className="pl-[52px] select-text phone:pl-0">
         {body.isLoading ? (
           <div className="flex flex-col gap-2 py-2" aria-label="Caricamento del messaggio">
             <div className="h-3 w-4/5 animate-pulse rounded bg-hover" />
@@ -629,9 +728,28 @@ function Attachments({ message, files }: { message: Message; files: Attachment[]
   const save = async (id: number, force = false) => {
     try {
       const r = await api.mail.saveAttachment(id, force);
-      if (r.outcome === "saved") toast.success("Allegato salvato", { description: r.path });
-      else if (r.outcome === "suspicious") setSuspicious({ id, reason: r.reason });
+      if (r.outcome === "saved") {
+        // On a phone the path is only an address to open it with.
+        if (isPhone)
+          toast.success("Salvato in Download", {
+            action: {
+              label: "Apri",
+              onClick: () => void api.phone.view(r.path).catch((e) => toast.error(errorText(e))),
+            },
+          });
+        else toast.success("Allegato salvato", { description: r.path });
+      } else if (r.outcome === "suspicious") setSuspicious({ id, reason: r.reason });
       else if (!isTauri) toast("Il salvataggio funziona nell'app installata");
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  };
+  /** Gives it to another app of the phone. */
+  const handOver = async (id: number, share: boolean, force = false) => {
+    try {
+      const r = await api.phone.handOver(id, share, force);
+      if (r.outcome === "suspicious") setSuspicious({ id, reason: r.reason });
+      else if (!isTauri) toast("Funziona nell'app installata");
     } catch (e) {
       toast.error(errorText(e));
     }
@@ -653,7 +771,7 @@ function Attachments({ message, files }: { message: Message; files: Attachment[]
   };
 
   return (
-    <div className="flex flex-col gap-3 pl-[52px]">
+    <div className="flex flex-col gap-3 pl-[52px] phone:pl-0">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         {files.length} {files.length === 1 ? "allegato" : "allegati"} · {formatSize(size)}
         {files.length > 1 && (
@@ -680,8 +798,15 @@ function Attachments({ message, files }: { message: Message; files: Attachment[]
             <AttachmentCard
               key={f.id}
               attachment={{ name: f.filename, kind: f.kind, size: f.size ?? 0 }}
-              onPreview={canPreview(f) ? () => setPreview(f) : undefined}
+              onPreview={
+                canPreview(f)
+                  ? () => setPreview(f)
+                  : isPhone
+                    ? () => void handOver(f.id, false)
+                    : undefined
+              }
               onSave={() => void save(f.id)}
+              onShare={isPhone ? () => void handOver(f.id, true) : undefined}
             />
           ))}
         </div>
@@ -700,9 +825,16 @@ function Attachments({ message, files }: { message: Message; files: Attachment[]
                 alt={viewer.filename}
                 className="max-h-[75vh] w-full rounded-lg object-contain"
               />
-              <Button className="self-end" onClick={() => void save(viewer.id)}>
-                <Download /> Salva
-              </Button>
+              <div className="flex justify-end gap-2">
+                {isPhone && (
+                  <Button variant="outline" onClick={() => void handOver(viewer.id, true)}>
+                    <Share2 /> Condividi
+                  </Button>
+                )}
+                <Button onClick={() => void save(viewer.id)}>
+                  <Download /> Salva
+                </Button>
+              </div>
             </>
           )}
         </DialogContent>

@@ -36,6 +36,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { CategoryScope } from "@/lib/bindings";
 import { accountColorCss } from "@/lib/colors";
 import { listDate } from "@/lib/format";
+import { isPhone } from "@/lib/platform";
 import type { Appearance, Gestures } from "@/lib/settings-model";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
@@ -60,9 +61,53 @@ async function openThreadDraft(threadId: number) {
   if (draft) await openDraftMessage(draft.id);
 }
 
+const HOLD_MS = 420;
+
+/** A finger that stays in place. The click at its end is not a choice. */
+function hold(run: () => void) {
+  return {
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (!e.isPrimary) return;
+      const el = e.currentTarget;
+      const from = { x: e.clientX, y: e.clientY };
+      const timer = setTimeout(() => {
+        stop();
+        run();
+        const swallow = (c: MouseEvent) => {
+          c.stopPropagation();
+          c.preventDefault();
+        };
+        el.addEventListener("click", swallow, { capture: true, once: true });
+        window.addEventListener(
+          "pointerup",
+          () => setTimeout(() => el.removeEventListener("click", swallow, true), 60),
+          { once: true },
+        );
+      }, HOLD_MS);
+      const move = (m: PointerEvent) => {
+        if (Math.hypot(m.clientX - from.x, m.clientY - from.y) > 9) stop();
+      };
+      const stop = () => {
+        clearTimeout(timer);
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", stop);
+        window.removeEventListener("pointercancel", stop);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", stop);
+      window.addEventListener("pointercancel", stop);
+    },
+  };
+}
+
 /** Mod+click adds one conversation to the selection, Shift+click everything in between. */
 function pick(e: React.MouseEvent, id: number, open: () => void) {
   const mail = useMail.getState();
+  if (isPhone && mail.checked.size > 0) {
+    mail.toggleChecked(id);
+    return;
+  }
   if (e.metaKey || e.ctrlKey) {
     // The open conversation is part of the selection the user is making.
     if (mail.checked.size === 0 && mail.selectedId !== null && mail.selectedId !== id)
@@ -142,6 +187,7 @@ export const ThreadRow = memo(function ThreadRow({
           ]
             .filter(Boolean)
             .join(", ")}
+          {...(isPhone && hold(() => useMail.getState().toggleChecked(t.id)))}
           onClick={(e) => {
             // Not for clicks in the context menu, which bubble here through its portal.
             if (e.currentTarget.contains(e.target as Node))
@@ -346,6 +392,8 @@ function CategoryMenu({
       toast.error("Non è stato possibile cambiare la categoria");
     }
   };
+  // On a phone holding a conversation selects it, and the actions are in the bar on top.
+  if (isPhone) return children;
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>

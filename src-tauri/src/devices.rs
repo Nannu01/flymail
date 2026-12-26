@@ -130,7 +130,11 @@ fn device_name() -> String {
                 .ok()
                 .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "android")]
+        {
+            flymail_android::call::<String>("device.name", &()).ok()
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "android")))]
         {
             std::env::var("COMPUTERNAME").ok()
         }
@@ -144,6 +148,59 @@ fn device_name() -> String {
         }
         .to_owned()
     })
+}
+
+async fn place(store: &Store) -> Result<Option<Place>, StoreError> {
+    store
+        .read(|c| {
+            let (Some(account), Some(id)) = (
+                records::state(c, ACCOUNT)?.and_then(|a| a.parse().ok()),
+                records::state(c, DEVICE)?,
+            ) else {
+                return Ok(None);
+            };
+            Ok(Some(Place {
+                account,
+                me: Peer {
+                    id,
+                    name: records::state(c, NAME)?.unwrap_or_default(),
+                    platform: std::env::consts::OS.to_owned(),
+                    at: 0,
+                },
+            }))
+        })
+        .await
+}
+
+/// `None` if the account or the key are missing.
+async fn open(store: &Store, place: &Place) -> CommandResult<Option<Devices>> {
+    let account = place.account;
+    let row = store.read(move |c| repo::get_account(c, account)).await?;
+    let (Some(row), Some(key)) = (row, blocking(load_key).await?) else {
+        return Ok(None);
+    };
+    Ok(Some(Devices::new(
+        store.clone(),
+        key,
+        place.me.clone(),
+        row.email,
+        safe_html,
+    )))
+}
+
+/// One exchange without the app: what comes is in the database for when it opens.
+#[cfg(mobile)]
+pub async fn once(store: &Store, provider: &Provider) -> CommandResult<()> {
+    let Some(place) = place(store).await? else {
+        return Ok(());
+    };
+    if place.account != provider.account() {
+        return Ok(());
+    }
+    if let Some(mut devices) = open(store, &place).await? {
+        devices.round(provider).await.map_err(as_command)?;
+    }
+    Ok(())
 }
 
 fn random_id() -> String {
@@ -181,25 +238,7 @@ impl DeviceSync {
     }
 
     async fn place(&self) -> Result<Option<Place>, StoreError> {
-        self.store
-            .read(|c| {
-                let (Some(account), Some(id)) = (
-                    records::state(c, ACCOUNT)?.and_then(|a| a.parse().ok()),
-                    records::state(c, DEVICE)?,
-                ) else {
-                    return Ok(None);
-                };
-                Ok(Some(Place {
-                    account,
-                    me: Peer {
-                        id,
-                        name: records::state(c, NAME)?.unwrap_or_default(),
-                        platform: std::env::consts::OS.to_owned(),
-                        at: 0,
-                    },
-                }))
-            })
-            .await
+        place(&self.store).await
     }
 
     pub async fn overview(&self) -> CommandResult<Overview> {
@@ -400,22 +439,10 @@ impl DeviceSync {
         if side.as_ref().is_some_and(|(a, _)| *a == place.account) {
             return Ok(true);
         }
-        let account = place.account;
-        let row = self
-            .store
-            .read(move |c| repo::get_account(c, account))
-            .await?;
-        let (Some(row), Some(key)) = (row, blocking(load_key).await?) else {
+        let Some(devices) = open(&self.store, place).await? else {
             return Ok(false);
         };
-        let devices = Devices::new(
-            self.store.clone(),
-            key,
-            place.me.clone(),
-            row.email,
-            safe_html,
-        );
-        *side = Some((account, devices));
+        *side = Some((place.account, devices));
         Ok(true)
     }
 

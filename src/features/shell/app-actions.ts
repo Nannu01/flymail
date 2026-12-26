@@ -3,6 +3,7 @@ import { useMemo } from "react";
 
 import { newEventAt } from "@/features/calendar/navigate";
 import { useCalendar } from "@/features/calendar/store";
+import { useCalendarView } from "@/features/calendar/view";
 import { startCompose } from "@/features/compose/store";
 import { showMessagesOf, useContactsUi, usePeople } from "@/features/contacts/data";
 import { useMailActions } from "@/features/mail/actions";
@@ -24,7 +25,8 @@ export function targetThreads(): number[] {
 /** Runs an action by name. False when there is nothing to act on: the key stays free. */
 export function useAppActions(): (id: ShortcutId) => boolean {
   const { appearance, calendar } = useSettings();
-  const { setAppearance, setCalendar } = useUpdateSettings();
+  const { setAppearance } = useUpdateSettings();
+  const [view, setView] = useCalendarView();
   const actions = useMailActions();
   const { accounts } = useMailAccounts();
   const folders = useFolders();
@@ -182,18 +184,18 @@ export function useAppActions(): (id: ShortcutId) => boolean {
           return true;
         case "calPrevious":
         case "calNext":
-          useCalendar.getState().step(calendar.view, id === "calNext" ? 1 : -1);
+          useCalendar.getState().step(view, id === "calNext" ? 1 : -1);
           return true;
         case "calDay":
         case "calWeek":
         case "calMonth":
         case "calAgenda":
           mail.setSection("calendar");
-          setCalendar({
-            view: (
-              { calDay: "day", calWeek: "week", calMonth: "month", calAgenda: "agenda" } as const
-            )[id],
-          });
+          setView(
+            ({ calDay: "day", calWeek: "week", calMonth: "month", calAgenda: "agenda" } as const)[
+              id
+            ],
+          );
           return true;
         case "contactNew":
           mail.setSection("contacts");
@@ -228,6 +230,7 @@ export function useAppActions(): (id: ShortcutId) => boolean {
     calendar,
     appearance.sidebarCollapsed,
     setAppearance,
-    setCalendar,
+    view,
+    setView,
   ]);
 }

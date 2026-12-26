@@ -5,7 +5,7 @@ use std::sync::Arc;
 use flymail_core::mail::Services;
 use flymail_core::server::ServerConfig;
 use flymail_store::devices as records;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
 
@@ -44,7 +44,7 @@ pub struct DeviceStatus {
 }
 
 /// An account another device has and this one does not.
-#[derive(Debug, Clone, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountElsewhere {
     pub key: String,
@@ -59,7 +59,7 @@ pub struct AccountElsewhere {
     pub smtp: Option<ServerConfig>,
 }
 
-fn sync(state: &AppState) -> CommandResult<&Arc<DeviceSync>> {
+pub(super) fn sync(state: &AppState) -> CommandResult<&Arc<DeviceSync>> {
     state
         .devices
         .get()

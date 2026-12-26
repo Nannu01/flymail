@@ -11,10 +11,15 @@ publish = false
 [dependencies]
 flymail-core.workspace = true
 openssl.workspace = true
-rustls-native-certs = "0.8"
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "net"] }
 tokio-openssl = "0.6"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rustls-native-certs = "0.8"
+
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-root-certs = "1"
 
 [lints]
 workspace = true

@@ -33,7 +33,7 @@ export function CategoryChoice({
     <div
       role="group"
       aria-label={label}
-      className="flex max-w-[19rem] flex-wrap justify-end gap-1.5"
+      className="flex max-w-[19rem] flex-wrap justify-end gap-1.5 phone:max-w-none phone:justify-start"
     >
       {all && extra(all, "Tutto", Inbox)}
       {CATEGORY_ORDER.map((c) => {

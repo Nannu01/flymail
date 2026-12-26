@@ -4,6 +4,8 @@
  */
 import { score } from "@/features/command/match";
 
+import { isPhone } from "@/lib/platform";
+
 import { SECTIONS, type SectionId } from "./sections";
 
 type Entry = { section: SectionId; label: string; words?: string };
@@ -11,10 +13,34 @@ type Entry = { section: SectionId; label: string; words?: string };
 const of = (section: SectionId, entries: [label: string, words?: string][]): Entry[] =>
   entries.map(([label, words]) => ({ section, label, words }));
 
+/** Settings of a computer: a phone does not show them. */
+const COMPUTER = new Set([
+  "Apri Flymail all'accensione del computer",
+  "Senza aprire la finestra",
+  "App predefinita per la posta",
+  "Pannello di lettura",
+  "Barra laterale compressa",
+  "Anche con il mouse",
+  "Apri a schermo intero",
+  "Cartella dei dati",
+  "Collega il telefono",
+]);
+
+/** And of a phone. */
+const PHONE = new Set(["Collega al computer"]);
+
+export const hiddenHere = (label: string) => (isPhone ? COMPUTER : PHONE).has(label);
+
 export const SETTINGS_INDEX: Entry[] = [
+  ...of("phone", [
+    ["Avvisi", "notifiche permesso"],
+    ["Suoni e tipi di avviso", "notifiche canali vibrazione"],
+    ["Senza limiti di batteria", "sfondo risparmio energetico ritardo"],
+    ["Connessione sempre attiva", "push subito istantanea tempo reale"],
+  ]),
   ...of("general", [
     ["All'avvio mostra", "apertura inizio home"],
-    ["Home nella barra laterale", "sidebar nascondi"],
+    ["Home tra le sezioni", "sidebar nascondi"],
     ["Apri Flymail all'accensione del computer", "avvio automatico login partenza sistema"],
     ["Senza aprire la finestra", "avvio nascosto barra dei menu tray"],
     ["App predefinita per la posta", "mailto link indirizzi default"],
@@ -44,6 +70,8 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Tieni uguali i tuoi dispositivi", "sincronizza sincronizzazione telefono computer android"],
     ["Ho già un codice", "collega unisci dispositivo telefono"],
     ["Dati condivisi", "sincronizza account cartella"],
+    ["Collega il telefono", "android qr codice fotocamera"],
+    ["Collega al computer", "android qr codice fotocamera"],
     ["Nome di questo dispositivo", "computer telefono"],
     ["Collega un altro dispositivo", "codice telefono android"],
     ["Cambia il codice", "perso rubato sicurezza"],
@@ -115,7 +143,7 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Registro dettagliato", "log problemi debug"],
     ["Cartella dei dati", "database file log"],
   ]),
-];
+].filter((e) => SECTIONS.some((s) => s.id === e.section) && !hiddenHere(e.label));
 
 /** What a whole section is about, when what it holds has no name of its own. */
 const SECTION_WORDS: Partial<Record<SectionId, string>> = {
@@ -128,6 +156,7 @@ const SECTION_WORDS: Partial<Record<SectionId, string>> = {
   shortcuts: "tastiera tasti",
   agents: "claude mcp collegamento permessi token",
   updates: "token github",
+  phone: "android batteria permessi sfondo",
   about: "versione database piattaforma",
 };
 

@@ -35,6 +35,7 @@ flymail-mail = { path = "crates/mail" }
 flymail-contacts = { path = "crates/contacts" }
 flymail-trackpad = { path = "crates/trackpad" }
 flymail-link = { path = "crates/link" }
+flymail-android = { path = "crates/android" }
 flymail-mcp-server = { path = "crates/mcp" }
 
 serde = { version = "1", features = ["derive"] }
@@ -108,11 +109,7 @@ flymail-trackpad.workspace = true
 flymail-link.workspace = true
 flymail-mcp-server.workspace = true
 tauri = { version = "2", features = ["tray-icon"] }
-tauri-plugin-autostart = "2"
-tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
-tauri-plugin-single-instance = "2"
-tauri-plugin-window-state = "2"
 serde.workspace = true
 # In order: the configuration files of others are written back as they were.
 serde_json = { workspace = true, features = ["preserve_order"] }
@@ -124,20 +121,32 @@ futures-util.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
 pdf-extract = "0.12"
+qrcode = { version = "0.14", default-features = false }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 specta.workspace = true
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 specta-typescript.workspace = true
-tauri-plugin-updater = "2"
 flymail-net.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 url.workspace = true
-zeroize.workspace = true
+zeroize = { workspace = true, features = ["serde"] }
 percent-encoding = "2"
 tauri-plugin-dialog = "2"
 base64.workspace = true
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+tauri-plugin-autostart = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-window-state = "2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+flymail-android.workspace = true
+minisign-verify = "0.2"
+semver = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSRunningApplication", "NSWorkspace", "block2"] }

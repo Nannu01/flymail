@@ -5,6 +5,7 @@
 //! without scripts, not even the parent's: the frontend can only give them a new window as
 //! target, and that request is turned into the system browser or a new message.
 
+use serde::Serialize;
 use std::sync::atomic::Ordering;
 use tauri::plugin::{Builder, TauriPlugin};
 
@@ -34,15 +35,22 @@ fn destination(url: &Url, dev: Option<&Url>) -> Destination {
     }
 }
 
-/// Opens a new message as a `mailto:` link says. The page may still be loading, when the link
-/// started the app: then it waits for `frontend_ready`.
-pub fn compose(app: &AppHandle, url: &str) {
+/// Tells the page something it must not miss. It may still be loading, when a link or a
+/// notification started the app: then it waits for `frontend_ready`.
+pub fn tell(app: &AppHandle, event: &'static str, payload: &impl Serialize) {
     let state = app.state::<AppState>();
     if state.frontend_ready.load(Ordering::Acquire) {
-        let _ = app.emit("compose-mailto", url);
-    } else if let Ok(mut waiting) = state.mailto.lock() {
-        *waiting = Some(url.to_owned());
+        let _ = app.emit(event, payload);
+    } else if let (Ok(mut waiting), Ok(payload)) =
+        (state.waiting.lock(), serde_json::to_value(payload))
+    {
+        waiting.push((event, payload));
     }
+}
+
+/// Opens a new message as a `mailto:` link says.
+pub fn compose(app: &AppHandle, url: &str) {
+    tell(app, "compose-mailto", &url);
 }
 
 pub fn plugin() -> TauriPlugin<Wry> {

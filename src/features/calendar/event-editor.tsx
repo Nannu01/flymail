@@ -90,7 +90,7 @@ export function EventEditor({ target }: { target: EditorTarget }) {
   return (
     <aside
       aria-label={existing ? "Modifica evento" : "Nuovo evento"}
-      className="flex w-[360px] shrink-0 flex-col overflow-hidden rounded-island border surface shadow-island"
+      className="flex w-[360px] shrink-0 flex-col overflow-hidden rounded-island border surface shadow-island phone:h-full phone:w-full"
     >
       {initial && (existing ? data : fallback) ? (
         <Form

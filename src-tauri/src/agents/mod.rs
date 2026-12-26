@@ -1,5 +1,5 @@
 //! The agents connected through MCP: the server while the app runs, the menu in the tray, what
-//! the tools do (`docs/ARCHITECTURE.md` §4.9).
+//! the tools do (`docs/ARCHITECTURE.md` §4.10).
 
 mod calendar;
 pub mod clients;
@@ -10,6 +10,7 @@ mod mail;
 pub mod pdf;
 #[cfg(test)]
 mod tests;
+#[cfg(desktop)]
 mod tray;
 
 use std::path::PathBuf;
@@ -27,7 +28,6 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use specta::Type;
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_notification::NotificationExt;
 use tokio_util::sync::DropGuard;
 
 use self::ctx::{AppRef, Ctx};
@@ -130,15 +130,14 @@ impl Host for AppHost {
 }
 
 /// Someone waits for an answer, and the user looks elsewhere.
+#[cfg(desktop)]
 fn call_the_user(app: &AppHandle, profile: &str, summary: &str) {
-    let window = app.get_webview_window("main");
-    if window
-        .as_ref()
-        .is_some_and(|w| w.is_focused().unwrap_or(false))
-    {
+    use tauri_plugin_notification::NotificationExt;
+
+    if crate::sync::window_active(app) {
         return;
     }
-    if let Some(w) = window {
+    if let Some(w) = app.get_webview_window("main") {
         let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
     }
     let shown = app
@@ -151,6 +150,10 @@ fn call_the_user(app: &AppHandle, profile: &str, summary: &str) {
         tracing::warn!(error = %e, "cannot show a notification");
     }
 }
+
+/// There are no agents on a phone.
+#[cfg(mobile)]
+fn call_the_user(_app: &AppHandle, _profile: &str, _summary: &str) {}
 
 /// Why the HTTP server does not run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
@@ -253,7 +256,10 @@ impl Agents {
         };
         self.stays.store(settings.keep_running, Ordering::Release);
         let shown = settings.keep_running || profiles > 0 || self.background;
+        #[cfg(desktop)]
         tray::show(&self.app, shown);
+        #[cfg(mobile)]
+        let _ = shown;
 
         let mut http = self.http.lock().await;
         // Nobody could enter: no reason to keep a port open.

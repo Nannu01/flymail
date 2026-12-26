@@ -12,6 +12,7 @@ use flymail_core::server::{
 use flymail_tls_legacy::LegacyError;
 use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, ClientConnection, ProtocolVersion};
+#[cfg(not(target_os = "android"))]
 use rustls_platform_verifier::ConfigVerifierExt;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -248,10 +249,28 @@ async fn smtp_reply(tcp: &mut TcpStream, wanted: &str) -> Result<(), ConnectErro
     }
 }
 
+#[cfg(not(target_os = "android"))]
+fn trusting() -> Result<ClientConfig, ConnectError> {
+    ClientConfig::with_platform_verifier().map_err(|e| ConnectError::Handshake(e.to_string()))
+}
+
+#[cfg(target_os = "android")]
+#[allow(clippy::unnecessary_wraps, reason = "elsewhere it may fail")]
+#[allow(
+    deprecated,
+    reason = "the provider is installed by `ensure_crypto_provider`"
+)]
+fn trusting() -> Result<ClientConfig, ConnectError> {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add_parsable_certificates(webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter().cloned());
+    Ok(ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth())
+}
+
 async fn modern(tcp: TcpStream, host: &str) -> Result<(BoxStream, TlsReport), ConnectError> {
     crate::ensure_crypto_provider();
-    let config = ClientConfig::with_platform_verifier()
-        .map_err(|e| ConnectError::Handshake(e.to_string()))?;
+    let config = trusting()?;
     let name =
         ServerName::try_from(host.to_owned()).map_err(|e| ConnectError::NotFound(e.to_string()))?;
     let stream = TlsConnector::from(Arc::new(config))

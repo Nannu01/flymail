@@ -134,6 +134,16 @@ impl Sources {
         )
     }
 
+    /// One look at the calendars, for when there is no window.
+    #[cfg(mobile)]
+    pub async fn calendars_once(&self) {
+        if let Some(sync) = &self.calendar
+            && let Err(e) = sync.run().await
+        {
+            tracing::info!(account = sync.account, error = %e, "calendars not read");
+        }
+    }
+
     fn new(
         store: &Store,
         account: &AccountRow,

@@ -23,6 +23,7 @@ import { startCompose } from "@/features/compose/store";
 import { useAccounts } from "@/features/mail/data";
 import { useMail } from "@/features/mail/store";
 import type { CommandError } from "@/lib/bindings";
+import { isPhone } from "@/lib/platform";
 import { useSettings } from "@/lib/settings";
 import { api, openExternal } from "@/lib/tauri";
 
@@ -50,7 +51,7 @@ export function ContactDetail({ person }: { person: PersonCard }) {
     <div className="h-full overflow-y-auto select-text">
       <header
         data-tauri-drag-region
-        className="flex flex-col items-center gap-3 px-8 pt-10 pb-6 text-center"
+        className="flex flex-col items-center gap-3 px-8 pt-10 pb-6 phone:px-4 phone:pt-6 text-center"
       >
         <SenderAvatar
           person={{ name: person.name, email: email ?? person.name }}
@@ -96,12 +97,12 @@ export function ContactDetail({ person }: { person: PersonCard }) {
           </Button>
         </div>
       </header>
-      <div className="mx-auto flex max-w-xl flex-col gap-1 px-8 pb-8">
+      <div className="mx-auto flex max-w-xl flex-col gap-1 px-8 pb-8 phone:px-4">
         {person.emails.map((e) => (
           <Entry key={e.value} label={labelText(e.label)}>
             <button
               type="button"
-              className="text-primary select-text hover:underline"
+              className="text-left text-primary select-text hover:underline"
               onClick={() => void startCompose({ to: [{ name: person.name, email: e.value }] })}
             >
               {e.value}
@@ -110,7 +111,17 @@ export function ContactDetail({ person }: { person: PersonCard }) {
         ))}
         {person.phones.map((p) => (
           <Entry key={p.value} label={labelText(p.label)}>
-            <span className="tabular">{p.value}</span>
+            {isPhone ? (
+              <button
+                type="button"
+                className="text-left text-primary tabular"
+                onClick={() => openExternal(`tel:${p.value.replace(/[^\d+*#,;]/g, "")}`)}
+              >
+                {p.value}
+              </button>
+            ) : (
+              <span className="tabular">{p.value}</span>
+            )}
           </Entry>
         ))}
         {one("addresses").map((a) => (
@@ -179,9 +190,9 @@ export function ContactDetail({ person }: { person: PersonCard }) {
 
 function Entry({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[7rem_1fr] gap-3 border-b py-2.5 text-sm last:border-b-0">
+    <div className="grid grid-cols-[7rem_1fr] gap-3 phone:grid-cols-[5rem_1fr] border-b py-2.5 text-sm last:border-b-0">
       <span className="truncate text-muted-foreground">{label}</span>
-      <span className="min-w-0 break-words">{children}</span>
+      <span className="min-w-0 break-words phone:wrap-anywhere">{children}</span>
     </div>
   );
 }

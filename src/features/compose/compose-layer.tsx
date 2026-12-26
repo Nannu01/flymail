@@ -4,6 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { SquarePen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { useBack } from "@/lib/phone";
+import { isPhone } from "@/lib/platform";
 import { useSettings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
@@ -55,7 +57,7 @@ export function ComposeLayer() {
       {pills.length > 0 && (
         <div
           aria-label="Bozze ridotte"
-          className="absolute right-3 bottom-3 z-[999] flex max-w-full flex-wrap justify-end gap-2"
+          className="absolute right-3 bottom-3 z-[999] flex max-w-full flex-wrap justify-end gap-2 phone:right-22 phone:bottom-[calc(var(--inset-bottom)+5rem)] phone:left-3 phone:justify-start"
         >
           {pills.map((w) => (
             <Pill key={w.draft.id} window={w} />
@@ -139,7 +141,8 @@ function Frame({
     window.addEventListener("pointercancel", stop);
   };
 
-  const full = w.view === "full";
+  const full = isPhone || w.view === "full";
+  useBack(isPhone && w.view !== "pill", () => closers.get(w.draft.id)?.());
   return (
     <section
       role="dialog"
@@ -151,7 +154,7 @@ function Frame({
       onPointerDownCapture={() => raise(w.draft.id)}
       onPointerDown={(e) => !full && drag(e, null)}
       className={cn(
-        "pointer-events-auto absolute rounded-island border bg-popover shadow-2xl outline-none",
+        "pointer-events-auto absolute rounded-island border bg-popover shadow-2xl outline-none phone:rounded-none phone:border-0 phone:pt-[var(--inset-top)] phone:pr-[var(--inset-right)] phone:pb-[var(--inset-bottom)] phone:pl-[var(--inset-left)]",
         w.view === "pill" && "hidden",
       )}
       style={{

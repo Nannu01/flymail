@@ -13,7 +13,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import type { Calendar_Serialize } from "@/lib/bindings";
-import { useSettings, useUpdateSettings } from "@/lib/settings";
+import { useSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +22,7 @@ import { periodOf } from "./navigate";
 import { useNow } from "./now";
 import { useCalendar } from "./store";
 import { addMonths, dayText, monthName, monthWeeks, sameDay, touches } from "./time";
+import { useCalendarView } from "./view";
 
 const LETTER = new Intl.DateTimeFormat("it-IT", { weekday: "narrow" });
 
@@ -36,7 +37,7 @@ export function CalendarSidebar() {
 
 function MiniMonth() {
   const prefs = useSettings().calendar;
-  const { setCalendar } = useUpdateSettings();
+  const [view, setView] = useCalendarView();
   const day = useCalendar((s) => s.day);
   const setDay = useCalendar((s) => s.setDay);
   // The month being browsed, until another day is chosen.
@@ -45,9 +46,9 @@ function MiniMonth() {
   const weeks = useMemo(() => monthWeeks(month, prefs.weekStart), [month, prefs.weekStart]);
   const { events } = useEvents(weeks[0]![0]!, weeks.at(-1)!.at(-1)!);
   const now = useNow();
-  const shown = periodOf(prefs.view, day, prefs);
+  const shown = periodOf(view, day, prefs);
   const inView = (d: Date) =>
-    prefs.view !== "month" && prefs.view !== "agenda" && shown.some((s) => sameDay(s, d));
+    view !== "month" && view !== "agenda" && shown.some((s) => sameDay(s, d));
   const browse = (n: number) => setBrowsed({ from: day, month: addMonths(month, n) });
   return (
     <div className="px-1">
@@ -86,7 +87,7 @@ function MiniMonth() {
               aria-label={dayText(d)}
               aria-current={chosen ? "date" : undefined}
               onClick={() => setDay(d)}
-              onDoubleClick={() => setCalendar({ view: "day" })}
+              onDoubleClick={() => setView("day")}
               className={cn("relative py-px", inView(d) && "bg-selection/60")}
             >
               <span

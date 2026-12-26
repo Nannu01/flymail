@@ -23,6 +23,7 @@ import { mailKeys, refreshAccounts, useAccounts } from "@/features/mail/data";
 import { useMail } from "@/features/mail/store";
 import type { Account } from "@/features/mail/types";
 import { ServicePicker, type Service } from "@/features/accounts/services";
+import { isPhone } from "@/lib/platform";
 import type { CommandError, Services } from "@/lib/bindings";
 import type { AccountColor } from "@/lib/colors";
 import { api } from "@/lib/tauri";
@@ -195,11 +196,11 @@ function AccountCard({ account, handle }: { account: Account; handle: React.Reac
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-[12px] border p-4">
-      <div className="flex items-center gap-3">
+    <div className="flex flex-col gap-3 rounded-[12px] border p-4 phone:p-3">
+      <div className="flex items-center gap-3 phone:flex-wrap">
         {handle}
         <AccountIconPicker account={account} onPick={(icon) => void save({ icon })} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 phone:basis-[60%]">
           <Input
             aria-label="Nome dell'account"
             value={label}
@@ -209,8 +210,9 @@ function AccountCard({ account, handle }: { account: Account; handle: React.Reac
             onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
             className="h-8 max-w-64 font-medium"
           />
-          <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-            <span>{account.email}</span>·
+          <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground phone:flex-wrap phone:gap-y-0 [&>span]:shrink-0">
+            <span className="phone:w-full phone:truncate">{account.email}</span>
+            <span className="phone:hidden">·</span>
             <span className={`size-1.5 rounded-full ${status.tone}`} />
             <span title={account.statusDetail ?? undefined}>{status.text}</span>
             {account.legacy && (
@@ -226,7 +228,7 @@ function AccountCard({ account, handle }: { account: Account; handle: React.Reac
             )}
           </div>
         </div>
-        <div className="flex gap-1">
+        <div className="flex gap-1 phone:-my-1 phone:ml-auto">
           {account.status === "auth_required" ? (
             <Button size="sm" onClick={() => openWizard(account.id)}>
               <KeyRound /> Ricollega
@@ -274,8 +276,9 @@ function AccountCard({ account, handle }: { account: Account; handle: React.Reac
           <AlertDialogHeader>
             <AlertDialogTitle>Rimuovere {account.label}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Flymail cancella la copia locale della posta e le credenziali dal Portachiavi. Sul
-              server di {account.email} non cambia nulla.
+              Flymail cancella la copia locale della posta e le credenziali{" "}
+              {isPhone ? "dal telefono" : "dal Portachiavi"}. Sul server di {account.email} non
+              cambia nulla.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -328,7 +331,7 @@ function AccountServices({ account, onServers }: { account: Account; onServers: 
   };
   return (
     <div className="flex items-center gap-3">
-      <span className="text-xs text-muted-foreground">Usa per</span>
+      <span className="text-xs text-muted-foreground phone:hidden">Usa per</span>
       <ServicePicker
         value={account.services}
         missing={missing}

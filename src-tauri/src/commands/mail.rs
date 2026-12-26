@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use specta_typescript::Number;
 use tauri::{AppHandle, State};
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 
 use crate::error::{CommandError, CommandResult, ErrorKind};
@@ -556,33 +557,76 @@ pub async fn save_attachment(
     id: Id,
     force: bool,
 ) -> CommandResult<SaveOutcome> {
-    let store = state.store()?.clone();
-    let att = store
+    let (att, bytes, name) = checked(&state, id, force).await?;
+    let bytes = match bytes {
+        Ok(b) => b,
+        Err(reason) => return Ok(SaveOutcome::Suspicious { reason }),
+    };
+    Ok(match keep(&app, &name, &att.mime_type, &bytes).await? {
+        Some(path) => SaveOutcome::Saved { path },
+        None => SaveOutcome::Cancelled,
+    })
+}
+
+/// An attachment with its name; instead of the content, why it looks dangerous.
+pub(crate) async fn checked(
+    state: &AppState,
+    id: Id,
+    force: bool,
+) -> CommandResult<(AttachmentRow, Result<Arc<Vec<u8>>, String>, String)> {
+    let att = state
+        .store()?
         .read(move |c| repo::get_attachment(c, id.0))
         .await?
         .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "attachment not found"))?;
-    let bytes = attachment_bytes(&state, &att).await?;
-    if !force && let Some(reason) = executable_reason(&att, &bytes) {
-        return Ok(SaveOutcome::Suspicious { reason });
-    }
+    let bytes = attachment_bytes(state, &att).await?;
     let name = display_filename(att.filename.as_deref(), &att.mime_type);
+    let bytes = match executable_reason(&att, &bytes) {
+        Some(reason) if !force => Err(reason),
+        _ => Ok(bytes),
+    };
+    Ok((att, bytes, name))
+}
+
+/// Writes a file where the user chooses. `None` if they gave up.
+#[cfg(desktop)]
+pub(crate) async fn keep(
+    app: &AppHandle,
+    name: &str,
+    _mime: &str,
+    bytes: &[u8],
+) -> CommandResult<Option<String>> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
-        .set_file_name(&name)
+        .set_file_name(name)
         .save_file(move |path| {
             let _ = tx.send(path);
         });
     let Some(path) = rx.await.ok().flatten() else {
-        return Ok(SaveOutcome::Cancelled);
+        return Ok(None);
     };
     let path = path
         .into_path()
         .map_err(|e| CommandError::new(ErrorKind::Invalid, e.to_string()))?;
-    write_file(&path, &bytes).await?;
-    Ok(SaveOutcome::Saved {
-        path: path.display().to_string(),
-    })
+    write_file(&path, bytes).await?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// On a phone files go among the downloads, without asking.
+#[cfg(mobile)]
+pub(crate) async fn keep(
+    _app: &AppHandle,
+    name: &str,
+    mime: &str,
+    bytes: &[u8],
+) -> CommandResult<Option<String>> {
+    let system = |e: String| CommandError::new(ErrorKind::System, e);
+    let path = crate::phone::shared_dir().map_err(system)?.join(name);
+    write_file(&path, bytes).await?;
+    let saved = crate::phone::save(&path, name, mime).map_err(system);
+    let _ = tokio::fs::remove_file(&path).await;
+    saved.map(Some)
 }
 
 /// Saves every attachment of a message (not inline images) into a folder the user picks.
@@ -601,6 +645,42 @@ pub async fn save_all_attachments(
         .into_iter()
         .filter(|a| !a.is_inline)
         .collect();
+    #[cfg(mobile)]
+    return all_to_downloads(&app, &state, atts).await;
+    #[cfg(desktop)]
+    all_to_folder(&app, &state, atts).await
+}
+
+#[cfg(mobile)]
+async fn all_to_downloads(
+    app: &AppHandle,
+    state: &AppState,
+    atts: Vec<AttachmentRow>,
+) -> CommandResult<SaveAllOutcome> {
+    let mut done = SaveAllOutcome {
+        cancelled: false,
+        saved: 0,
+        skipped: Vec::new(),
+    };
+    for att in atts {
+        let name = display_filename(att.filename.as_deref(), &att.mime_type);
+        let bytes = attachment_bytes(state, &att).await?;
+        if executable_reason(&att, &bytes).is_some() {
+            done.skipped.push(name);
+            continue;
+        }
+        keep(app, &name, &att.mime_type, &bytes).await?;
+        done.saved += 1;
+    }
+    Ok(done)
+}
+
+#[cfg(desktop)]
+async fn all_to_folder(
+    app: &AppHandle,
+    state: &AppState,
+    atts: Vec<AttachmentRow>,
+) -> CommandResult<SaveAllOutcome> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog().file().pick_folder(move |path| {
         let _ = tx.send(path);
@@ -619,7 +699,7 @@ pub async fn save_all_attachments(
     let mut skipped = Vec::new();
     for att in atts {
         let name = display_filename(att.filename.as_deref(), &att.mime_type);
-        let bytes = attachment_bytes(&state, &att).await?;
+        let bytes = attachment_bytes(state, &att).await?;
         if executable_reason(&att, &bytes).is_some() {
             skipped.push(name);
             continue;
@@ -980,6 +1060,7 @@ fn executable_magic(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+#[cfg(desktop)]
 fn unique_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
     let first = dir.join(name);
     if !first.exists() {
@@ -994,7 +1075,7 @@ fn unique_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
         .unwrap_or(first)
 }
 
-async fn write_file(path: &std::path::Path, bytes: &[u8]) -> CommandResult<()> {
+pub(crate) async fn write_file(path: &std::path::Path, bytes: &[u8]) -> CommandResult<()> {
     tokio::fs::write(path, bytes).await.map_err(|e| {
         tracing::warn!(error = %e, "cannot save an attachment");
         CommandError::new(ErrorKind::Invalid, e.to_string())

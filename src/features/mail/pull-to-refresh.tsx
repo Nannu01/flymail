@@ -108,10 +108,45 @@ export function PullToRefresh({
     const unsubscribe = trackpad.subscribe((f) => {
       if (f === "up" || f === "cancelled") letGo(f === "cancelled");
     });
+    // A finger: the same as two on a trackpad.
+    let finger: { x: number; y: number } | null = null;
+    const onTouch = (e: TouchEvent) => {
+      const t = e.touches.length === 1 ? e.touches[0]! : null;
+      if (e.type === "touchstart") {
+        finger = t && { x: t.clientX, y: t.clientY };
+        return;
+      }
+      if (updating || !finger || !t) return;
+      const offset = tracker.turn({
+        deltaX: finger.x - t.clientX,
+        deltaY: finger.y - t.clientY,
+        at: e.timeStamp,
+        top: el.scrollTop <= 0,
+        fingers: "down",
+      });
+      finger = { x: t.clientX, y: t.clientY };
+      if (offset === 0) return;
+      // The list is being pulled, not scrolled.
+      if (e.cancelable) e.preventDefault();
+      show(offset, false);
+      setEnough(tracker.enough);
+    };
+    const onLift = (e: TouchEvent) => {
+      if (finger) letGo(e.type === "touchcancel");
+      finger = null;
+    };
+    el.addEventListener("touchstart", onTouch, { passive: true });
+    el.addEventListener("touchmove", onTouch, { passive: false });
+    el.addEventListener("touchend", onLift);
+    el.addEventListener("touchcancel", onLift);
     el.addEventListener("wheel", onWheel, { passive: true });
     return () => {
       clearTimeout(idle);
       unsubscribe();
+      el.removeEventListener("touchstart", onTouch);
+      el.removeEventListener("touchmove", onTouch);
+      el.removeEventListener("touchend", onLift);
+      el.removeEventListener("touchcancel", onLift);
       el.removeEventListener("wheel", onWheel);
     };
   }, [enabled, scrollRef]);

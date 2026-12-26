@@ -305,19 +305,7 @@ impl PendingAuthorization {
         let code = tokio::time::timeout(timeout, self.wait_for_code())
             .await
             .map_err(|_| AuthError::Timeout)??;
-        let response = self
-            .http
-            .post(self.endpoints.token.clone())
-            .form(&[
-                ("grant_type", "authorization_code"),
-                ("code", code.as_str()),
-                ("client_id", self.credentials.client_id.as_str()),
-                ("client_secret", self.credentials.client_secret.as_str()),
-                ("redirect_uri", self.redirect_uri.as_str()),
-                ("code_verifier", self.verifier.as_str()),
-            ])
-            .send()
-            .await?;
+        let response = self.exchange(&code).await?;
         let tokens = parse_token_response(response).await?;
         let refresh_token = tokens
             .refresh_token
@@ -364,6 +352,35 @@ impl PendingAuthorization {
             access,
             scopes,
         })
+    }
+
+    /// Trades the code for the tokens.
+    async fn exchange(&self, code: &str) -> Result<reqwest::Response, reqwest::Error> {
+        let mut attempts = 0;
+        loop {
+            let answer = self
+                .http
+                .post(self.endpoints.token.clone())
+                .form(&[
+                    ("grant_type", "authorization_code"),
+                    ("code", code),
+                    ("client_id", self.credentials.client_id.as_str()),
+                    ("client_secret", self.credentials.client_secret.as_str()),
+                    ("redirect_uri", self.redirect_uri.as_str()),
+                    ("code_verifier", self.verifier.as_str()),
+                ])
+                .send()
+                .await;
+            match answer {
+                // Android leaves the app without network until the user is back from the
+                // browser. The code was not sent: it is still good.
+                Err(e) if cfg!(target_os = "android") && e.is_connect() && attempts < 60 => {
+                    attempts += 1;
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                other => return other,
+            }
+        }
     }
 
     /// Serves the loopback until the redirect arrives. Other requests (a favicon, a stray
@@ -439,7 +456,7 @@ async fn respond(socket: &mut tokio::net::TcpStream, status: u16, body: &str) {
             "<!doctype html><html lang=\"it\"><head><meta charset=\"utf-8\"><title>Flymail</title>\
              <style>body{{font:16px -apple-system,system-ui,sans-serif;display:grid;place-items:center;\
              height:90vh;margin:0;color:#222}}@media(prefers-color-scheme:dark){{body{{background:#111;\
-             color:#eee}}}}</style></head><body><p>{body}</p></body></html>"
+             color:#eee}}}}</style></head><body><p>{body}{BACK}</p></body></html>"
         )
     };
     let head = format!(
@@ -452,6 +469,14 @@ async fn respond(socket: &mut tokio::net::TcpStream, status: u16, body: &str) {
     let _ = socket.write_all(page.as_bytes()).await;
     let _ = socket.shutdown().await;
 }
+
+/// On a phone the browser covers the app: the page goes back to it by itself, or with a tap.
+#[cfg(target_os = "android")]
+const BACK: &str = "<br><br><a href=\"flymail://back\" style=\"display:inline-block;padding:14px 24px;\
+    border-radius:12px;background:#0b57d0;color:#fff;text-decoration:none\">Torna a Flymail</a>\
+    <script>location.href='flymail://back'</script>";
+#[cfg(not(target_os = "android"))]
+const BACK: &str = "";
 
 const PAGE_DONE: &str = "Account collegato. Puoi chiudere questa scheda e tornare a Flymail.";
 const PAGE_DENIED: &str =

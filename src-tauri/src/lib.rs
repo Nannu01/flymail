@@ -1,13 +1,21 @@
 //! Flymail desktop app: wires the crates together and exposes commands to the frontend.
 
+#[cfg_attr(
+    mobile,
+    allow(dead_code, unused_imports, reason = "agents run on a computer")
+)]
 mod agents;
 mod avatars;
+#[cfg(mobile)]
+mod background;
 mod commands;
 mod devices;
 mod error;
 mod logs;
 mod navigation;
 mod notify;
+#[cfg(mobile)]
+mod phone;
 mod pim;
 mod protocols;
 mod state;
@@ -18,7 +26,9 @@ mod window;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use tauri::{Emitter, Manager};
+#[cfg(desktop)]
+use tauri::Emitter;
+use tauri::Manager;
 use tauri_specta::{Builder, collect_commands};
 
 pub use crate::agents::pdf::{FLAG as PDF_TEXT, child as pdf_text};
@@ -148,6 +158,15 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::advanced::export_settings,
         commands::advanced::import_settings,
         commands::advanced::try_notification,
+        commands::phone::phone_status,
+        commands::phone::ask_phone,
+        commands::phone::set_always_on,
+        commands::phone::hand_over_attachment,
+        commands::phone::view_saved,
+        commands::phone::take_shared_file,
+        commands::pairing::pairing_code,
+        commands::pairing::scan_pairing,
+        commands::pairing::finish_pairing,
         commands::devices::device_status,
         commands::devices::devices_in_account,
         commands::devices::start_device_sync,
@@ -177,6 +196,7 @@ pub fn export_bindings(builder: &Builder<tauri::Wry>) -> Result<(), String> {
 }
 
 /// Tells the frontend when the fingers touch and leave the trackpad: swipes need it.
+#[cfg(desktop)]
 fn watch_trackpad(app: tauri::AppHandle) {
     flymail_trackpad::watch(move |fingers| {
         let name = match fingers {
@@ -197,13 +217,12 @@ fn show_anyway(app: tauri::AppHandle) {
         let ready = state.frontend_ready.load(Ordering::Acquire);
         if !ready && !state.hidden.load(Ordering::Acquire) {
             tracing::warn!("frontend not ready in time: showing the window anyway");
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-            }
+            window::reveal(&app);
         }
     });
 }
 
+#[cfg(desktop)]
 fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     let state = window.state::<AppState>();
     match event {
@@ -238,8 +257,13 @@ fn saved_settings(db: &Result<flymail_store::Store, state::DbFailure>) -> flymai
 }
 
 #[allow(clippy::needless_pass_by_value, reason = "the signature Tauri wants")]
+#[cfg_attr(mobile, allow(unused_variables))]
 fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     match event {
+        // On a phone the page is gone, not always the process: `background` does the rest.
+        #[cfg(mobile)]
+        tauri::RunEvent::Exit => phone::ended(),
+        #[cfg(desktop)]
         tauri::RunEvent::Exit => {
             if let Some(mail) = app.state::<AppState>().mail.get() {
                 if let Some(window) = app.get_webview_window("main") {
@@ -267,18 +291,9 @@ fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     }
 }
 
-#[allow(clippy::too_many_lines, reason = "one step after the other")]
-pub fn run() {
-    let smoke_test = std::env::args().any(|a| a == "--smoke-test");
-    let background = std::env::args().any(|a| a == agents::BACKGROUND);
-    let builder = specta_builder();
-
-    #[cfg(debug_assertions)]
-    if let Err(e) = export_bindings(&builder) {
-        eprintln!("could not export TypeScript bindings: {e}");
-    }
-
-    let mut tauri = protocols::register(tauri::Builder::default());
+/// What makes sense only on a computer.
+#[cfg(desktop)]
+fn of_the_computer(mut tauri: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     // With its own data folder it is another app: tests run beside the user's one.
     if std::env::var_os("FLYMAIL_DATA_DIR").is_none() {
         tauri = tauri.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -291,7 +306,7 @@ pub fn run() {
             }
         }));
     }
-    let result = tauri
+    tauri
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 // The window starts hidden and is shown by `frontend_ready`.
@@ -301,10 +316,6 @@ pub fn run() {
                 )
                 .build(),
         )
-        .plugin(tauri_plugin_opener::init())
-        .plugin(navigation::plugin())
-        // Save dialogs for attachments, opened by the backend only (no frontend permission).
-        .plugin(tauri_plugin_dialog::init())
         // Driven only by the backend, when an agent waits for the user.
         .plugin(tauri_plugin_notification::init())
         // Driven only by the backend (`commands::advanced`).
@@ -315,6 +326,48 @@ pub fn run() {
         // Driven only by the backend (`commands::updates`): no updater permission is granted
         // to the frontend.
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .on_window_event(on_window_event)
+}
+
+/// Starts what works while the app is open: mail, calendars, notifications, devices.
+fn start_work(app: &tauri::AppHandle, store: &flymail_store::Store) {
+    let state = app.state::<AppState>();
+    let notifier = notify::Notifier::start(app, store.clone());
+    let _ = state.notifier.set(notifier);
+    let supervisor = sync::Supervisor::new(app.clone(), store.clone());
+    let _ = state.mail.set(supervisor.clone());
+    let devices = devices::DeviceSync::new(app.clone(), store.clone());
+    let _ = state.devices.set(devices.clone());
+    tauri::async_runtime::spawn(async move {
+        // The same messages must not be sent by two.
+        #[cfg(mobile)]
+        background::make_way().await;
+        tauri::async_runtime::spawn(supervisor.clone().run_reminders());
+        tauri::async_runtime::spawn(devices.run());
+        supervisor.start_all().await;
+    });
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[allow(clippy::too_many_lines, reason = "one step after the other")]
+pub fn run() {
+    let smoke_test = std::env::args().any(|a| a == "--smoke-test");
+    let background = std::env::args().any(|a| a == agents::BACKGROUND);
+    let builder = specta_builder();
+
+    #[cfg(all(debug_assertions, desktop))]
+    if let Err(e) = export_bindings(&builder) {
+        eprintln!("could not export TypeScript bindings: {e}");
+    }
+
+    let tauri = protocols::register(tauri::Builder::default())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(navigation::plugin())
+        // Save dialogs for attachments, opened by the backend only (no frontend permission).
+        .plugin(tauri_plugin_dialog::init());
+    #[cfg(desktop)]
+    let tauri = of_the_computer(tauri);
+    let result = tauri
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
@@ -344,32 +397,32 @@ pub fn run() {
                 devices: std::sync::OnceLock::new(),
                 notifier: std::sync::OnceLock::new(),
                 pending_auth: std::sync::Mutex::default(),
-                mailto: std::sync::Mutex::default(),
+                waiting: std::sync::Mutex::default(),
                 images_once: std::sync::Mutex::default(),
                 attachments: std::sync::Mutex::default(),
                 avatars: avatars::AvatarService::new(),
             });
             let state = app.state::<AppState>();
             if let (Ok(store), false) = (&state.db, smoke_test) {
-                let notifier = notify::Notifier::start(app.handle(), store.clone());
-                let _ = state.notifier.set(notifier);
-                let supervisor = sync::Supervisor::new(app.handle().clone(), store.clone());
-                let _ = state.mail.set(supervisor.clone());
-                tauri::async_runtime::spawn(supervisor.clone().run_reminders());
-                let devices = devices::DeviceSync::new(app.handle().clone(), store.clone());
-                let _ = state.devices.set(devices.clone());
-                tauri::async_runtime::spawn(devices.run());
-                tauri::async_runtime::spawn(async move { supervisor.start_all().await });
-                let agents =
-                    agents::Agents::new(app.handle().clone(), store.clone(), dir, background);
-                let _ = state.agents.set(agents.clone());
-                tauri::async_runtime::spawn(async move { agents.start().await });
+                start_work(app.handle(), store);
+                #[cfg(desktop)]
+                {
+                    let agents =
+                        agents::Agents::new(app.handle().clone(), store.clone(), dir, background);
+                    let _ = state.agents.set(agents.clone());
+                    tauri::async_runtime::spawn(async move { agents.start().await });
+                }
             }
             let handle = app.handle().clone();
-            if background {
-                window::in_dock(&handle, false);
+            #[cfg(desktop)]
+            {
+                if background {
+                    window::in_dock(&handle, false);
+                }
+                watch_trackpad(handle.clone());
             }
-            watch_trackpad(handle.clone());
+            #[cfg(mobile)]
+            phone::started(&handle);
             if smoke_test {
                 std::thread::spawn(move || {
                     std::thread::sleep(SMOKE_TEST_TIMEOUT);
@@ -381,7 +434,6 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(on_window_event)
         .build(tauri::generate_context!())
         .map(|app| {
             app.run(on_run_event);

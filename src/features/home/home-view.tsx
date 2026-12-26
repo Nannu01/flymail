@@ -46,6 +46,9 @@ import { toSummary, type ThreadSummary } from "@/features/mail/types";
 import { accountColorCss } from "@/lib/colors";
 import { listDate } from "@/lib/format";
 import type { HomeCard } from "@/lib/bindings";
+import { MenuButton } from "@/features/phone/menu-button";
+import { usePhoneUi } from "@/features/phone/store";
+import { isPhone } from "@/lib/platform";
 import { useSettings } from "@/lib/settings";
 import { displayKeys, keysFor } from "@/lib/shortcuts";
 import { openExternal } from "@/lib/tauri";
@@ -67,6 +70,7 @@ function openThread(t: ThreadSummary, folder: string) {
   const mail = useMail.getState();
   mail.setFolder(folder);
   mail.select(t.id);
+  usePhoneUi.getState().setFromHome(isPhone);
 }
 
 export function HomeSection() {
@@ -165,9 +169,9 @@ export function HomeSection() {
     <section
       aria-label="Home"
       className={cn(
-        "group/home relative h-full overflow-hidden rounded-island",
+        "group/home relative h-full overflow-hidden rounded-island phone:rounded-none phone:pt-[var(--inset-top)]",
         // Otherwise the backdrop is already behind the whole window.
-        !home.everywhere && "border shadow-island",
+        !home.everywhere && "border shadow-island phone:border-0 phone:shadow-none",
       )}
     >
       {!home.everywhere && <Backdrop id={home[theme]} theme={theme} moment={momentOf(now)} />}
@@ -175,17 +179,19 @@ export function HomeSection() {
       <Button
         variant="ghost"
         size="icon-sm"
-        className="absolute top-3 right-3 z-10 text-muted-foreground"
+        className="absolute top-3 right-3 z-10 text-muted-foreground phone:top-[calc(var(--inset-top)+0.5rem)]"
         aria-label="Personalizza la Home"
         title="Personalizza la Home"
         onClick={() => openSettings(true, "home")}
       >
         <Palette />
       </Button>
-      {/* The page never scrolls: what is long scrolls inside its card. */}
+      <MenuButton className="absolute top-[calc(var(--inset-top)+0.5rem)] left-4 z-10" />
+      {/* The page never scrolls: what is long scrolls inside its card. Not on a phone, where the
+          cards are one under the other. */}
       <div
         className={cn(
-          "@container relative mx-auto flex h-full flex-col gap-6 px-8 pt-14 pb-6 [@media(max-height:760px)]:gap-4 [@media(max-height:760px)]:pt-10",
+          "@container relative mx-auto flex h-full flex-col gap-6 px-8 pt-14 pb-6 [@media(max-height:760px)]:gap-4 [@media(max-height:760px)]:pt-10 phone:gap-4 phone:overflow-y-auto phone:px-3 phone:pt-14 phone:pb-22",
           home.layout === "single" ? "max-w-3xl" : "max-w-6xl",
         )}
       >
@@ -193,21 +199,24 @@ export function HomeSection() {
           <p className="text-sm font-medium text-muted-foreground [@media(max-height:620px)]:hidden">
             {capital(DATE.format(now))}
           </p>
-          <h1 className="font-display text-4xl font-semibold tracking-tight [@media(max-height:760px)]:text-3xl">
+          <h1 className="font-display text-4xl font-semibold tracking-tight phone:text-3xl [@media(max-height:760px)]:text-3xl">
             {greeting(now, accounts[0]?.displayName)}
           </h1>
           <p className="pt-1 text-base text-muted-foreground">{summary(unread, later.length)}</p>
-          <div className="flex flex-wrap justify-center gap-2 pt-4 [@media(max-height:760px)]:pt-2">
+          <div className="flex flex-wrap justify-center gap-2 pt-4 phone:w-full [@media(max-height:760px)]:pt-2">
             <button
               type="button"
               onClick={() => setCommander(true)}
-              className="flex h-9 w-80 items-center gap-2 rounded-full border bg-island px-4 text-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+              className="flex h-9 w-80 items-center phone:h-11 phone:w-full gap-2 rounded-full border bg-island px-4 text-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
             >
               <Sparkles className="size-4" strokeWidth={1.75} />
               Che cosa vuoi fare?
               {commandKey && <Kbd className="ml-auto">{displayKeys(commandKey)}</Kbd>}
             </button>
-            <Button className="rounded-full px-5" onClick={() => setFolder("all:inbox")}>
+            <Button
+              className="rounded-full px-5 phone:hidden"
+              onClick={() => setFolder("all:inbox")}
+            >
               <Inbox /> Posta in arrivo
             </Button>
           </div>
@@ -223,7 +232,7 @@ export function HomeSection() {
             data-home-layout={home.layout}
             className={cn(
               // Each row is as tall as what it holds, until together they fill the page.
-              "grid min-h-0 flex-1 auto-rows-[minmax(0,max-content)] gap-4",
+              "grid min-h-0 flex-1 auto-rows-[minmax(0,max-content)] gap-4 phone:flex-none",
               home.layout === "columns" && shown.length > 1 && "@2xl:grid-cols-2",
               // An odd one would leave a hole: the first is as tall as two.
               home.layout === "columns" &&
@@ -271,7 +280,7 @@ function Card({
   return (
     <section
       aria-label={title}
-      className="flex max-h-full min-h-0 min-w-0 flex-col rounded-2xl border bg-island pt-3 shadow-island"
+      className="flex max-h-full min-h-0 min-w-0 flex-col rounded-2xl border bg-island pt-3 shadow-island phone:max-h-[70vh]"
     >
       <header className="flex h-8 shrink-0 items-center gap-2 px-5">
         <Icon className={cn("size-4 shrink-0", tone)} strokeWidth={2} />
@@ -285,7 +294,7 @@ function Card({
           const { scrollTop, clientHeight, scrollHeight } = e.currentTarget;
           if (scrollHeight - scrollTop - clientHeight < 600) onEnd?.();
         }}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 phone:overscroll-auto phone:px-2"
       >
         {children}
       </div>

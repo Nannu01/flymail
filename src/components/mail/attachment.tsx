@@ -1,4 +1,4 @@
-import { Download, Eye } from "lucide-react";
+import { Download, Eye, Share2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -9,6 +9,7 @@ import {
   middleTruncate,
   type AttachmentKind,
 } from "@/lib/attachments";
+import { isPhone } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import type { AttachmentPreview } from "@/features/mail/types";
 
@@ -64,21 +65,25 @@ export function AttachmentCard({
   className,
   onPreview,
   onSave,
+  onShare,
 }: {
   attachment: AttachmentPreview;
   className?: string;
   onPreview?: () => void;
   onSave?: () => void;
+  onShare?: () => void;
 }) {
   const info = KIND_INFO[attachment.kind];
   const program = attachment.kind === "executable";
   return (
     <div
       className={cn(
-        "group flex w-60 items-center gap-3 rounded-[10px] border bg-island p-2.5 pr-2 transition-colors hover:bg-hover",
+        "group flex w-60 items-center gap-3 rounded-[10px] border bg-island p-2.5 pr-2 transition-colors hover:bg-hover phone:w-full phone:pr-1",
         className,
       )}
       aria-label={`${info.label}, ${attachment.name}, ${formatSize(attachment.size)}`}
+      // On a phone the whole card opens the file: there is nothing to hover.
+      onClick={isPhone ? onPreview : undefined}
     >
       <AttachmentTile kind={attachment.kind} filename={attachment.name} />
       <div className="min-w-0 flex-1">
@@ -92,10 +97,18 @@ export function AttachmentCard({
           {formatSize(attachment.size)}
         </div>
       </div>
-      <div className="flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-        {onPreview && (
+      <div
+        className="flex opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 phone:opacity-100"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {onPreview && !isPhone && (
           <Button variant="ghost" size="icon-xs" aria-label="Anteprima" onClick={onPreview}>
             <Eye />
+          </Button>
+        )}
+        {onShare && (
+          <Button variant="ghost" size="icon-xs" aria-label="Condividi" onClick={onShare}>
+            <Share2 />
           </Button>
         )}
         {onSave && (

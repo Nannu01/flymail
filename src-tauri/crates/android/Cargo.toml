@@ -1,0 +1,26 @@
+[package]
+name = "flymail-android"
+description = "Talks with the Kotlin side of the Android app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+# JNI needs exported functions with a fixed name: `unsafe` stays in this crate.
+[lints.rust]
+unsafe_code = "warn"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
+missing_errors_doc = "allow"

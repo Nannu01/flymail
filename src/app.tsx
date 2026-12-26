@@ -5,8 +5,11 @@ import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { PhoneShell } from "@/features/phone/phone-shell";
 import { AppShell } from "@/features/shell/app-shell";
 import type { DbFailure } from "@/lib/bindings";
+import { isPhone } from "@/lib/platform";
+import { listening } from "@/lib/ready";
 import { api } from "@/lib/tauri";
 import { useApplyAppearance } from "@/lib/theme";
 
@@ -19,7 +22,9 @@ export function App() {
   useEffect(() => {
     if (!info.isFetched) return;
     const id = setTimeout(() => {
-      api.frontendReady().catch(() => undefined);
+      void listening()
+        .then(() => api.frontendReady())
+        .catch(() => undefined);
     }, 0);
     return () => clearTimeout(id);
   }, [info.isFetched]);
@@ -29,8 +34,20 @@ export function App() {
 
   return (
     <TooltipProvider delayDuration={500}>
-      {db.status === "ready" ? <AppShell /> : <DatabaseError failure={db} />}
-      <Toaster position="bottom-center" />
+      {db.status !== "ready" ? (
+        <DatabaseError failure={db} />
+      ) : isPhone ? (
+        <PhoneShell />
+      ) : (
+        <AppShell />
+      )}
+      <Toaster
+        position="bottom-center"
+        {...(isPhone && {
+          // Over the sections and the button to write.
+          mobileOffset: { bottom: "calc(var(--inset-bottom) + 5rem)" },
+        })}
+      />
     </TooltipProvider>
   );
 }
@@ -41,12 +58,16 @@ const FAILURE_TEXT: Record<
 > = {
   keyMissing: {
     title: "Chiave del database non trovata",
-    body: "Il database esiste ma la sua chiave non è più nel portachiavi del sistema. Senza la chiave i dati locali non si possono leggere: se l'hai rimossa per errore, ripristinala dal backup del portachiavi. In alternativa puoi ripartire da zero, perché la posta si riscarica dagli account.",
+    body: isPhone
+      ? "Il database esiste ma la sua chiave non è più nel telefono, e senza non si può leggere. Cancella i dati di Flymail dalle impostazioni di Android e ricollega gli account: la posta si riscarica."
+      : "Il database esiste ma la sua chiave non è più nel portachiavi del sistema. Senza la chiave i dati locali non si possono leggere: se l'hai rimossa per errore, ripristinala dal backup del portachiavi. In alternativa puoi ripartire da zero, perché la posta si riscarica dagli account.",
     icon: KeyRound,
   },
   wrongKey: {
     title: "Chiave del database non valida",
-    body: "La chiave nel portachiavi non apre il database. Può succedere se il portachiavi è stato ripristinato da un altro computer.",
+    body: isPhone
+      ? "La chiave nel telefono non apre il database. Cancella i dati di Flymail dalle impostazioni di Android e ricollega gli account: la posta si riscarica."
+      : "La chiave nel portachiavi non apre il database. Può succedere se il portachiavi è stato ripristinato da un altro computer.",
     icon: LockKeyhole,
   },
   tooNew: {
@@ -55,8 +76,10 @@ const FAILURE_TEXT: Record<
     icon: DatabaseZap,
   },
   keychainUnavailable: {
-    title: "Portachiavi non disponibile",
-    body: "Flymail tiene la chiave del database nel portachiavi del sistema (Portachiavi su macOS, Gestione credenziali su Windows), che ora non risponde. Sblocca il portachiavi e riprova.",
+    title: isPhone ? "Deposito sicuro non disponibile" : "Portachiavi non disponibile",
+    body: isPhone
+      ? "Flymail tiene la chiave del database nel deposito sicuro di Android, che ora non risponde. Sblocca il telefono e riprova."
+      : "Flymail tiene la chiave del database nel portachiavi del sistema (Portachiavi su macOS, Gestione credenziali su Windows), che ora non risponde. Sblocca il portachiavi e riprova.",
     icon: KeyRound,
   },
   other: {

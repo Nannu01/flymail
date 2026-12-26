@@ -12,10 +12,20 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderMap, HeaderValue, USER_AGENT};
 use serde::Deserialize;
+#[cfg(desktop)]
 use tauri::{AppHandle, Runtime};
-use tauri_plugin_updater::{Update, UpdaterExt};
+#[cfg(desktop)]
+use tauri_plugin_updater::UpdaterExt;
 use url::Url;
 use zeroize::Zeroizing;
+
+#[cfg(desktop)]
+pub use tauri_plugin_updater::Update as Found;
+
+#[cfg(mobile)]
+mod apk;
+#[cfg(mobile)]
+pub use apk::{Found, find_update};
 
 /// Repository whose releases are the app's updates; `FLYMAIL_UPDATE_REPO` overrides it at
 /// build time (for a fork).
@@ -98,6 +108,7 @@ impl std::fmt::Debug for Token {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Release {
+    #[cfg_attr(mobile, allow(dead_code))]
     pub tag_name: String,
     #[serde(default)]
     pub body: Option<String>,
@@ -142,9 +153,8 @@ pub struct GitHub {
 
 impl GitHub {
     pub fn new(api: &str, repository: &str) -> Result<Self, UpdateError> {
-        flymail_net::ensure_crypto_provider();
         let api = Url::parse(api).map_err(|e| UpdateError::Invalid(e.to_string()))?;
-        let client = reqwest::Client::builder()
+        let client = flymail_net::client_builder()
             .timeout(TIMEOUT)
             .build()
             .map_err(|e| UpdateError::Network(e.to_string()))?;
@@ -253,6 +263,7 @@ fn without_url(e: &reqwest::Error) -> String {
     text
 }
 
+#[cfg(desktop)]
 impl From<tauri_plugin_updater::Error> for UpdateError {
     fn from(e: tauri_plugin_updater::Error) -> Self {
         use tauri_plugin_updater::Error as E;
@@ -268,11 +279,12 @@ impl From<tauri_plugin_updater::Error> for UpdateError {
 ///
 /// `latest.json` lists public download links, which a private repository does not serve: the
 /// returned update downloads the same file through the API (with the token) instead.
+#[cfg(desktop)]
 pub async fn find_update<R: Runtime>(
     app: &AppHandle<R>,
     github: &GitHub,
     token: &Token,
-) -> Result<(Option<Update>, LatestRelease), UpdateError> {
+) -> Result<(Option<Found>, LatestRelease), UpdateError> {
     let latest = github.latest_release(token).await?;
     tracing::info!(tag = %latest.release.tag_name, "latest release on GitHub");
     let manifest = latest.release.asset_url(MANIFEST_ASSET)?.clone();
@@ -559,7 +571,7 @@ mod tests {
             server
         }
 
-        async fn find(server: &MockServer, public_key: &str) -> Update {
+        async fn find(server: &MockServer, public_key: &str) -> Found {
             let app = app(public_key);
             let gh = GitHub::new(&format!("{}/", server.uri()), "o/r").unwrap();
             let (update, latest) = find_update(app.handle(), &gh, &token()).await.unwrap();

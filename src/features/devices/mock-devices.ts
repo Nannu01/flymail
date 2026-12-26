@@ -1,5 +1,10 @@
 /** The user's devices for the browser preview. */
-import type { AccountElsewhere_Serialize, DeviceStatus_Serialize } from "@/lib/bindings";
+import type {
+  AccountElsewhere_Serialize,
+  DeviceStatus_Serialize,
+  QrCode,
+  Scanned_Serialize,
+} from "@/lib/bindings";
 
 const OFF: DeviceStatus_Serialize = {
   account: null,
@@ -65,6 +70,15 @@ export const mockDevices = {
     status = { ...status, last: Date.now() };
   },
   code: () => code,
+  /** Not a real code: only something like one to look at. */
+  pairingCode(): QrCode {
+    let path = "";
+    for (let y = 0; y < 73; y++)
+      for (let x = 0; x < 73; x++)
+        if ((x * 7 + y * 13 + x * y) % 5 < 2) path += `M${x} ${y}h1v1h-1z`;
+    return { size: 73, path };
+  },
+  scan: (): Scanned_Serialize => ({ account: elsewhere[0]!, here: false }),
   renew() {
     code = "4D7Q-1MZX-9C2K-H0RV-E6TN-3WYB-8PJF";
     status = { ...status, others: [] };

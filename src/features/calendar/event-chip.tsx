@@ -1,6 +1,7 @@
 /** An event of the month, of the all-day strip, or among the hours. */
 import { Video } from "lucide-react";
 
+import { isPhone } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
 import type { Calendar, Occurrence } from "./data";
@@ -35,7 +36,8 @@ type Props = React.ComponentProps<"button"> & {
 /** One line: a bar for whole days, a dot and the time for the others. */
 export function EventLine({ event: e, calendar, past, className, style, ...props }: Props) {
   const color = calendar?.color ?? "var(--muted-foreground)";
-  const bar = isLong(e);
+  // A day of the month is as wide as a finger: there is room for the name only.
+  const bar = isPhone || isLong(e);
   return (
     <button
       {...props}
@@ -43,7 +45,7 @@ export function EventLine({ event: e, calendar, past, className, style, ...props
       data-event
       aria-label={eventLabel(e)}
       className={cn(
-        "flex h-5.5 w-full min-w-0 touch-none items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "flex h-5.5 w-full min-w-0 touch-none items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-left text-xs outline-none phone:h-4.5 phone:touch-auto phone:rounded-sm phone:px-1 phone:text-[10px] focus-visible:ring-2 focus-visible:ring-ring",
         bar ? "font-medium" : "hover:bg-hover",
         past && "opacity-60",
         e.myAnswer === "declined" && "line-through opacity-60",
@@ -62,7 +64,7 @@ export function EventLine({ event: e, calendar, past, className, style, ...props
           }
         />
       )}
-      <span className="min-w-0 flex-1 truncate">{e.summary || "Senza titolo"}</span>
+      <span className="min-w-0 flex-1 truncate phone:text-clip">{e.summary || "Senza titolo"}</span>
       {!bar && (
         <span className="shrink-0 text-2xs text-muted-foreground tabular">{timeText(e.start)}</span>
       )}
@@ -90,7 +92,7 @@ export function EventBlock({
       data-event
       aria-label={eventLabel(e)}
       className={cn(
-        "absolute flex touch-none overflow-hidden rounded-md pl-2 text-left text-xs outline-none before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-(--event) focus-visible:ring-2 focus-visible:ring-ring",
+        "absolute flex touch-none overflow-hidden rounded-md pl-2 text-left text-xs outline-none phone:[container-type:inline-size] phone:touch-auto phone:pl-1.5 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-(--event) focus-visible:ring-2 focus-visible:ring-ring",
         small ? "items-center gap-1.5" : "flex-col py-1",
         past && "opacity-65",
         e.myAnswer === "declined" && "line-through opacity-60",
@@ -100,20 +102,22 @@ export function EventBlock({
     >
       <span
         className={cn(
-          "min-w-0 pr-1.5 leading-4 font-medium",
-          small ? "truncate" : "line-clamp-2 break-words",
+          "min-w-0 pr-1.5 leading-4 font-medium phone:@max-[5rem]:pr-0.5 phone:@max-[5rem]:text-[10px] phone:@max-[5rem]:leading-3.5",
+          small ? "truncate" : "line-clamp-2 break-words phone:@max-[5rem]:line-clamp-4",
         )}
       >
         {e.summary || "Senza titolo"}
       </span>
-      <span className="flex min-w-0 items-center gap-1 truncate pr-1.5 text-2xs leading-4 text-muted-foreground tabular">
+      <span className="flex min-w-0 items-center gap-1 truncate pr-1.5 phone:@max-[5rem]:hidden text-2xs leading-4 text-muted-foreground tabular">
         <span className="truncate">
           {small ? timeText(e.start) : `${timeText(e.start)}–${timeText(e.end)}`}
         </span>
         {e.conferenceUrl && <Video className="size-3 shrink-0" />}
       </span>
       {height > 66 && e.location && (
-        <span className="truncate pr-1.5 text-2xs text-muted-foreground">{e.location}</span>
+        <span className="truncate pr-1.5 text-2xs text-muted-foreground phone:@max-[5rem]:hidden">
+          {e.location}
+        </span>
       )}
       {children}
     </button>

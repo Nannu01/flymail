@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check, Search } from "lucide-react";
+import { ArrowLeft, Check, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import { GeneralSection } from "@/features/settings/general-section";
 import { GesturesSection } from "@/features/settings/gestures-section";
 import { InboxSection } from "@/features/settings/inbox-section";
 import { NotificationsSection } from "@/features/settings/notifications-section";
+import { PhoneSection } from "@/features/settings/phone-section";
 import { PrivacySection } from "@/features/settings/privacy-section";
 import { Row } from "@/features/settings/row";
 import { HomeSection } from "@/features/settings/home-section";
@@ -36,6 +37,7 @@ import { SignaturesSection } from "@/features/settings/signatures-section";
 import { TemplatesSection } from "@/features/settings/templates-section";
 import { UpdatesSection } from "@/features/settings/updates-section";
 import { ACCENT_CHOICES } from "@/lib/accent";
+import { isPhone } from "@/lib/platform";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import type { Appearance } from "@/lib/settings-model";
 import { api } from "@/lib/tauri";
@@ -48,8 +50,17 @@ export function SettingsDialog() {
   const [picked, setSection] = useState<SectionId>("appearance");
   // Opening from elsewhere (e.g. the update toast) asks for a section until the user picks one.
   const section = SECTIONS.find((s) => s.id === requested)?.id ?? picked;
+  // A phone shows the list of the sections, then one of them.
+  const [listing, setListing] = useState(true);
+  const paged = !isPhone || requested !== null || !listing;
+  const toList = () => {
+    setListing(true);
+    if (requested) setOpen(true);
+  };
   const pick = (id: SectionId) => {
+    setListing(false);
     setSection(id);
+    page.current?.scrollTo?.(0, 0);
     if (requested) setOpen(true);
   };
   const current = SECTIONS.find((s) => s.id === section)!;
@@ -74,11 +85,30 @@ export function SettingsDialog() {
   }, [open, setting, section]);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="flex h-[min(720px,88vh)] w-[min(960px,92vw)] max-w-none gap-0 overflow-hidden rounded-island p-0 sm:max-w-none">
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) setListing(true);
+        setOpen(o);
+      }}
+    >
+      <DialogContent
+        data-whole-screen={isPhone ? "" : undefined}
+        className="flex h-[min(720px,88vh)] w-[min(960px,92vw)] max-w-none gap-0 overflow-hidden rounded-island p-0 sm:max-w-none"
+        // The keyboard of a phone would cover the list.
+        onOpenAutoFocus={(e) => isPhone && e.preventDefault()}
+        onEscapeKeyDown={(e) => {
+          if (!isPhone || !paged) return;
+          e.preventDefault();
+          toList();
+        }}
+      >
         <nav
           aria-label="Sezioni delle impostazioni"
-          className="flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-canvas/50 p-3"
+          className={cn(
+            "flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-canvas/50 p-3 phone:w-full phone:border-0 phone:bg-transparent phone:px-4",
+            isPhone && paged && "hidden",
+          )}
         >
           <DialogTitle className="px-2 pt-1 pb-3 font-display text-lg font-semibold">
             Impostazioni
@@ -87,7 +117,7 @@ export function SettingsDialog() {
             Personalizza l'aspetto e il comportamento di Flymail.
           </DialogDescription>
           <div className="relative mb-2 shrink-0">
-            <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-muted-foreground" />
+            <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-muted-foreground phone:top-3.5 phone:left-3" />
             <Input
               type="search"
               value={query}
@@ -103,7 +133,7 @@ export function SettingsDialog() {
               }}
               placeholder="Cerca"
               aria-label="Cerca nelle impostazioni"
-              className="h-8 rounded-lg pl-8 text-sm"
+              className="h-8 rounded-lg pl-8 text-sm phone:h-11 phone:pl-10"
             />
           </div>
           {results?.map(({ section: id, label }) => (
@@ -131,8 +161,8 @@ export function SettingsDialog() {
                 onClick={() => pick(id)}
                 aria-current={section === id ? "page" : undefined}
                 className={cn(
-                  "flex h-8 items-center gap-2.5 rounded-lg px-2 text-left text-sm text-foreground/85 hover:bg-hover",
-                  section === id && "bg-selection font-medium text-foreground",
+                  "flex h-8 items-center gap-2.5 rounded-lg px-2 text-left text-sm text-foreground/85 hover:bg-hover phone:h-12 phone:gap-4",
+                  !isPhone && section === id && "bg-selection font-medium text-foreground",
                 )}
               >
                 <Icon className="size-4 text-muted-foreground" strokeWidth={1.75} />
@@ -140,10 +170,28 @@ export function SettingsDialog() {
               </button>
             ))}
         </nav>
-        <div ref={page} className="min-w-0 flex-1 overflow-y-auto px-8 py-7">
-          <h2 className="mb-6 font-display text-2xl font-semibold tracking-tight">
+        <div
+          ref={page}
+          className={cn(
+            "min-w-0 flex-1 overflow-y-auto px-8 py-7 phone:px-4 phone:py-2",
+            !paged && "hidden",
+          )}
+        >
+          <h2 className="mb-6 flex items-center gap-1 font-display text-2xl font-semibold tracking-tight phone:sticky phone:-top-2 phone:z-10 phone:-mx-4 phone:mb-3 phone:h-13 phone:shrink-0 phone:bg-background phone:px-4 phone:text-xl">
+            {isPhone && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="-ml-2 text-muted-foreground"
+                aria-label="Tutte le impostazioni"
+                onClick={toList}
+              >
+                <ArrowLeft />
+              </Button>
+            )}
             {current.label}
           </h2>
+          {section === "phone" && <PhoneSection />}
           {section === "general" && <GeneralSection />}
           {section === "calendar" && <CalendarSection />}
           {section === "appearance" && <AppearanceSection />}
@@ -202,6 +250,7 @@ function ThemeCard({
       className="group flex flex-col gap-2 text-left"
     >
       <div
+        data-preview
         className={cn(
           "h-20 w-36 overflow-hidden rounded-xl border-2 transition-colors",
           current === value
@@ -231,7 +280,7 @@ function AppearanceSection() {
     <div className="flex flex-col">
       <div className="pb-5">
         <div className="mb-3 text-sm font-medium">Tema</div>
-        <div className="flex gap-4">
+        <div className="flex gap-4 phone:gap-2 phone:[&_[data-preview]]:w-full phone:[&>button]:flex-1">
           <ThemeCard
             value="system"
             label="Sistema"
@@ -252,7 +301,8 @@ function AppearanceSection() {
           />
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
-          "Sistema" segue il tema di macOS o Windows, anche mentre l'app è aperta.
+          "Sistema" segue il tema di {isPhone ? "Android" : "macOS o Windows"}, anche mentre l'app è
+          aperta.
         </p>
       </div>
 

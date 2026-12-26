@@ -8,6 +8,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { CATEGORY_INFO } from "@/features/mail/categories";
 import { mailKeys, useCategoryRules } from "@/features/mail/data";
+import { isPhone } from "@/lib/platform";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import type { Inbox } from "@/lib/settings-model";
 import { api } from "@/lib/tauri";
@@ -141,8 +142,10 @@ function Rules() {
     <div>
       <h3 className="text-sm font-medium">Regole</h3>
       <p className="mt-0.5 mb-2 text-xs text-muted-foreground">
-        Si creano con un clic destro su un messaggio: "Sposta in…", poi "Sempre per questo
-        mittente". Se ne togli una, i messaggi già spostati restano dove sono.
+        Si creano{" "}
+        {isPhone ? "da un messaggio aperto, in Altro" : "con un clic destro su un messaggio"}:{" "}
+        "Sposta in…", poi "Sempre per questo mittente". Se ne togli una, i messaggi già spostati
+        restano dove sono.
       </p>
       {rules.length === 0 ? (
         <p className="rounded-[10px] border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">

@@ -2,7 +2,10 @@
 node_modules/
 dist/
 src-tauri/target/
-src-tauri/gen/
+src-tauri/gen/*
+# The Android project is ours (docs/ANDROID.md); its own .gitignore leaves out the rest.
+!src-tauri/gen/android/
+*.jks
 target/
 *.tsbuildinfo
 

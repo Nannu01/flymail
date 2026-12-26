@@ -2,6 +2,7 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 
+import { useMail } from "@/features/mail/store";
 import type { CommandError, DraftMode, Draft_Serialize } from "@/lib/bindings";
 import { longDate } from "@/lib/format";
 import { api } from "@/lib/tauri";
@@ -29,6 +30,7 @@ type ComposeState = {
   /** Grows when the drafts changed in the backend (e.g. edited on Gmail's website). */
   revision: number;
   show: (draft: Draft, options?: { fresh?: boolean; full?: boolean }) => void;
+  minimizeAll: () => void;
   setView: (id: number, view: View) => void;
   raise: (id: number) => void;
   rename: (id: number, subject: string) => void;
@@ -41,7 +43,9 @@ const top = (windows: ComposeWindow[]) => Math.max(0, ...windows.map((w) => w.z)
 export const useCompose = create<ComposeState>((set) => ({
   windows: [],
   revision: 0,
-  show: (draft, { fresh = false, full = false } = {}) =>
+  show: (draft, { fresh = false, full = false } = {}) => {
+    // From another app, or from a notification, while they were open.
+    useMail.getState().setSettingsOpen(false);
     set((s) => {
       const z = top(s.windows);
       const open = full ? "full" : "popup";
@@ -53,7 +57,9 @@ export const useCompose = create<ComposeState>((set) => ({
       return {
         windows: [...s.windows, { draft, view: open, open, fresh, subject: draft.subject, z }],
       };
-    }),
+    });
+  },
+  minimizeAll: () => set((s) => ({ windows: s.windows.map((w) => ({ ...w, view: "pill" })) })),
   setView: (id, view) =>
     set((s) => ({
       windows: s.windows.map((w) =>

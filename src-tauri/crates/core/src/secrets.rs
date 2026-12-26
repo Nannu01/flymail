@@ -36,6 +36,12 @@ impl SecretKey {
         Self("devices:key".to_owned())
     }
 
+    /// The code read from a computer, until the account that holds the data is here.
+    #[must_use]
+    pub fn pairing() -> Self {
+        Self("devices:pairing".to_owned())
+    }
+
     /// The single macOS keychain item that holds every other secret (`docs/SECURITY.md` §2.1).
     #[must_use]
     pub fn vault() -> Self {

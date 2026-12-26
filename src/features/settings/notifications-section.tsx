@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { useMailAccounts } from "@/features/mail/data";
+import { isPhone } from "@/lib/platform";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 
@@ -124,7 +125,7 @@ export function NotificationsSection() {
         <BellRing className="size-5 shrink-0 text-primary" strokeWidth={1.75} />
         <p className="flex-1 text-xs text-muted-foreground">
           Se la prova non compare, il sistema blocca gli avvisi di Flymail: li riattivi nelle
-          impostazioni del computer, alla voce Notifiche.
+          impostazioni del {isPhone ? "telefono" : "computer"}, alla voce Notifiche.
         </p>
         <Button
           size="sm"

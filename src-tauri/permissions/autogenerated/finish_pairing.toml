@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-finish-pairing"
+description = "Enables the finish_pairing command without any pre-configured scope."
+commands.allow = ["finish_pairing"]
+
+[[permission]]
+identifier = "deny-finish-pairing"
+description = "Denies the finish_pairing command without any pre-configured scope."
+commands.deny = ["finish_pairing"]

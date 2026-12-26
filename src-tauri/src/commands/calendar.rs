@@ -278,6 +278,39 @@ pub(crate) fn reminders_between(
     from: i64,
     to: i64,
 ) -> Result<Vec<Reminder>, StoreError> {
+    let mut out: Vec<Reminder> = Vec::new();
+    for due in reminders(conn, from, to)? {
+        // The same event may be in more than one calendar.
+        if due.end >= to && !out.contains(&due.what) {
+            out.push(due.what);
+        }
+    }
+    Ok(out)
+}
+
+/// When the first reminder after `from` and up to `to` is due.
+#[cfg(mobile)]
+pub(crate) fn next_reminder(
+    conn: &Connection,
+    from: i64,
+    to: i64,
+) -> Result<Option<i64>, StoreError> {
+    Ok(reminders(conn, from, to)?
+        .iter()
+        .filter(|due| due.end >= due.at)
+        .map(|due| due.at)
+        .min())
+}
+
+struct Due {
+    #[cfg_attr(not(mobile), allow(dead_code))]
+    at: i64,
+    /// When the event is over.
+    end: i64,
+    what: Reminder,
+}
+
+fn reminders(conn: &Connection, from: i64, to: i64) -> Result<Vec<Due>, StoreError> {
     let mut of: HashMap<i64, Vec<u32>> = HashMap::new();
     for e in pim::events_between(conn, from, to + FAR)? {
         let minutes = e.record.fields.reminders.unwrap_or_else(|| vec![USUAL]);
@@ -288,12 +321,12 @@ pub(crate) fn reminders_between(
     if of.is_empty() {
         return Ok(Vec::new());
     }
-    let mut out: Vec<Reminder> = Vec::new();
+    let mut out = Vec::new();
     for o in occurrences(conn, from, to + FAR)? {
         let Some(minutes) = of.get(&o.id.0) else {
             continue;
         };
-        if o.my_answer == Some(Answer::Declined) || o.end.0 < to {
+        if o.my_answer == Some(Answer::Declined) {
             continue;
         }
         // All-day events are dates: they start at the midnight of here.
@@ -302,19 +335,22 @@ pub(crate) fn reminders_between(
         } else {
             o.start.0
         };
-        let due = minutes.iter().any(|m| {
-            let at = start - i64::from(*m) * 60 * 1000;
-            at > from && at <= to
-        });
-        let r = Reminder {
-            summary: o.summary,
-            location: o.location,
-            start: o.start.0,
-            all_day: o.all_day,
-        };
-        // The same event may be in more than one calendar.
-        if due && !out.contains(&r) {
-            out.push(r);
+        let due = minutes
+            .iter()
+            .map(|m| start - i64::from(*m) * 60 * 1000)
+            .filter(|at| *at > from && *at <= to)
+            .min();
+        if let Some(at) = due {
+            out.push(Due {
+                at,
+                end: o.end.0,
+                what: Reminder {
+                    summary: o.summary,
+                    location: o.location,
+                    start: o.start.0,
+                    all_day: o.all_day,
+                },
+            });
         }
     }
     Ok(out)

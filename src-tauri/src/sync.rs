@@ -43,6 +43,7 @@ const PREFETCH: u32 = 20;
 /// How long the list shows it is being updated.
 const REFRESH_WAIT: Duration = Duration::from_secs(30);
 /// How long closing the app may wait for the messages just sent.
+#[cfg(desktop)]
 const CLOSE_WAIT: Duration = Duration::from_secs(15);
 /// Failures in a row before the user hears about it: a dropped connection or a computer that
 /// just woke up fixes itself in seconds.
@@ -169,6 +170,88 @@ pub fn load_google_client() -> Result<Option<ClientCredentials>, CommandError> {
     }
 }
 
+/// Builds the clients of an account from the keychain. `None` if it must be reconnected.
+pub async fn build(
+    store: &Store,
+    account: &AccountRow,
+    events: EventSink,
+) -> Result<Option<(Provider, Sources)>, CommandError> {
+    if account.provider == "gmail" {
+        build_gmail(store, account, events).await
+    } else {
+        build_imap(store, account, events).await
+    }
+}
+
+async fn build_gmail(
+    store: &Store,
+    account: &AccountRow,
+    events: EventSink,
+) -> Result<Option<(Provider, Sources)>, CommandError> {
+    let id = account.id;
+    let (client, refresh) = tokio::task::spawn_blocking(move || {
+        let client = load_google_client()?;
+        Ok::<_, CommandError>((client, load_secret(id, "oauth-refresh")?))
+    })
+    .await
+    .map_err(|e| CommandError::new(ErrorKind::Keychain, e.to_string()))??;
+    let (Some(client), Some(refresh)) = (client, refresh) else {
+        return Ok(None);
+    };
+    let http = flymail_net::http_client();
+    let tokens = Arc::new(TokenManager::new(
+        http.clone(),
+        Endpoints::default(),
+        client,
+        refresh,
+        None,
+    ));
+    let pim = Sources::google(store, account, tokens.clone());
+    let mail = Provider::Gmail(Box::new(GmailSync {
+        store: store.clone(),
+        client: GmailClient::new(http, GmailClient::default_base(), tokens),
+        account: account.id,
+        account_email: account.email.clone(),
+        imap: Some(Target::tls("imap.gmail.com", 993)),
+        events,
+    }));
+    Ok(Some((mail, pim)))
+}
+
+async fn build_imap(
+    store: &Store,
+    account: &AccountRow,
+    events: EventSink,
+) -> Result<Option<(Provider, Sources)>, CommandError> {
+    let id = account.id;
+    let (imap, smtp, dav) = store
+        .read(move |c| {
+            Ok((
+                servers::get(c, id, Protocol::Imap)?,
+                servers::get(c, id, Protocol::Smtp)?,
+                servers::dav_urls(c, id)?,
+            ))
+        })
+        .await?;
+    let (imap_password, smtp_password) = load_passwords(id).await?;
+    let (Some(imap), Some(smtp), Some(imap_password)) = (imap, smtp, imap_password) else {
+        return Ok(None);
+    };
+    let username = &imap.config.username;
+    let pim = Sources::dav(store, account, dav, username, &imap_password);
+    let mail = Provider::Imap(ImapSync::new(Setup {
+        store: store.clone(),
+        account: id,
+        account_email: account.email.clone(),
+        imap: imap.config,
+        smtp: smtp.config,
+        smtp_password: smtp_password.unwrap_or_else(|| imap_password.clone()),
+        imap_password,
+        events,
+    }));
+    Ok(Some((mail, pim)))
+}
+
 impl Supervisor {
     pub fn new(app: AppHandle, store: Store) -> Arc<Self> {
         Arc::new(Self {
@@ -225,86 +308,6 @@ impl Supervisor {
                 account_id: account,
             },
         );
-    }
-
-    /// Builds the account's client from the keychain. `None` if it must be reconnected.
-    async fn build(
-        &self,
-        account: &AccountRow,
-    ) -> Result<Option<(Provider, Sources)>, CommandError> {
-        if account.provider == "gmail" {
-            self.build_gmail(account).await
-        } else {
-            self.build_imap(account).await
-        }
-    }
-
-    async fn build_gmail(
-        &self,
-        account: &AccountRow,
-    ) -> Result<Option<(Provider, Sources)>, CommandError> {
-        let id = account.id;
-        let (client, refresh) = tokio::task::spawn_blocking(move || {
-            let client = load_google_client()?;
-            Ok::<_, CommandError>((client, load_secret(id, "oauth-refresh")?))
-        })
-        .await
-        .map_err(|e| CommandError::new(ErrorKind::Keychain, e.to_string()))??;
-        let (Some(client), Some(refresh)) = (client, refresh) else {
-            return Ok(None);
-        };
-        let http = flymail_net::http_client();
-        let tokens = Arc::new(TokenManager::new(
-            http.clone(),
-            Endpoints::default(),
-            client,
-            refresh,
-            None,
-        ));
-        let pim = Sources::google(&self.store, account, tokens.clone());
-        let mail = Provider::Gmail(Box::new(GmailSync {
-            store: self.store.clone(),
-            client: GmailClient::new(http, GmailClient::default_base(), tokens),
-            account: account.id,
-            account_email: account.email.clone(),
-            imap: Some(Target::tls("imap.gmail.com", 993)),
-            events: self.events(),
-        }));
-        Ok(Some((mail, pim)))
-    }
-
-    async fn build_imap(
-        &self,
-        account: &AccountRow,
-    ) -> Result<Option<(Provider, Sources)>, CommandError> {
-        let id = account.id;
-        let (imap, smtp, dav) = self
-            .store
-            .read(move |c| {
-                Ok((
-                    servers::get(c, id, Protocol::Imap)?,
-                    servers::get(c, id, Protocol::Smtp)?,
-                    servers::dav_urls(c, id)?,
-                ))
-            })
-            .await?;
-        let (imap_password, smtp_password) = load_passwords(id).await?;
-        let (Some(imap), Some(smtp), Some(imap_password)) = (imap, smtp, imap_password) else {
-            return Ok(None);
-        };
-        let username = &imap.config.username;
-        let pim = Sources::dav(&self.store, account, dav, username, &imap_password);
-        let mail = Provider::Imap(ImapSync::new(Setup {
-            store: self.store.clone(),
-            account: id,
-            account_email: account.email.clone(),
-            imap: imap.config,
-            smtp: smtp.config,
-            smtp_password: smtp_password.unwrap_or_else(|| imap_password.clone()),
-            imap_password,
-            events: self.events(),
-        }));
-        Ok(Some((mail, pim)))
     }
 
     /// Turns what the sync tells into events for the frontend.
@@ -394,7 +397,7 @@ impl Supervisor {
     /// Starts (or restarts) the sync task of an account.
     pub async fn start(self: &Arc<Self>, account: &AccountRow) -> Result<(), CommandError> {
         self.stop(account.id);
-        let Some((sync, pim)) = self.build(account).await? else {
+        let Some((sync, pim)) = build(&self.store, account, self.events()).await? else {
             self.set_status(
                 account.id,
                 "auth_required",
@@ -528,6 +531,7 @@ impl Supervisor {
 
     /// Before the app closes: sends what the user has just sent instead of waiting for the end
     /// of the time to undo. What does not make it leaves at the next start.
+    #[cfg(desktop)]
     pub async fn finish_sending(&self) {
         let horizon = 60_000;
         let due = match self
@@ -656,7 +660,9 @@ impl Supervisor {
                     tracing::warn!(account, error = %e, failures, retry_in = ?wait, "sync failed");
                     // Being asked to slow down is not a problem the user can solve.
                     let limited = matches!(e, SyncError::Gmail(GmailError::RateLimited(_)));
-                    if failures >= QUIET_FAILURES && !limited {
+                    // Android takes the network away from the apps nobody is looking at.
+                    let asleep = cfg!(mobile) && !window_active(&self.app);
+                    if failures >= QUIET_FAILURES && !limited && !asleep {
                         let status = if e.is_transient() { "offline" } else { "error" };
                         self.set_status(account, status, Some(error::explain(&e)))
                             .await;
@@ -679,6 +685,14 @@ impl Supervisor {
     }
 }
 
+/// The user is looking at Flymail.
+#[cfg(mobile)]
+pub fn window_active(_app: &AppHandle) -> bool {
+    crate::phone::in_front()
+}
+
+/// The user is looking at Flymail.
+#[cfg(desktop)]
 pub fn window_active(app: &AppHandle) -> bool {
     app.get_webview_window("main")
         .and_then(|w| w.is_focused().ok())

@@ -1,5 +1,3 @@
-import { useCallback, useEffect } from "react";
-
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { AccountWizard } from "@/features/accounts/account-wizard";
 import { ApprovalDialog } from "@/features/agents/approval-dialog";
@@ -14,34 +12,28 @@ import { Backdrop } from "@/features/home/backdrop";
 import { momentOf } from "@/features/home/greeting";
 import { HomeSection } from "@/features/home/home-view";
 import { ConfirmBulk } from "@/features/mail/confirm-bulk";
-import { useMailEvents } from "@/features/mail/data";
 import { PickerDialog } from "@/features/mail/picker";
 import { Reader } from "@/features/mail/reader";
 import { useMail } from "@/features/mail/store";
 import { ThreadList } from "@/features/mail/thread-list";
 import { SettingsDialog } from "@/features/settings/settings-dialog";
 import { useSettings } from "@/lib/settings";
-import { api } from "@/lib/tauri";
 import { useEffectiveTheme } from "@/lib/theme";
-import { useAutoUpdateCheck } from "@/lib/updates";
 import { cn } from "@/lib/utils";
 
 import { Sidebar } from "./sidebar";
 import { useGlobalShortcuts } from "./shortcuts";
+import { useShell } from "./use-shell";
 
 /** Island layout (docs/UI_SPEC.md §1, §3): islands on a darker canvas, 8 px apart. */
 export function AppShell() {
   useGlobalShortcuts();
-  useMailEvents();
+  useShell();
   useAgentEvents();
-  useStartSection();
   const section = useMail((s) => s.section);
   const { home } = useSettings();
   const theme = useEffectiveTheme();
   const now = useNow();
-  const setSettingsOpen = useMail((s) => s.setSettingsOpen);
-  const openUpdates = useCallback(() => setSettingsOpen(true, "updates"), [setSettingsOpen]);
-  useAutoUpdateCheck(openUpdates);
 
   return (
     <div
@@ -74,20 +66,6 @@ export function AppShell() {
       <ApprovalDialog />
     </div>
   );
-}
-
-/** Opens on the Home for those who asked for it, unless they are already elsewhere. */
-function useStartSection() {
-  useEffect(() => {
-    void api
-      .getSettings()
-      .then(({ general }) => {
-        const { section, selectedId, setSection } = useMail.getState();
-        if (general.start === "home" && section === "mail" && selectedId === null)
-          setSection("home");
-      })
-      .catch(() => undefined);
-  }, []);
 }
 
 function MailSection() {

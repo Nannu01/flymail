@@ -50,12 +50,12 @@ export function GeneralSection() {
           />
         </Row>
         <Toggle
-          label="Home nella barra laterale"
+          label="Home tra le sezioni"
           checked={general.showHome}
           onChange={(showHome) => setGeneral({ showHome })}
         />
       </div>
-      <div>
+      <div className="empty:hidden">
         <Toggle
           label="Apri Flymail all'accensione del computer"
           hint="Così avvisi e promemoria arrivano sempre."

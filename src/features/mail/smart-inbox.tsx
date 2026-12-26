@@ -262,7 +262,7 @@ function SectionHeader({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="sticky -top-1.5 z-10 flex h-9 items-center gap-2 surface-glass px-2">
+    <div className="sticky -top-1.5 z-10 flex h-9 items-center gap-2 surface-glass px-2 phone:h-11">
       <button
         onClick={onToggle}
         aria-expanded={!collapsed}
@@ -282,7 +282,7 @@ function SectionHeader({
         )}
         <ChevronDown
           className={cn(
-            "size-3.5 text-muted-foreground opacity-0 transition group-hover:opacity-100",
+            "size-3.5 text-muted-foreground opacity-0 transition group-hover:opacity-100 phone:opacity-100",
             collapsed && "-rotate-90 opacity-100",
           )}
         />

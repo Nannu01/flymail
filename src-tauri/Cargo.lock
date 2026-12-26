@@ -1670,6 +1670,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "chrono-tz",
+ "flymail-android",
  "flymail-auth",
  "flymail-calendar",
  "flymail-contacts",
@@ -1682,12 +1683,15 @@ dependencies = [
  "flymail-trackpad",
  "futures-util",
  "minisign",
+ "minisign-verify 0.2.5",
  "objc2-app-kit",
  "objc2-foundation",
  "pdf-extract",
  "percent-encoding",
+ "qrcode",
  "reqwest",
  "rustls",
+ "semver",
  "serde",
  "serde_json",
  "specta",
@@ -1714,10 +1718,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "flymail-android"
+version = "0.7.0"
+dependencies = [
+ "jni 0.21.1",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "flymail-auth"
 version = "0.7.0"
 dependencies = [
  "base64 0.22.1",
+ "flymail-android",
  "flymail-core",
  "flymail-net",
  "getrandom 0.4.4",
@@ -1870,9 +1884,11 @@ dependencies = [
 name = "flymail-net"
 version = "0.7.0"
 dependencies = [
+ "flymail-android",
  "flymail-core",
  "flymail-tls-legacy",
  "futures-util",
+ "hickory-resolver",
  "reqwest",
  "roxmltree",
  "rustls",
@@ -1885,6 +1901,7 @@ dependencies = [
  "tokio-rustls",
  "tracing",
  "url",
+ "webpki-root-certs",
  "wiremock",
  "x509-parser",
  "zeroize",
@@ -1919,6 +1936,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-openssl",
+ "webpki-root-certs",
 ]
 
 [[package]]
@@ -3482,6 +3500,12 @@ dependencies = [
 
 [[package]]
 name = "minisign-verify"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22f9645cb765ea72b8111f36c522475d2daa0d22c957a9826437e97534bc4e9e"
+
+[[package]]
+name = "minisign-verify"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "beec7eed7f5c4e28fcd0d431e33deda1cc005573e05cf652d00039e7a8877075"
@@ -4571,6 +4595,12 @@ name = "pxfm"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea015e6c901a4b227b5ac92585b059d1720fe90df351638af4557da4823a5aca"
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quick-error"
@@ -6161,7 +6191,7 @@ dependencies = [
  "infer",
  "libc",
  "log",
- "minisign-verify",
+ "minisign-verify 0.3.2",
  "osakit",
  "percent-encoding",
  "reqwest",
@@ -7919,6 +7949,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

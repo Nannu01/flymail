@@ -50,8 +50,7 @@ impl Untrusted {
     }
 
     fn build(public_only: bool) -> Self {
-        crate::ensure_crypto_provider();
-        let mut builder = reqwest::Client::builder()
+        let mut builder = crate::client_builder()
             .user_agent("Mozilla/5.0")
             .referer(false)
             .connect_timeout(Duration::from_secs(8))

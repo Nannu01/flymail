@@ -159,7 +159,7 @@ impl Test {
             devices: std::sync::OnceLock::new(),
             notifier: std::sync::OnceLock::new(),
             pending_auth: Mutex::default(),
-            mailto: Mutex::default(),
+            waiting: Mutex::default(),
             images_once: Mutex::default(),
             attachments: Mutex::default(),
             avatars: crate::avatars::AvatarService::new(),

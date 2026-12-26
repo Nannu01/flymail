@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Row } from "@/features/settings/row";
+import { isPhone } from "@/lib/platform";
 import type { InstallProgress_Serialize } from "@/lib/bindings";
 import { formatSize } from "@/lib/attachments";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
@@ -222,7 +223,7 @@ function TokenBlock({
             )}
           >
             {saved
-              ? `Salvato nel portachiavi${expires ? `, scade il ${expires}` : ""}. Non viene mai mostrato.`
+              ? `Salvato ${isPhone ? "cifrato sul telefono" : "nel portachiavi"}${expires ? `, scade il ${expires}` : ""}. Non viene mai mostrato.`
               : "Il repository è privato: serve un token di sola lettura per scaricare le versioni."}
           </p>
         </div>

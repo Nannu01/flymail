@@ -826,6 +826,16 @@ pub async fn add_draft_file(
     let bytes = BASE64
         .decode(data)
         .map_err(|_| invalid("the file is not base64"))?;
+    keep_file(&state, &filename, mime, bytes).await
+}
+
+/// Keeps a file for a draft.
+pub(crate) async fn keep_file(
+    state: &AppState,
+    filename: &str,
+    mime: String,
+    bytes: Vec<u8>,
+) -> CommandResult<DraftFile> {
     let size = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
     if size > MAX_ATTACHMENTS {
         return Err(CommandError::new(ErrorKind::TooLarge, "more than 25 MB"));
@@ -844,7 +854,7 @@ pub async fn add_draft_file(
     Ok(DraftFile {
         key,
         attachment_id: None,
-        filename: display_filename(Some(&filename), &mime),
+        filename: display_filename(Some(filename), &mime),
         mime,
         size,
     })

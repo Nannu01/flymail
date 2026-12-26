@@ -60,6 +60,7 @@ import type {
   Template_Serialize,
 } from "@/lib/bindings";
 import { accountColorCss } from "@/lib/colors";
+import { isPhone } from "@/lib/platform";
 import { useSettings } from "@/lib/settings";
 import { displayKeys, keyOf, keysFor, type ShortcutId } from "@/lib/shortcuts";
 import { api } from "@/lib/tauri";
@@ -259,7 +260,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
       return;
     }
     if (await flush()) done();
-    else toast.error("La bozza non è stata salvata: la finestra resta aperta");
+    else toast.error("La bozza non è stata salvata: resta aperta");
   };
 
   // The pill has its own close button.
@@ -509,9 +510,9 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
     >
       <div
         data-compose-handle
-        className="flex h-11 shrink-0 items-center gap-1 border-b pr-2 pl-4 select-none"
+        className="flex h-11 shrink-0 items-center gap-1 border-b pr-2 pl-4 select-none phone:h-13"
         onDoubleClick={(e) => {
-          if (!(e.target as Element).closest("button"))
+          if (!isPhone && !(e.target as Element).closest("button"))
             setView(id, w.view === "full" ? "popup" : "full");
         }}
       >
@@ -537,6 +538,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
         <Button
           variant="ghost"
           size="icon-xs"
+          className="phone:hidden"
           aria-label={w.view === "full" ? "Riduci a finestra" : "Schermo intero"}
           title={`${w.view === "full" ? "Riduci a finestra" : "Schermo intero"}${hint("fullScreen")}`}
           onClick={() => setView(id, w.view === "full" ? "popup" : "full")}
@@ -611,7 +613,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
             className="h-full min-w-0 flex-1 bg-transparent text-sm font-medium outline-none"
           />
         </div>
-        <div className="border-b px-3 py-1">
+        <div className="border-b px-3 py-1 phone:overflow-x-auto">
           <EditorToolbar editor={editor} />
         </div>
       </div>
@@ -735,7 +737,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
           <DropdownMenu open={templatesOpen} onOpenChange={setTemplatesOpen}>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="sm" title={`Modelli${hint("template")}`}>
-                <LayoutTemplate /> Modelli
+                <LayoutTemplate /> <span className="phone:sr-only">Modelli</span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="top" className="max-h-80 max-w-72">
@@ -758,7 +760,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="sm">
-                <SignatureIcon /> Firma
+                <SignatureIcon /> <span className="phone:sr-only">Firma</span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="top" className="max-w-72">
@@ -848,8 +850,9 @@ function TimeDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Quando deve partire?</AlertDialogTitle>
           <AlertDialogDescription>
-            Il computer deve essere acceso con Flymail aperto: se non lo è, il messaggio parte alla
-            prima apertura.
+            {isPhone
+              ? "Parte da solo anche con Flymail chiuso, se il telefono è acceso e c'è rete."
+              : "Il computer deve essere acceso con Flymail aperto: se non lo è, il messaggio parte alla prima apertura."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <Input

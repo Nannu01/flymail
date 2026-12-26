@@ -1,3 +1,4 @@
+import { isPhone } from "@/lib/platform";
 import type { CommandError } from "@/lib/bindings";
 
 /** What went wrong while connecting Google, in words the user can act on. */
@@ -22,7 +23,9 @@ export function googleErrorText(e: unknown): string {
     case "network":
       return "Non riesco a raggiungere Google. Controlla la connessione.";
     case "keychain":
-      return "Il Portachiavi non ha salvato le credenziali. Riprova.";
+      return isPhone
+        ? "Il telefono non ha salvato le credenziali. Riprova."
+        : "Il Portachiavi non ha salvato le credenziali. Riprova.";
     default:
       return "Il collegamento non è riuscito. Riprova.";
   }

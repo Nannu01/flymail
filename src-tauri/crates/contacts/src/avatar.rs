@@ -83,13 +83,9 @@ pub struct AvatarFetcher {
 impl AvatarFetcher {
     #[must_use]
     pub fn new() -> Self {
-        let dns = TokioResolver::builder_tokio()
-            .and_then(hickory_resolver::ResolverBuilder::build)
-            .map_err(|e| tracing::warn!(error = %e, "no DNS resolver for sender logos"))
-            .ok();
         Self {
             http: Untrusted::new(),
-            dns,
+            dns: flymail_net::resolver(),
             services: Services {
                 gravatar: "https://gravatar.com/avatar/".into(),
                 libravatar: "https://seccdn.libravatar.org/avatar/".into(),

@@ -72,8 +72,12 @@ pub async fn connect(
     }
     let strict = config.verify == CertCheck::Strict;
     if strict {
-        for cert in rustls_native_certs::load_native_certs().certs {
-            if let Ok(cert) = X509::from_der(&cert) {
+        #[cfg(not(target_os = "android"))]
+        let roots = rustls_native_certs::load_native_certs().certs;
+        #[cfg(target_os = "android")]
+        let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS;
+        for cert in roots {
+            if let Ok(cert) = X509::from_der(cert.as_ref()) {
                 // Twice the same root is an error worth nothing.
                 let _ = builder.cert_store_mut().add_cert(cert);
             }

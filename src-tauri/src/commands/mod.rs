@@ -13,6 +13,8 @@ pub mod compose;
 pub mod contacts;
 pub mod devices;
 pub mod mail;
+pub mod pairing;
+pub mod phone;
 pub mod servers;
 pub mod settings;
 pub mod updates;

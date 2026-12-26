@@ -10,11 +10,14 @@ use flymail_core::settings::NotificationSettings;
 use flymail_store::notify::{self, NewMessage};
 use flymail_store::{Store, mail as repo, settings};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
+#[cfg(desktop)]
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::Notify;
 
-use crate::commands::calendar::{Reminder, reminders_between};
+use crate::commands::calendar::Reminder;
+#[cfg(desktop)]
+use crate::commands::calendar::reminders_between;
 
 /// A sync tells about its changes many times in a row: they are looked at together.
 const SETTLE: Duration = Duration::from_secs(2);
@@ -26,7 +29,7 @@ const MINUTE: i64 = 60 * 1000;
 
 #[cfg(target_os = "macos")]
 const SOUND: &str = "NSUserNotificationDefaultSoundName";
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(desktop, not(target_os = "macos")))]
 const SOUND: &str = "Default";
 
 /// What a click on a notification opens.
@@ -46,6 +49,48 @@ pub enum Target {
         at: i64,
     },
     Accounts,
+}
+
+/// What a notification is about: on Android each of these is a channel of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Topic {
+    Mail,
+    Reminders,
+    Events,
+    Accounts,
+}
+
+/// Something to tell, ready to be shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Notice {
+    pub topic: Topic,
+    pub title: String,
+    pub body: String,
+    pub sound: bool,
+    pub target: Target,
+}
+
+/// Shows a notification of the system.
+#[cfg(desktop)]
+pub fn present(app: &AppHandle, notice: &Notice) {
+    let mut n = app
+        .notification()
+        .builder()
+        .title(&notice.title)
+        .body(&notice.body)
+        .extra("open", &notice.target);
+    if notice.sound {
+        n = n.sound(SOUND);
+    }
+    if let Err(e) = n.show() {
+        tracing::warn!(error = %e, "cannot show a notification");
+    }
+}
+
+#[cfg(mobile)]
+pub fn present(_app: &AppHandle, notice: &Notice) {
+    crate::phone::notify(notice);
 }
 
 /// The same reminder, inside the window when the user is looking at it.
@@ -95,6 +140,7 @@ impl Notifier {
             changed: Mutex::default(),
             wake: Notify::new(),
         });
+        #[cfg(desktop)]
         app.notification().on_action(clicked(app)).ok();
         tauri::async_runtime::spawn(this.clone().run_mail());
         tauri::async_runtime::spawn(this.clone().run_events());
@@ -110,34 +156,14 @@ impl Notifier {
         self.wake.notify_one();
     }
 
-    async fn settings(&self) -> NotificationSettings {
-        self.store
-            .read(settings::load)
-            .await
-            .map(|s| s.notifications)
-            .unwrap_or_default()
-    }
-
     /// The user is looking at Flymail.
     fn in_front(&self) -> bool {
-        self.app
-            .get_webview_window("main")
-            .is_some_and(|w| w.is_focused().unwrap_or(false))
+        crate::sync::window_active(&self.app)
     }
 
-    fn show(&self, title: &str, body: &str, sound: bool, target: &Target) {
-        let mut n = self
-            .app
-            .notification()
-            .builder()
-            .title(title)
-            .body(body)
-            .extra("open", target);
-        if sound {
-            n = n.sound(SOUND);
-        }
-        if let Err(e) = n.show() {
-            tracing::warn!(error = %e, "cannot show a notification");
+    fn show(&self, notices: &[Notice]) {
+        for n in notices {
+            present(&self.app, n);
         }
     }
 
@@ -175,7 +201,7 @@ impl Notifier {
                     ..Mark::default()
                 });
                 let floor = mark.floor;
-                let everything = self.settings().await.everything;
+                let everything = wishes(&self.store).await.everything;
                 let found = self
                     .store
                     .read(move |c| notify::new_messages(c, account, floor, everything))
@@ -183,7 +209,9 @@ impl Notifier {
                 match found {
                     Ok(found) => {
                         let fresh = mark.take(found, repo::now_ms());
-                        self.tell_mail(account, fresh).await;
+                        if !self.in_front() {
+                            self.show(&about_mail(&self.store, account, fresh).await);
+                        }
                     }
                     Err(e) => tracing::warn!(account, error = %e, "cannot look for new messages"),
                 }
@@ -191,104 +219,50 @@ impl Notifier {
         }
     }
 
-    async fn tell_mail(&self, account: i64, mut messages: Vec<NewMessage>) {
-        let s = self.settings().await;
-        messages.retain(|m| s.everything || s.categories.contains(&m.category));
-        if messages.is_empty() || !s.mail || s.muted.contains(&account) || quiet(&s) {
-            return;
-        }
-        if self.in_front() {
-            return;
-        }
-        let accounts = self
-            .store
-            .read(repo::list_accounts)
-            .await
-            .unwrap_or_default();
-        let label = accounts
-            .iter()
-            .find(|a| a.id == account)
-            .filter(|_| accounts.len() > 1)
-            .map(|a| a.label.clone());
-        let (title, body, target) = describe(&messages, label.as_deref(), s.preview);
-        if messages.len() > ONE_BY_ONE {
-            self.show(&title, &body, s.sound, &Target::Inbox { account });
-            return;
-        }
-        self.show(&title, &body, s.sound, &target);
-        for m in &messages[1..] {
-            let (title, body, target) =
-                describe(std::slice::from_ref(m), label.as_deref(), s.preview);
-            // One sound is enough.
-            self.show(&title, &body, false, &target);
-        }
-    }
-
     /// Conversations came back with "Ricorda dopo".
     pub async fn came_back(&self, threads: Vec<i64>) {
-        let s = self.settings().await;
-        if !s.reminders || quiet(&s) || self.in_front() {
-            return;
+        if !self.in_front() {
+            self.show(about_reminders(&self.store, threads).await.as_slice());
         }
-        let rows = self
-            .store
-            .read(move |c| repo::threads_by_id(c, &threads))
-            .await
-            .unwrap_or_default();
-        let subject = |t: &repo::ThreadRow| {
-            if t.subject.is_empty() {
-                "(senza oggetto)".to_owned()
-            } else {
-                t.subject.clone()
-            }
-        };
-        let (body, target) = match rows.as_slice() {
-            [] => return,
-            [t] if s.preview => (subject(t), Target::Thread { id: t.id }),
-            [t] => ("Una conversazione".to_owned(), Target::Thread { id: t.id }),
-            many => (format!("{} conversazioni", many.len()), Target::Reminders),
-        };
-        self.show("Te lo ricordo adesso", &body, s.sound, &target);
     }
 
     /// An account needs the user to sign in again.
     pub async fn needs_sign_in(&self, label: &str) {
-        let s = self.settings().await;
-        if self.in_front() {
-            return;
+        if !self.in_front() {
+            self.show(&[about_sign_in(&self.store, label).await]);
         }
-        self.show(
-            &format!("{label} va ricollegato"),
-            "L'accesso non è più valido: finché non lo rinnovi la posta non si aggiorna.",
-            s.sound && !quiet(&s),
-            &Target::Accounts,
-        );
     }
 
     /// Shows how they look and sound.
     pub async fn try_out(&self) {
-        let s = self.settings().await;
-        self.show(
-            "Le notifiche funzionano",
-            "Flymail ti avviserà così.",
-            s.sound,
-            &Target::Reminders,
-        );
+        self.show(&[Notice {
+            topic: Topic::Reminders,
+            title: "Le notifiche funzionano".into(),
+            body: "Flymail ti avviserà così.".into(),
+            sound: wishes(&self.store).await.sound,
+            target: Target::Reminders,
+        }]);
     }
 
     async fn run_events(self: Arc<Self>) {
+        // On a phone the alarms may have looked already: the last time is in the database.
+        #[cfg(desktop)]
         let mut last = repo::now_ms();
         loop {
             // On the minute, like the reminders.
             let left = MINUTE - repo::now_ms().rem_euclid(MINUTE);
             tokio::time::sleep(Duration::from_millis(left.unsigned_abs() + 50)).await;
-            let now = repo::now_ms();
-            let from = last;
-            last = now;
-            let due = self
-                .store
-                .read(move |c| reminders_between(c, from, now))
-                .await;
+            #[cfg(desktop)]
+            let due = {
+                let now = repo::now_ms();
+                let from = last;
+                last = now;
+                self.store
+                    .read(move |c| reminders_between(c, from, now))
+                    .await
+            };
+            #[cfg(mobile)]
+            let due = crate::background::events_due(&self.store).await;
             match due {
                 Ok(due) if !due.is_empty() => self.tell_events(&due).await,
                 Ok(_) => {}
@@ -298,38 +272,139 @@ impl Notifier {
     }
 
     async fn tell_events(&self, due: &[Reminder]) {
-        let s = self.settings().await;
-        if !s.events {
+        let notices = about_events(&self.store, due).await;
+        if !self.in_front() {
+            self.show(&notices);
             return;
         }
-        let now = Local::now();
-        for r in due {
-            let title = if r.summary.is_empty() {
-                "(senza titolo)"
-            } else {
-                &r.summary
-            };
+        for n in notices {
+            let _ = self.app.emit(
+                "event-reminder",
+                InApp {
+                    title: n.title,
+                    body: n.body,
+                    target: n.target,
+                },
+            );
+        }
+    }
+}
+
+async fn wishes(store: &Store) -> NotificationSettings {
+    store
+        .read(settings::load)
+        .await
+        .map(|s| s.notifications)
+        .unwrap_or_default()
+}
+
+/// What to say of the messages just arrived in an account.
+pub async fn about_mail(store: &Store, account: i64, mut messages: Vec<NewMessage>) -> Vec<Notice> {
+    let s = wishes(store).await;
+    messages.retain(|m| s.everything || s.categories.contains(&m.category));
+    if messages.is_empty() || !s.mail || s.muted.contains(&account) || quiet(&s) {
+        return Vec::new();
+    }
+    let accounts = store.read(repo::list_accounts).await.unwrap_or_default();
+    let label = accounts
+        .iter()
+        .find(|a| a.id == account)
+        .filter(|_| accounts.len() > 1)
+        .map(|a| a.label.clone());
+    let notice = |of: &[NewMessage], sound: bool| {
+        let (title, body, target) = describe(of, label.as_deref(), s.preview);
+        Notice {
+            topic: Topic::Mail,
+            title,
+            body,
+            sound,
+            target,
+        }
+    };
+    if messages.len() > ONE_BY_ONE {
+        return vec![Notice {
+            target: Target::Inbox { account },
+            ..notice(&messages, s.sound)
+        }];
+    }
+    messages
+        .iter()
+        .enumerate()
+        // One sound is enough.
+        .map(|(n, m)| notice(std::slice::from_ref(m), s.sound && n == 0))
+        .collect()
+}
+
+/// What to say of the conversations that came back with "Ricorda dopo".
+pub async fn about_reminders(store: &Store, threads: Vec<i64>) -> Option<Notice> {
+    let s = wishes(store).await;
+    if !s.reminders || quiet(&s) {
+        return None;
+    }
+    let rows = store
+        .read(move |c| repo::threads_by_id(c, &threads))
+        .await
+        .unwrap_or_default();
+    let subject = |t: &repo::ThreadRow| {
+        if t.subject.is_empty() {
+            "(senza oggetto)".to_owned()
+        } else {
+            t.subject.clone()
+        }
+    };
+    let (body, target) = match rows.as_slice() {
+        [] => return None,
+        [t] if s.preview => (subject(t), Target::Thread { id: t.id }),
+        [t] => ("Una conversazione".to_owned(), Target::Thread { id: t.id }),
+        many => (format!("{} conversazioni", many.len()), Target::Reminders),
+    };
+    Some(Notice {
+        topic: Topic::Reminders,
+        title: "Te lo ricordo adesso".into(),
+        body,
+        sound: s.sound,
+        target,
+    })
+}
+
+pub async fn about_sign_in(store: &Store, label: &str) -> Notice {
+    let s = wishes(store).await;
+    Notice {
+        topic: Topic::Accounts,
+        title: format!("{label} va ricollegato"),
+        body: "L'accesso non è più valido: finché non lo rinnovi la posta non si aggiorna.".into(),
+        sound: s.sound && !quiet(&s),
+        target: Target::Accounts,
+    }
+}
+
+pub async fn about_events(store: &Store, due: &[Reminder]) -> Vec<Notice> {
+    let s = wishes(store).await;
+    if !s.events {
+        return Vec::new();
+    }
+    let now = Local::now();
+    due.iter()
+        .map(|r| {
             let mut body = when(r, &now);
             if !r.location.is_empty() {
                 body.push_str(" · ");
                 body.push_str(&r.location);
             }
-            let target = Target::Day { at: r.start };
-            if self.in_front() {
-                let _ = self.app.emit(
-                    "event-reminder",
-                    InApp {
-                        title: title.to_owned(),
-                        body,
-                        target,
-                    },
-                );
-            } else {
+            Notice {
+                topic: Topic::Events,
+                title: if r.summary.is_empty() {
+                    "(senza titolo)".into()
+                } else {
+                    r.summary.clone()
+                },
+                body,
                 // An appointment matters at night too, but it does not wake anybody up.
-                self.show(title, &body, s.sound && !quiet(&s), &target);
+                sound: s.sound && !quiet(&s),
+                target: Target::Day { at: r.start },
             }
-        }
-    }
+        })
+        .collect()
 }
 
 fn quiet(s: &NotificationSettings) -> bool {
@@ -337,6 +412,7 @@ fn quiet(s: &NotificationSettings) -> bool {
 }
 
 /// Brings the window in front, on what the notification was about.
+#[cfg(desktop)]
 fn clicked(
     app: &AppHandle,
 ) -> impl Fn(&tauri_plugin_notification::ActionPerformed) + Send + Sync + 'static {

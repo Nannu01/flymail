@@ -239,6 +239,27 @@ export const commands = {
 	importSettings: (options?: InvokeOptions) => __TAURI_INVOKE<ImportedSettings | null>("import_settings", undefined, options),
 	/**  Shows a notification, to see that the system lets them through. */
 	tryNotification: (options?: InvokeOptions) => __TAURI_INVOKE<null>("try_notification", undefined, options),
+	/**  `null` on a computer. */
+	phoneStatus: (options?: InvokeOptions) => __TAURI_INVOKE<PhoneStatus | null>("phone_status", undefined, options),
+	/**  Asks the user for a permission; the answer is in [`phone_status`] when they come back. */
+	askPhone: (what: PhoneRequest, options?: InvokeOptions) => __TAURI_INVOKE<null>("ask_phone", { what }, options),
+	/**  Keeps the connection open also with the app closed, with a fixed notification. */
+	setAlwaysOn: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_always_on", { on }, options),
+	/**  Shows an attachment with another app, or sends it to one (`share`). */
+	handOverAttachment: (id: Id, share: boolean, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SaveOutcome>("hand_over_attachment", { id, share, force }, options),
+	/**  Opens a file saved among the downloads, from the `path` of [`SaveOutcome::Saved`]. */
+	viewSaved: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("view_saved", { path }, options),
+	/**  Takes a file another app shared, as an attachment of a new message. */
+	takeSharedFile: (path: string, name: string, mime: string, options?: InvokeOptions) => __TAURI_INVOKE<DraftFile_Serialize>("take_shared_file", { path, name, mime }, options),
+	/**  The QR code that connects a phone: shown only when the user asks for it. */
+	pairingCode: (options?: InvokeOptions) => __TAURI_INVOKE<QrCode>("pairing_code", undefined, options),
+	/**  Reads the code of a computer with the camera. `null` if the user gave up. */
+	scanPairing: (options?: InvokeOptions) => __TAURI_INVOKE<Scanned_Serialize | null>("scan_pairing", undefined, options),
+	/**
+	 *  Joins the devices of the code read before, now that the account is here. False if there is
+	 *  nothing to finish.
+	 */
+	finishPairing: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("finish_pairing", undefined, options),
 	deviceStatus: (options?: InvokeOptions) => __TAURI_INVOKE<DeviceStatus_Serialize>("device_status", undefined, options),
 	/**  Whether other devices already share their data through this account. */
 	devicesInAccount: (account: Id, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("devices_in_account", { account }, options),
@@ -1872,6 +1893,27 @@ export type PageCursor = {
 	id: Id,
 };
 
+/**  Something only the user can allow, in a window of the system. */
+export type PhoneRequest = "notifications" | 
+/**  The page of the system with the sounds and the kinds of notifications. */
+"notificationSettings" | "unrestricted" | 
+/**  Dark or light signs in the bars of the system, over the colors of the page. */
+"lightPage" | "darkPage";
+
+/**  What Android lets Flymail do. */
+export type PhoneStatus = {
+	notifications: boolean,
+	/**  The system does not put the app to sleep. */
+	unrestricted: boolean,
+	/**  The connection stays open also with the app closed. */
+	alwaysOn: boolean,
+	/**
+	 *  What the clock, the camera and the gesture bar take from the page: top, right, bottom
+	 *  and left, in CSS pixels.
+	 */
+	insets: [number, number, number, number],
+};
+
 /**  Why calendars or contacts are not up to date. */
 export type PimProblem = 
 /**  The API is off in the user's Google Cloud project. */
@@ -1969,6 +2011,12 @@ export type ProfileSettings = {
 
 export type Protocol = "imap" | "smtp";
 
+/**  A QR code to draw: `path` is that of an SVG as large as `size`. */
+export type QrCode = {
+	size: number,
+	path: string,
+};
+
 export type QuickFilter = "all" | "unread" | "read" | "attachments";
 
 export type ReadingPane = "right" | "bottom" | "off";
@@ -1992,6 +2040,25 @@ export type SaveAllOutcome = {
 export type SaveOutcome = { outcome: "saved"; path: string } | { outcome: "cancelled" } | 
 /**  Not saved: the file is (or hides) a program. Saving again with `force` writes it. */
 { outcome: "suspicious"; reason: string };
+
+/**  What the phone read. */
+export type Scanned = Scanned_Serialize | Scanned_Deserialize;
+
+/**  What the phone read. */
+export type Scanned_Deserialize = {
+	/**  The account to connect to find the other devices. */
+	account: AccountElsewhere_Deserialize,
+	/**  It is already here. */
+	here: boolean,
+};
+
+/**  What the phone read. */
+export type Scanned_Serialize = {
+	/**  The account to connect to find the other devices. */
+	account: AccountElsewhere_Serialize,
+	/**  It is already here. */
+	here: boolean,
+};
 
 /**  What a change to a repeating event is about. */
 export type Scope = "one" | "following" | "all";

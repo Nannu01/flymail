@@ -20,6 +20,9 @@
           "url": "http://*"
         },
         {
+          "url": "tel:*"
+        },
+        {
           "url": "mailto:*"
         }
       ]
@@ -135,6 +138,15 @@
     "allow-export-settings",
     "allow-import-settings",
     "allow-try-notification",
+    "allow-phone-status",
+    "allow-ask-phone",
+    "allow-set-always-on",
+    "allow-hand-over-attachment",
+    "allow-view-saved",
+    "allow-take-shared-file",
+    "allow-pairing-code",
+    "allow-scan-pairing",
+    "allow-finish-pairing",
     "allow-device-status",
     "allow-devices-in-account",
     "allow-start-device-sync",

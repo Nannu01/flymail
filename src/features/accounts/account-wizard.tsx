@@ -20,6 +20,9 @@ import { Label } from "@/components/ui/label";
 import { mailKeys, refreshAccounts, useAccounts } from "@/features/mail/data";
 import { useMail } from "@/features/mail/store";
 import type { Account } from "@/features/mail/types";
+import { finishPairing } from "@/features/devices/pairing";
+import { ScanButton } from "@/features/devices/scan";
+import { isPhone, KEPT } from "@/lib/platform";
 import type { AccountElsewhere_Serialize, CommandError } from "@/lib/bindings";
 import { nextFreeColor, type AccountColor } from "@/lib/colors";
 import { api, openExternal } from "@/lib/tauri";
@@ -46,7 +49,15 @@ export function AccountWizard() {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
       <DialogContent className="sm:max-w-md">
-        {open && <Wizard reconnect={reconnect} from={from} onDone={close} />}
+        {open && (
+          // The code of a computer, read from the first step, starts it again with an account.
+          <Wizard
+            key={from?.key ?? reconnect ?? "new"}
+            reconnect={reconnect}
+            from={from}
+            onDone={close}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -78,6 +89,8 @@ function Wizard({
   const toGoogle = () => setStep(google.data?.saved ? "signin" : "client");
   const afterConnect = (account: Account) => {
     refreshAccounts(client);
+    // The first step may have been the code of a computer.
+    if (isPhone) void finishPairing(client);
     if (target) {
       toast.success(`${target.label} è di nuovo collegato`);
       onDone();
@@ -174,6 +187,15 @@ function ProviderStep({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
+      {isPhone && (
+        <div className="mb-2 flex flex-col gap-3 rounded-[10px] bg-hover p-3">
+          <p className="text-xs leading-5 text-muted-foreground">
+            Usi già Flymail sul computer? Lì apri Impostazioni → Dispositivi → Collega il telefono:
+            qui arrivano preferenze, firme e account, manca solo l'accesso.
+          </p>
+          <ScanButton />
+        </div>
+      )}
       {PROVIDERS.map(({ id, label, detail, icon: Icon }) => (
         <button
           key={id}
@@ -251,9 +273,7 @@ function ClientStep({ onSaved }: { onSaved: () => void }) {
           value={secret}
           onChange={(e) => setSecret(e.target.value)}
         />
-        <span className="text-xs text-muted-foreground">
-          Resta nel Portachiavi del sistema, mai nel database o nei log.
-        </span>
+        <span className="text-xs text-muted-foreground">{KEPT}</span>
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
       <DialogFooter>

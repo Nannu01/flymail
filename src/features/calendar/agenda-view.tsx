@@ -3,6 +3,7 @@ import { MapPin, Video } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { isPhone } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
 import { agendaDays, CHUNK_DAYS } from "./agenda";
@@ -12,6 +13,7 @@ import { keyOfEvent, useCalendar } from "./store";
 import { addDays, capital, monthName, sameDay, timeText } from "./time";
 
 const WEEKDAY = new Intl.DateTimeFormat("it-IT", { weekday: "long" });
+const SHORT_WEEKDAY = new Intl.DateTimeFormat("it-IT", { weekday: "short" });
 const MONTH = new Intl.DateTimeFormat("it-IT", { month: "short" });
 /** How close to an edge (pixels) before the next stretch is asked for. */
 const NEAR = 900;
@@ -97,9 +99,9 @@ export function AgendaView({
         <section
           key={g.day.getTime()}
           data-agenda-day={g.day.getTime()}
-          className="flex gap-4 border-b py-3"
+          className="flex gap-4 border-b py-3 phone:gap-1"
         >
-          <h2 className="flex w-28 shrink-0 items-baseline gap-2">
+          <h2 className="flex w-28 shrink-0 items-baseline gap-2 phone:w-14 phone:flex-col phone:gap-0">
             <span
               className={cn(
                 "font-display text-2xl leading-8 font-semibold tabular",
@@ -112,7 +114,7 @@ export function AgendaView({
               {capital(MONTH.format(g.day))}
               {g.day.getFullYear() !== new Date(now).getFullYear() && ` ${g.day.getFullYear()}`}
               <br />
-              {sameDay(g.day, now) ? "Oggi" : WEEKDAY.format(g.day)}
+              {sameDay(g.day, now) ? "Oggi" : (isPhone ? SHORT_WEEKDAY : WEEKDAY).format(g.day)}
             </span>
           </h2>
           {g.events.length === 0 ? (
@@ -173,6 +175,7 @@ export function AgendaRow({
   past?: boolean;
   trailing?: React.ReactNode;
 }) {
+  const when = e.allDay ? "Tutto il giorno" : `${timeText(e.start)}–${timeText(e.end)}`;
   return (
     <EventPopover event={e} calendar={calendar} id={id} side="bottom">
       <button
@@ -189,7 +192,7 @@ export function AgendaRow({
       >
         <span
           aria-hidden
-          className="h-8 w-1 shrink-0 rounded-full"
+          className="h-8 w-1 shrink-0 rounded-full phone:h-auto phone:self-stretch"
           style={{
             background:
               e.myAnswer === "needsAction"
@@ -197,8 +200,8 @@ export function AgendaRow({
                 : calendar?.color,
           }}
         />
-        <span className="w-24 shrink-0 text-xs text-muted-foreground tabular">
-          {e.allDay ? "Tutto il giorno" : `${timeText(e.start)}–${timeText(e.end)}`}
+        <span className="w-24 shrink-0 text-xs text-muted-foreground tabular phone:hidden">
+          {when}
         </span>
         <span className="min-w-0 flex-1">
           <span
@@ -209,6 +212,7 @@ export function AgendaRow({
           >
             {e.summary || "Senza titolo"}
           </span>
+          {isPhone && <span className="block text-xs text-muted-foreground tabular">{when}</span>}
           {e.location && (
             <span className="flex items-center gap-1 truncate text-xs text-muted-foreground">
               <MapPin className="size-3 shrink-0" /> {e.location}

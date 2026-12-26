@@ -5,6 +5,7 @@ import { useDeferredValue, useId, useRef, useState } from "react";
 
 import { SenderAvatar } from "@/components/mail/sender-avatar";
 import { personOf } from "@/features/mail/types";
+import { isPhone } from "@/lib/platform";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
@@ -125,12 +126,23 @@ export function RecipientsField({
           value={text}
           autoFocus={autoFocus}
           autoComplete="off"
+          autoCapitalize="none"
+          inputMode={isPhone ? "email" : undefined}
+          enterKeyHint="next"
           spellCheck={false}
           role="combobox"
           aria-expanded={suggestions.length > 0}
           aria-controls={`${id}-list`}
           aria-invalid={!open && text.trim() !== "" && !isEmail(text.trim())}
           onChange={(e) => {
+            // The keyboard of a phone does not say which key it was.
+            if (isPhone && /[^\s,;][,;]$/.test(e.target.value)) {
+              const { valid, invalid } = parseAddresses(e.target.value);
+              if (valid.length > 0) {
+                add(valid, invalid.join(", "));
+                return;
+              }
+            }
             setText(e.target.value);
             setOpen(true);
             setActive(0);
@@ -153,7 +165,7 @@ export function RecipientsField({
           id={`${id}-list`}
           role="listbox"
           aria-label="Suggerimenti"
-          className="absolute top-full left-16 z-20 w-80 rounded-xl border bg-popover p-1 shadow-lg"
+          className="absolute top-full left-16 z-20 w-80 phone:right-3 phone:left-3 phone:w-auto rounded-xl border bg-popover p-1 shadow-lg"
         >
           {suggestions.map((a, i) => (
             <button

@@ -65,6 +65,7 @@ import { snoozeChoices, snoozeWhen } from "@/features/mail/snooze";
 import { useMail } from "@/features/mail/store";
 import { SECTIONS as SETTINGS } from "@/features/settings/sections";
 import { SETTINGS_INDEX } from "@/features/settings/settings-index";
+import { isPhone } from "@/lib/platform";
 import { targetThreads, useAppActions } from "@/features/shell/app-actions";
 import { useUpdateSettings } from "@/lib/settings";
 import { SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
@@ -302,8 +303,12 @@ export function useCommands(
             ]
           : []),
         act("settings", Settings, { words: "preferenze" }),
-        act("sidebar", PanelLeft, { label: "Mostra o comprimi la barra laterale" }),
-        act("help", Keyboard),
+        ...(isPhone
+          ? []
+          : [
+              act("sidebar", PanelLeft, { label: "Mostra o comprimi la barra laterale" }),
+              act("help", Keyboard),
+            ]),
         {
           id: "add-account",
           label: "Aggiungi un account",

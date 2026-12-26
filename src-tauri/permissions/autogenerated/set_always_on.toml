@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-always-on"
+description = "Enables the set_always_on command without any pre-configured scope."
+commands.allow = ["set_always_on"]
+
+[[permission]]
+identifier = "deny-set-always-on"
+description = "Denies the set_always_on command without any pre-configured scope."
+commands.deny = ["set_always_on"]

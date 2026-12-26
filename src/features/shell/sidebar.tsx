@@ -2,14 +2,10 @@ import { motion } from "motion/react";
 import {
   AlarmClock,
   Archive,
-  BookUser,
-  CalendarDays,
   ChevronDown,
   FilePen,
   Folder as FolderIcon,
-  House,
   Inbox,
-  Mail,
   Mails,
   PanelLeftClose,
   PanelLeftOpen,
@@ -33,13 +29,15 @@ import { CalendarSidebar } from "@/features/calendar/calendar-sidebar";
 import { startCompose } from "@/features/compose/store";
 import { ContactsSidebar } from "@/features/contacts/contacts-sidebar";
 import { useAccounts, useFolders, useMailAccounts, useSyncProgress } from "@/features/mail/data";
-import { useMail, type Section } from "@/features/mail/store";
+import { useMail } from "@/features/mail/store";
 import type { Account, Folder, FolderRole } from "@/features/mail/types";
 import { accountColorCss } from "@/lib/colors";
 import { MOD } from "@/lib/platform";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { displayKeys, keysFor } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+
+import { SECTIONS } from "./sections";
 
 export const SIDEBAR_WIDE = 232;
 /**
@@ -64,13 +62,6 @@ const ROLE_ICON: Record<FolderRole, LucideIcon> = {
   spam: TriangleAlert,
   custom: Tag,
 };
-
-const SECTIONS: { id: Section; label: string; icon: LucideIcon }[] = [
-  { id: "home", label: "Home", icon: House },
-  { id: "mail", label: "Posta", icon: Mail },
-  { id: "calendar", label: "Calendario", icon: CalendarDays },
-  { id: "contacts", label: "Contatti", icon: BookUser },
-];
 
 function WithTooltip({
   show,
@@ -243,7 +234,7 @@ export function Sidebar() {
 }
 
 /** Sync state at the bottom of the sidebar: progress of a first sync, or the account status. */
-function SyncStatus() {
+export function SyncStatus() {
   const { accounts } = useAccounts();
   const progress = useSyncProgress();
   const running = progress.filter((p) => p.total > 0);
@@ -294,11 +285,12 @@ function FolderItem({ folder, account }: { folder: Folder; account?: Account }) 
       : ROLE_ICON[folder.role];
   return (
     <button
+      data-goes
       onClick={() => setFolder(folder.key)}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm text-foreground/85 transition-colors hover:bg-hover",
-        account && "pl-7",
+        "flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm text-foreground/85 transition-colors hover:bg-hover phone:h-11 phone:gap-3.5 phone:px-3",
+        account && "pl-7 phone:pl-8",
         active && "bg-selection font-medium text-foreground",
       )}
     >
@@ -333,7 +325,7 @@ function FolderItem({ folder, account }: { folder: Folder; account?: Account }) 
   );
 }
 
-function MailNav() {
+export function MailNav() {
   const folders = useFolders();
   const { accounts } = useMailAccounts();
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -356,7 +348,7 @@ function MailNav() {
             <button
               onClick={() => setOpen((o) => ({ ...o, [account.id]: !isOpen }))}
               aria-expanded={isOpen}
-              className="group flex h-7 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+              className="group flex h-7 phone:h-10 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
             >
               <AccountBubble account={account} size={18} />
               <span className="truncate">{account.label}</span>
@@ -374,7 +366,7 @@ function MailNav() {
               )}
               <ChevronDown
                 className={cn(
-                  "ml-auto size-3.5 opacity-0 transition group-hover:opacity-100",
+                  "ml-auto size-3.5 opacity-0 transition group-hover:opacity-100 phone:opacity-100",
                   !isOpen && "-rotate-90",
                 )}
               />

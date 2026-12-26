@@ -15,6 +15,8 @@ import { toast } from "sonner";
 
 import type { Cursor, Folder_Serialize } from "@/lib/bindings";
 import type { AccountColor } from "@/lib/colors";
+import { isPhone } from "@/lib/platform";
+import { mustListen } from "@/lib/ready";
 import { api, isTauri } from "@/lib/tauri";
 import { useCalendar } from "@/features/calendar/store";
 import { composeMailto, openDraft, useCompose } from "@/features/compose/store";
@@ -400,6 +402,9 @@ type Target =
 
 function openTarget(target: Target, folders: Folder[]) {
   const mail = useMail.getState();
+  // Whatever covers it: the app may have been left anywhere.
+  mail.setSettingsOpen(false);
+  if (isPhone) useCompose.getState().minimizeAll();
   switch (target.kind) {
     case "thread":
       mail.setFolder("all:inbox");
@@ -447,7 +452,7 @@ export function useMailEvents() {
         invalidateMail(client);
       }, wait);
     };
-    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+    const subscribe = import("@tauri-apps/api/event").then(async ({ listen }) => {
       const subs = await Promise.all([
         listen("mail-changed", changed),
         listen("accounts-changed", () => {
@@ -518,6 +523,7 @@ export function useMailEvents() {
       if (disposed) subs.forEach((u) => u());
       else unlisten.push(...subs);
     });
+    mustListen(subscribe);
     return () => {
       disposed = true;
       if (pending) clearTimeout(pending);

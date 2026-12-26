@@ -31,8 +31,8 @@ pub struct AppState {
     pub notifier: OnceLock<Arc<crate::notify::Notifier>>,
     /// Cancels the Google consent in progress, if any.
     pub pending_auth: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-    /// A `mailto:` link that arrived before the page was ready.
-    pub mailto: Mutex<Option<String>>,
+    /// Events that came before the page was ready (`navigation::tell`).
+    pub waiting: Mutex<Vec<(&'static str, serde_json::Value)>>,
     /// Messages whose remote images the user chose to load once (not remembered).
     pub images_once: Mutex<HashSet<i64>>,
     /// Recently downloaded attachments, so previews and saves do not download twice.
@@ -76,7 +76,7 @@ impl AttachmentCache {
 /// The update found by the last check, kept until it is installed.
 #[derive(Default)]
 pub struct UpdatesState {
-    pub pending: Option<tauri_plugin_updater::Update>,
+    pub pending: Option<crate::updates::Found>,
     pub token_expires: Option<String>,
 }
 
@@ -135,6 +135,17 @@ pub fn keychain() -> SystemStore {
 }
 
 pub fn open_database(dir: &Path) -> Result<Store, DbFailure> {
+    // On a phone the work in the background may have opened it already.
+    #[cfg(mobile)]
+    static OPEN: Mutex<Option<Store>> = Mutex::new(None);
+    #[cfg(mobile)]
+    let mut already = OPEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[cfg(mobile)]
+    if let Some(store) = already.as_ref() {
+        return Ok(store.clone());
+    }
     let path = dir.join("flymail.db");
     let secrets = keychain();
     let result = provision_key(&secrets, &path).and_then(|(key, status)| {
@@ -143,6 +154,10 @@ pub fn open_database(dir: &Path) -> Result<Store, DbFailure> {
         }
         Store::open(&path, &key)
     });
+    #[cfg(mobile)]
+    if let Ok(store) = &result {
+        *already = Some(store.clone());
+    }
     result.map_err(|e| {
         let reason = match &e {
             StoreError::KeyMissing => DbFailureReason::KeyMissing,

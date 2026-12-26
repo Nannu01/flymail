@@ -81,7 +81,7 @@ export function ServerFields({
   return (
     <fieldset className="flex flex-col gap-2.5">
       <legend className="mb-1.5 text-sm font-medium">{PURPOSE[protocol]}</legend>
-      <div className="grid grid-cols-[1fr_5rem_7.5rem] gap-2">
+      <div className="grid grid-cols-[1fr_5rem_7.5rem] gap-2 phone:grid-cols-[5rem_1fr] phone:[&>:first-child]:col-span-2">
         <Field id={`${id}-host`} label="Server">
           <Input
             id={`${id}-host`}
@@ -165,7 +165,7 @@ export function LegacyFields({
           <p className="flex gap-2 text-xs text-muted-foreground">
             <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" /> {LEGACY_RISK}
           </p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-2 phone:grid-cols-1">
             <Field id={`${id}-min`} label="Versione minima">
               <Choice
                 id={`${id}-min`}
@@ -265,7 +265,7 @@ export function ProblemPanel({
             type="button"
             size="sm"
             variant="outline"
-            className="self-start"
+            className="self-start phone:h-auto phone:min-h-9 phone:self-stretch phone:whitespace-normal"
             disabled={busy}
             onClick={() => onLegacy(suggested)}
           >

@@ -11,6 +11,7 @@ import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Account } from "@/features/mail/types";
+import { KEPT } from "@/lib/platform";
 import type { AccountElsewhere_Serialize } from "@/lib/bindings";
 import { mailKeys } from "@/features/mail/data";
 import type { AccountColor } from "@/lib/colors";
@@ -218,7 +219,7 @@ export function MailConnect({
             />
           </button>
           {details && (
-            <div className="flex max-h-[45vh] flex-col gap-4 overflow-y-auto border-t px-3 py-3">
+            <div className="flex max-h-[45vh] flex-col gap-4 overflow-y-auto border-t px-3 py-3 phone:max-h-none">
               {(["imap", "smtp"] as const).map((p) => (
                 <div key={p} className="flex flex-col gap-2.5">
                   <ServerFields
@@ -268,7 +269,7 @@ export function MailConnect({
                 </button>
               </>
             ) : (
-              "Resta nel Portachiavi del sistema, mai nel database o nei log."
+              KEPT
             )}
           </span>
         </div>

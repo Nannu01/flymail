@@ -189,12 +189,7 @@ struct Dns(Option<TokioResolver>);
 
 impl Dns {
     fn new() -> Self {
-        Self(
-            TokioResolver::builder_tokio()
-                .and_then(hickory_resolver::ResolverBuilder::build)
-                .inspect_err(|e| tracing::debug!(error = %e, "no DNS configuration"))
-                .ok(),
-        )
+        Self(flymail_net::resolver())
     }
 
     async fn lookup(&self, name: String, kind: RecordType) -> Vec<RData> {

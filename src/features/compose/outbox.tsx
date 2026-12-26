@@ -23,7 +23,7 @@ export function Outbox({ accountId }: { accountId: number | null }) {
   if (drafts.length === 0) return null;
   return (
     <ul
-      aria-label="Bozze su questo computer"
+      aria-label="Bozze su questo dispositivo"
       className="flex max-h-64 shrink-0 flex-col gap-0.5 overflow-y-auto border-b px-1.5 py-1.5"
     >
       {drafts.map((d) => {

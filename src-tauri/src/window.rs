@@ -1,13 +1,29 @@
-//! The main window, and living without it.
+//! The main window, and living without it. On a phone there is nothing to do: the system
+//! shows and hides the app.
 
-use std::sync::atomic::Ordering;
+use tauri::AppHandle;
 
-use tauri::{AppHandle, Manager};
+/// Shows the window for the first time, without taking the focus.
+#[cfg(desktop)]
+pub fn reveal(app: &AppHandle) {
+    use tauri::Manager;
 
-use crate::state::AppState;
+    if let Some(window) = app.get_webview_window("main")
+        && let Err(e) = window.show()
+    {
+        tracing::warn!(error = %e, "could not show the main window");
+    }
+}
 
+#[cfg(mobile)]
+pub fn reveal(_app: &AppHandle) {}
+
+#[cfg(desktop)]
 pub fn show(app: &AppHandle) {
-    app.state::<AppState>()
+    use std::sync::atomic::Ordering;
+    use tauri::Manager;
+
+    app.state::<crate::state::AppState>()
         .hidden
         .store(false, Ordering::Release);
     in_dock(app, true);
@@ -19,8 +35,12 @@ pub fn show(app: &AppHandle) {
 }
 
 /// Leaves only the icon in the tray.
+#[cfg(desktop)]
 pub fn hide(app: &AppHandle) {
-    app.state::<AppState>()
+    use std::sync::atomic::Ordering;
+    use tauri::Manager;
+
+    app.state::<crate::state::AppState>()
         .hidden
         .store(true, Ordering::Release);
     if let Some(window) = app.get_webview_window("main") {
@@ -30,6 +50,7 @@ pub fn hide(app: &AppHandle) {
 }
 
 /// Without a window there is no icon in the Dock either.
+#[cfg(desktop)]
 pub fn in_dock(app: &AppHandle, visible: bool) {
     #[cfg(target_os = "macos")]
     {

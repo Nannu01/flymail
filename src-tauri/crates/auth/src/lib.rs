@@ -2,6 +2,10 @@
 
 pub mod api;
 pub mod google;
+#[cfg(not(target_os = "android"))]
+pub mod keychain;
+#[cfg(target_os = "android")]
+#[path = "keystore.rs"]
 pub mod keychain;
 pub mod vault;
 

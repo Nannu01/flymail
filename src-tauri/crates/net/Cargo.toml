@@ -25,7 +25,15 @@ url.workspace = true
 roxmltree.workspace = true
 zeroize.workspace = true
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+hickory-resolver.workspace = true
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 rustls-platform-verifier = "0.7"
+
+# The system store of Android is reached only from Java: the roots come with the app.
+[target.'cfg(target_os = "android")'.dependencies]
+flymail-android.workspace = true
+webpki-root-certs = "1"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

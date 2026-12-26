@@ -6,13 +6,14 @@ import {
   Loader2,
   Monitor,
   Power,
+  QrCode as QrCodeIcon,
   RefreshCw,
   Smartphone,
   TriangleAlert,
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -37,11 +38,13 @@ import {
 import { useMailAccounts } from "@/features/mail/data";
 import { useMail } from "@/features/mail/store";
 import { Row } from "@/features/settings/row";
-import type { DeviceStatus_Serialize } from "@/lib/bindings";
+import type { DeviceStatus_Serialize, QrCode } from "@/lib/bindings";
 import { accountColorCss, type AccountColor } from "@/lib/colors";
+import { isPhone } from "@/lib/platform";
 import { api } from "@/lib/tauri";
 
 import { deviceErrorText, useAccountsElsewhere, useDevices, useRefreshDevices } from "./data";
+import { ScanButton } from "./scan";
 
 const PLATFORMS: Record<string, { icon: LucideIcon; label: string } | undefined> = {
   macos: { icon: Laptop, label: "Mac" },
@@ -112,6 +115,14 @@ function Off() {
 
   return (
     <div>
+      {isPhone && (
+        <Row
+          label="Collega al computer"
+          hint="Sul computer apri Flymail, poi Impostazioni → Dispositivi → Collega il telefono."
+        >
+          <ScanButton />
+        </Row>
+      )}
       <Row
         label="Tieni uguali i tuoi dispositivi"
         hint="Scegli l'account in cui conservare i dati cifrati: meglio quello personale."
@@ -369,6 +380,62 @@ function NameRow({ name, run }: { name: string; run: Run }) {
   );
 }
 
+/** What the camera of a phone reads. It is a key too, and goes away by itself. */
+const SHOWN_MS = 3 * 60_000;
+
+function PhoneRow() {
+  const [qr, setQr] = useState<QrCode | null>(null);
+  useEffect(() => {
+    if (!qr) return;
+    const timer = setTimeout(() => setQr(null), SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [qr]);
+  const show = async () => {
+    try {
+      setQr(await api.devices.pairingCode());
+    } catch (e) {
+      toast.error(deviceErrorText(e));
+    }
+  };
+  return (
+    <>
+      <Row
+        label="Collega il telefono"
+        hint="Apri Flymail sul telefono, tocca «Inquadra il codice» e punta la fotocamera qui."
+      >
+        <Button
+          size="sm"
+          variant={qr ? "outline" : "default"}
+          onClick={() => (qr ? setQr(null) : void show())}
+        >
+          <QrCodeIcon /> {qr ? "Nascondi" : "Mostra il codice QR"}
+        </Button>
+      </Row>
+      {qr && (
+        <div className="flex items-center gap-5 border-b py-4">
+          <svg
+            role="img"
+            aria-label="Codice QR per il telefono"
+            // The empty border is part of the code. Black on white in any theme, for the camera.
+            viewBox={`-3 -3 ${qr.size + 6} ${qr.size + 6}`}
+            shapeRendering="crispEdges"
+            className="size-64 shrink-0 rounded-xl border bg-white"
+          >
+            <path d={qr.path} fill="#000" />
+          </svg>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Il telefono riceve il codice di sincronizzazione, il tuo progetto Google e il token
+            degli aggiornamenti. Nessuna password: lì ti chiederà solo di accedere all'account.
+            <br />
+            <br />
+            Non fotografarlo e non condividerlo. Sparisce da solo dopo tre minuti.
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** The code is a key: it shows up only when asked for. */
 function CodeRow() {
   const [code, setCode] = useState<string | null>(null);
@@ -385,6 +452,7 @@ function CodeRow() {
   };
   return (
     <>
+      {!isPhone && <PhoneRow />}
       <Row
         label="Collega un altro dispositivo"
         hint="Lì collega questo stesso account, poi apri Impostazioni → Dispositivi e scrivi il codice."

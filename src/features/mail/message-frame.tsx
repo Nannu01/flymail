@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { composeMailto } from "@/features/compose/store";
 import type { Oklch } from "@/lib/oklch";
+import { isPhone } from "@/lib/platform";
 import { useSettings } from "@/lib/settings";
 import { openExternal } from "@/lib/tauri";
 import { useEffectiveTheme } from "@/lib/theme";
@@ -48,7 +49,7 @@ function documentFor(body: MessageBody, theme: Theme): string {
 <style>
 html,body{margin:0;padding:0}
 ${base}
-body{overflow-wrap:anywhere;padding:${body.plain ? "0" : "16px"}}
+body{overflow-wrap:anywhere;padding:${body.plain ? "0" : isPhone ? "10px" : "16px"}}
 img{max-width:100%;height:auto}
 img[data-flymail-blocked]{outline:1px dashed rgba(127,127,127,.35);min-width:12px;min-height:12px}
 table{max-width:100%}
@@ -65,6 +66,15 @@ function painted(color: string): Oklch | null {
   canvas.fillRect(0, 0, 1, 1);
   const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data;
   return parseRgb(`rgb(${r}, ${g}, ${b})`)?.color ?? null;
+}
+
+/** Many messages are drawn for a page 600 px wide: a phone shows them smaller, whole. */
+function fit(doc: Document) {
+  const { style } = doc.body;
+  if (style.zoom) return;
+  const [wide, room] = [doc.documentElement.scrollWidth, doc.documentElement.clientWidth];
+  // Smaller than this nobody could read: the rest is reached by scrolling.
+  if (room > 0 && wide > room + 4) style.zoom = String(Math.max(0.55, room / wide));
 }
 
 /** The colors found by the last message: the next one shows its text a frame earlier. */
@@ -144,7 +154,10 @@ export function MessageFrame({
     const onLoad = () => {
       const doc = iframe.contentDocument;
       if (!doc) return;
-      const measure = () => setHeight(Math.ceil(doc.documentElement.scrollHeight));
+      const measure = () => {
+        if (isPhone) fit(doc);
+        setHeight(Math.ceil(doc.documentElement.scrollHeight));
+      };
       measure();
       observer = new ResizeObserver(measure);
       observer.observe(doc.documentElement);

@@ -73,7 +73,7 @@ fn secret_error(e: &SecretError) -> CommandError {
 }
 
 /// Reads the saved token (blocking keychain call off the async runtime).
-async fn saved_token() -> CommandResult<Option<Token>> {
+pub(super) async fn saved_token() -> CommandResult<Option<Token>> {
     let read = tokio::task::spawn_blocking(|| state::keychain().get(&SecretKey::updater_token()))
         .await
         .map_err(|e| CommandError::new(ErrorKind::Keychain, e.to_string()))?;
@@ -199,28 +199,49 @@ pub async fn install_update(
     let mut started = false;
     let mut downloaded: u64 = 0;
     let progress = on_progress.clone();
+    #[cfg_attr(desktop, allow(unused_mut, reason = "borrowed on a phone"))]
+    let mut on_chunk = |chunk: usize, total: Option<u64>| {
+        if !started {
+            started = true;
+            let total_bytes = total.and_then(|t| u32::try_from(t).ok());
+            let _ = progress.send(InstallProgress::Started { total_bytes });
+        }
+        downloaded += chunk as u64;
+        let downloaded_bytes = u32::try_from(downloaded).unwrap_or(u32::MAX);
+        let _ = progress.send(InstallProgress::Progress { downloaded_bytes });
+    };
+    #[cfg(desktop)]
     let result = update
-        .download_and_install(
-            |chunk, total| {
-                if !started {
-                    started = true;
-                    let total_bytes = total.and_then(|t| u32::try_from(t).ok());
-                    let _ = progress.send(InstallProgress::Started { total_bytes });
-                }
-                downloaded += chunk as u64;
-                let downloaded_bytes = u32::try_from(downloaded).unwrap_or(u32::MAX);
-                let _ = progress.send(InstallProgress::Progress { downloaded_bytes });
-            },
-            || {
-                let _ = on_progress.send(InstallProgress::Installing);
-            },
-        )
-        .await;
+        .download_and_install(on_chunk, || {
+            let _ = on_progress.send(InstallProgress::Installing);
+        })
+        .await
+        .map_err(UpdateError::from);
+    // On a phone the system asks the user, and then replaces the app.
+    #[cfg(mobile)]
+    let result = {
+        let token = saved_token().await?.ok_or(UpdateError::NoToken)?;
+        let ready = update.download(&token, &mut on_chunk).await;
+        let _ = on_progress.send(InstallProgress::Installing);
+        ready.and_then(|path| crate::phone::install(&path).map_err(UpdateError::Invalid))
+    };
+    #[cfg(mobile)]
+    let kept = update.clone();
     if let Err(e) = result {
         // Keep it available for another attempt (e.g. after a network error).
         state.updates.lock().await.pending = Some(update);
-        return Err(UpdateError::from(e).into());
+        return Err(e.into());
     }
-    tracing::info!("update installed, restarting");
-    app.restart()
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        // The user may have said no: it can be asked again.
+        state.updates.lock().await.pending = Some(kept);
+        Ok(())
+    }
+    #[cfg(desktop)]
+    {
+        tracing::info!("update installed, restarting");
+        app.restart()
+    }
 }

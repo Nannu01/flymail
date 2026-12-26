@@ -3,6 +3,8 @@
 @import "./fonts.css";
 
 @custom-variant dark (&:is(.dark *));
+/* The Android app (src/lib/platform.ts). */
+@custom-variant phone (&:is([data-phone] *));
 
 /*
  * Design tokens — see docs/UI_SPEC.md §2.
@@ -84,6 +86,24 @@
   --sidebar-border: var(--border);
   --sidebar-ring: var(--primary);
   --radius: 0.625rem;
+}
+
+/*
+ * Fingers are larger than a pointer and a phone is read from closer: everything measured in
+ * rem grows by a tenth, words a little more (docs/UI_SPEC.md §19).
+ */
+:root {
+  --text-scale: 1;
+  --root-size: 16px;
+  /* What the system bars cover (src/lib/phone.ts). */
+  --inset-top: 0px;
+  --inset-right: 0px;
+  --inset-bottom: 0px;
+  --inset-left: 0px;
+}
+[data-phone] {
+  --text-scale: 1.13;
+  --root-size: 17.5px;
 }
 
 .dark {
@@ -184,14 +204,14 @@
   --shadow-island: var(--island-shadow);
   --shadow-float: var(--float-shadow);
 
-  --text-2xs: 11px;
-  --text-2xs--line-height: 16px;
-  --text-xs: 12px;
-  --text-xs--line-height: 16px;
-  --text-sm: 13px;
-  --text-sm--line-height: 20px;
-  --text-base: 14px;
-  --text-base--line-height: 22px;
+  --text-2xs: calc(11px * var(--text-scale));
+  --text-2xs--line-height: calc(16px * var(--text-scale));
+  --text-xs: calc(12px * var(--text-scale));
+  --text-xs--line-height: calc(16px * var(--text-scale));
+  --text-sm: calc(13px * var(--text-scale));
+  --text-sm--line-height: calc(20px * var(--text-scale));
+  --text-base: calc(14px * var(--text-scale));
+  --text-base--line-height: calc(22px * var(--text-scale));
 }
 
 @layer base {
@@ -204,7 +224,7 @@
     height: 100%;
   }
   html {
-    font-size: calc(16px * var(--ui-scale, 1));
+    font-size: calc(var(--root-size) * var(--ui-scale, 1));
   }
   body {
     @apply bg-canvas text-foreground font-sans text-sm antialiased;
@@ -347,4 +367,58 @@ html[data-reduce-motion="true"] *::after {
 }
 .compose-dragging iframe {
   pointer-events: none;
+}
+
+/* On a phone the islands are the whole screen, and what is small is still easy to touch. */
+@layer utilities {
+  [data-phone] .rounded-island.surface {
+    border-width: 0;
+    border-radius: 0;
+    box-shadow: none;
+    /* The clock is over them. */
+    padding-top: var(--inset-top);
+  }
+  [data-phone] button[data-size="icon-sm"],
+  [data-phone] button[data-size="icon-xs"] {
+    min-width: 2.4rem;
+    min-height: 2.4rem;
+  }
+  [data-phone] button[data-size="icon-sm"] svg:not([class*="size-"]),
+  [data-phone] button[data-size="icon-xs"] svg:not([class*="size-"]) {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  [data-phone] button[data-size="xs"],
+  [data-phone] button[data-size="sm"] {
+    min-height: 2.15rem;
+  }
+  [data-phone] [data-whole-screen] {
+    inset: 0;
+    translate: none;
+    width: 100%;
+    height: 100%;
+    padding: var(--inset-top) var(--inset-right) var(--inset-bottom) var(--inset-left);
+    border-width: 0;
+    border-radius: 0;
+  }
+  [data-phone] [data-whole-screen] > [data-slot="dialog-close"] {
+    top: calc(var(--inset-top) + 1rem);
+    padding: 0.25rem;
+  }
+  [data-phone] [data-slot="dialog-content"]:not([data-whole-screen]),
+  [data-phone] [data-slot="alert-dialog-content"] {
+    max-height: calc(100% - var(--inset-top) - var(--inset-bottom) - 1.5rem);
+    overflow-y: auto;
+  }
+  [data-phone] [role="menuitem"],
+  [data-phone] [role="option"][data-slot] {
+    min-height: 2.5rem;
+  }
+  /* Fingers do not need them, and they would only take room. */
+  [data-phone] ::-webkit-scrollbar {
+    display: none;
+  }
+  [data-phone] [data-slot="kbd"] {
+    display: none;
+  }
 }

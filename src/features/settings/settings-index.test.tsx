@@ -15,6 +15,7 @@ const SOMETIMES = [
   "Sfoca lo sfondo",
   "Dati condivisi",
   "Nome di questo dispositivo",
+  "Collega il telefono",
   "Collega un altro dispositivo",
   "Cambia il codice",
   "Disattiva la sincronizzazione",

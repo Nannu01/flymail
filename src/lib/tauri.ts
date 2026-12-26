@@ -51,6 +51,10 @@ import {
   type AppInfo,
   type ImportedSettings,
   type SystemStatus_Serialize,
+  type PhoneRequest,
+  type PhoneStatus,
+  type QrCode,
+  type Scanned_Serialize,
   type CommandError,
   type InstallProgress_Deserialize,
   type InstallProgress_Serialize,
@@ -84,6 +88,7 @@ import {
   type ThreadListQuery_Deserialize,
   type UpdateInfo_Serialize,
 } from "@/lib/bindings";
+import { isPhone } from "@/lib/platform";
 import { DEFAULT_SETTINGS, normalizeSettings, type AppSettings } from "@/lib/settings-model";
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -102,6 +107,12 @@ function mockError(kind: CommandError["kind"]): CommandError {
   return { kind, message: kind };
 }
 
+const mockPhone: PhoneStatus = {
+  notifications: false,
+  unrestricted: false,
+  alwaysOn: false,
+  insets: [28, 0, 20, 0],
+};
 const mockSystem: SystemStatus_Serialize = { autostart: false, mailApp: false };
 
 export const api = {
@@ -456,6 +467,34 @@ export const api = {
     },
   },
 
+  /** Only on a phone. */
+  phone: {
+    async status(): Promise<PhoneStatus | null> {
+      if (isTauri) return commands.phoneStatus();
+      // The preview in a browser pretends to have a clock on top and a gesture bar below.
+      return isPhone ? { ...mockPhone } : null;
+    },
+    async ask(what: PhoneRequest): Promise<void> {
+      if (isTauri) await commands.askPhone(what);
+      else if (what === "notifications") mockPhone.notifications = true;
+      else if (what === "unrestricted") mockPhone.unrestricted = true;
+    },
+    async setAlwaysOn(on: boolean): Promise<void> {
+      if (isTauri) await commands.setAlwaysOn(on);
+      else mockPhone.alwaysOn = on;
+    },
+    async handOver(id: number, share: boolean, force = false): Promise<SaveOutcome> {
+      if (isTauri) return commands.handOverAttachment(id, share, force);
+      return { outcome: "cancelled" };
+    },
+    async view(path: string): Promise<void> {
+      if (isTauri) await commands.viewSaved(path);
+    },
+    async takeShared(path: string, name: string, mime: string): Promise<DraftFile_Serialize> {
+      return commands.takeSharedFile(path, name, mime);
+    },
+  },
+
   agents: {
     async server(): Promise<ServerStatus_Serialize> {
       return isTauri ? commands.agentServer() : mockAgents.server();
@@ -606,6 +645,18 @@ export const api = {
     async code(): Promise<string> {
       return isTauri ? commands.deviceCode() : mockDevices.code();
     },
+    /** What a phone reads to join: shown only when asked for. */
+    async pairingCode(): Promise<QrCode> {
+      return isTauri ? commands.pairingCode() : mockDevices.pairingCode();
+    },
+    /** On a phone: reads that code with the camera. `null` if the user gave up. */
+    async scan(): Promise<Scanned_Serialize | null> {
+      return isTauri ? commands.scanPairing() : mockDevices.scan();
+    },
+    /** Joins the devices of the code read before; false if there is nothing to finish. */
+    async finishPairing(): Promise<boolean> {
+      return isTauri ? commands.finishPairing() : false;
+    },
     async renew(): Promise<void> {
       if (isTauri) await commands.renewDeviceCode();
       else mockDevices.renew();
@@ -670,9 +721,9 @@ export function isEvalBlocked(): boolean {
 
 /** URL of something served by one of the backend's protocols (`src-tauri/src/protocols.rs`). */
 export function protocolUrl(scheme: "flymail-att" | "flymail-avatar", path: string): string {
-  // WebView2 maps custom schemes to http://<scheme>.localhost/.
-  const windows = typeof navigator !== "undefined" && /Win/.test(navigator.platform);
-  return windows ? `http://${scheme}.localhost/${path}` : `${scheme}://localhost/${path}`;
+  // WebView2 and Android map custom schemes to http://<scheme>.localhost/.
+  const mapped = isPhone || (typeof navigator !== "undefined" && /Win/.test(navigator.platform));
+  return mapped ? `http://${scheme}.localhost/${path}` : `${scheme}://localhost/${path}`;
 }
 
 /** Opens a web page in the user's browser (the WebView itself never navigates away). */

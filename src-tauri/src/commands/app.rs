@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use serde::Serialize;
 use specta::Type;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 use crate::state::{AppState, DbFailure};
 
@@ -58,14 +58,12 @@ pub fn frontend_ready(app: AppHandle, state: State<'_, AppState>, eval_blocked: 
     if !eval_blocked {
         tracing::error!("the content security policy does not block eval");
     }
-    if !state.hidden.load(Ordering::Acquire)
-        && let Some(window) = app.get_webview_window("main")
-        && let Err(e) = window.show()
-    {
-        tracing::warn!(error = %e, "could not show the main window");
+    if !state.hidden.load(Ordering::Acquire) {
+        crate::window::reveal(&app);
     }
-    if let Some(url) = state.mailto.lock().ok().and_then(|mut m| m.take()) {
-        crate::navigation::compose(&app, &url);
+    let waiting = state.waiting.lock().map(|mut w| std::mem::take(&mut *w));
+    for (event, payload) in waiting.unwrap_or_default() {
+        let _ = app.emit(event, payload);
     }
     if state.smoke_test {
         let ok = state.db.is_ok() && eval_blocked;

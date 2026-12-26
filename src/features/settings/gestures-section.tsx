@@ -1,4 +1,5 @@
 /** Settings → Gesti (docs/UI_SPEC.md §4.3): what the four swipes do. */
+import { isPhone } from "@/lib/platform";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -32,7 +33,8 @@ export function GesturesSection() {
   return (
     <div>
       <p className="mb-3 text-sm text-muted-foreground">
-        Scorri un messaggio della lista di lato, con due dita sul trackpad o con un dito sul touch.
+        Scorri un messaggio della lista di lato,{" "}
+        {isPhone ? "con un dito." : "con due dita sul trackpad o con un dito sul touch."}
         Il colore sotto la riga mostra l'azione che parte quando rilasci.
       </p>
       <Row label="Scorri per agire" htmlFor="swipe">

@@ -1,6 +1,6 @@
 /** Contacts of every account in one list (docs/UI_SPEC.md §11). */
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { BookUser, Search, UserPlus, X } from "lucide-react";
+import { ArrowLeft, BookUser, Search, UserPlus, X } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef } from "react";
 
 import { SenderAvatar } from "@/components/mail/sender-avatar";
@@ -9,6 +9,9 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { Problems } from "@/features/calendar/problems";
 import { useAccounts } from "@/features/mail/data";
 import { accountColorCss } from "@/lib/colors";
+import { MenuButton } from "@/features/phone/menu-button";
+import { PhonePage } from "@/features/phone/page";
+import { isPhone } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
 import { ContactDetail } from "./contact-detail";
@@ -18,7 +21,7 @@ import { searchPeople, type PersonCard } from "./people";
 import { pictureOf } from "./picture";
 
 const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ#"];
-const ROW = 52;
+const ROW = isPhone ? 62 : 52;
 const HEADER = 28;
 
 export function ContactsSection() {
@@ -37,110 +40,144 @@ export function ContactsSection() {
   const person = people.find((p) => p.cards.some((c) => c.id === selected));
   const canAdd = books.some((b) => !b.readOnly);
 
-  return (
-    <ResizablePanelGroup orientation="horizontal" className="h-full">
-      <ResizablePanel id="contacts" defaultSize="360px" minSize="280px" maxSize="520px">
-        <section
-          aria-label="Contatti"
-          className="flex h-full flex-col overflow-hidden rounded-island border surface shadow-island"
+  const list = (
+    <section
+      aria-label="Contatti"
+      className="flex h-full flex-col overflow-hidden rounded-island border surface shadow-island"
+    >
+      <header data-tauri-drag-region className="flex items-center gap-2 px-4 pt-3 pb-2 phone:pt-2">
+        <MenuButton />
+        <h1
+          data-tauri-drag-region
+          className="mr-auto truncate font-display text-xl font-semibold tracking-tight"
         >
-          <header data-tauri-drag-region className="flex items-center gap-2 px-4 pt-3 pb-2">
-            <h1
-              data-tauri-drag-region
-              className="mr-auto truncate font-display text-xl font-semibold tracking-tight"
-            >
-              {book === null ? "Contatti" : (books.find((b) => b.id === book)?.name ?? "Contatti")}
-              <span className="ml-2 font-sans text-xs font-normal text-muted-foreground tabular">
-                {shown.length.toLocaleString("it-IT")}
-              </span>
-            </h1>
+          {book === null ? "Contatti" : (books.find((b) => b.id === book)?.name ?? "Contatti")}
+          <span className="ml-2 font-sans text-xs font-normal text-muted-foreground tabular">
+            {shown.length.toLocaleString("it-IT")}
+          </span>
+        </h1>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Nuovo contatto"
+          title="Nuovo contatto"
+          className="phone:hidden"
+          disabled={!canAdd}
+          onClick={() => edit({ id: null })}
+        >
+          <UserPlus />
+        </Button>
+      </header>
+      <div className="px-3 pb-2">
+        <label className="flex h-8 items-center gap-2 phone:h-11 rounded-lg bg-hover px-2.5 focus-within:ring-2 focus-within:ring-ring/50">
+          <Search className="size-4 shrink-0 text-muted-foreground" />
+          <input
+            data-contact-search
+            aria-label="Cerca nei contatti"
+            placeholder="Cerca nome, indirizzo, telefono…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                if (query) setQuery("");
+                else e.currentTarget.blur();
+              } else if (e.key === "Enter" || e.key === "ArrowDown") {
+                e.preventDefault();
+                if (shown[0]) select(shown[0].id);
+                document.querySelector<HTMLElement>("[data-contact-list]")?.focus();
+              }
+            }}
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          />
+          {query && (
+            <button type="button" aria-label="Cancella" onClick={() => setQuery("")}>
+              <X className="size-3.5 text-muted-foreground" />
+            </button>
+          )}
+        </label>
+      </div>
+      <Problems what="contacts" />
+      {shown.length === 0 ? (
+        !isLoading && (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 text-center text-sm text-muted-foreground">
+            <BookUser className="size-9" strokeWidth={1.2} />
+            {query
+              ? "Nessun contatto corrisponde alla ricerca."
+              : "Qui compariranno i contatti degli account Google e iCloud."}
+          </div>
+        )
+      ) : (
+        <List
+          // Each search starts from the top.
+          key={`${text}|${book}`}
+          people={shown}
+          grouped={text.trim() === ""}
+          selected={person?.id ?? null}
+          onSelect={select}
+        />
+      )}
+    </section>
+  );
+  const detail = (
+    <section
+      aria-label="Dettaglio del contatto"
+      className="h-full overflow-hidden rounded-island border surface shadow-island"
+    >
+      {editing ? (
+        <ContactForm
+          key={editing.id ?? "new"}
+          contact={person?.cards.find((c) => c.id === editing.id) ?? null}
+          start={editing}
+          onDone={(id) => (id === null ? edit(null) : select(id))}
+        />
+      ) : person ? (
+        <>
+          {isPhone && (
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Nuovo contatto"
-              title="Nuovo contatto"
-              disabled={!canAdd}
-              onClick={() => edit({ id: null })}
+              aria-label="Torna ai contatti"
+              className="absolute top-[calc(var(--inset-top)+0.5rem)] left-2 z-10 text-muted-foreground"
+              onClick={() => select(null)}
             >
-              <UserPlus />
+              <ArrowLeft />
             </Button>
-          </header>
-          <div className="px-3 pb-2">
-            <label className="flex h-8 items-center gap-2 rounded-lg bg-hover px-2.5 focus-within:ring-2 focus-within:ring-ring/50">
-              <Search className="size-4 shrink-0 text-muted-foreground" />
-              <input
-                data-contact-search
-                aria-label="Cerca nei contatti"
-                placeholder="Cerca nome, indirizzo, telefono…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    if (query) setQuery("");
-                    else e.currentTarget.blur();
-                  } else if (e.key === "Enter" || e.key === "ArrowDown") {
-                    e.preventDefault();
-                    if (shown[0]) select(shown[0].id);
-                    document.querySelector<HTMLElement>("[data-contact-list]")?.focus();
-                  }
-                }}
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-              />
-              {query && (
-                <button type="button" aria-label="Cancella" onClick={() => setQuery("")}>
-                  <X className="size-3.5 text-muted-foreground" />
-                </button>
-              )}
-            </label>
-          </div>
-          <Problems what="contacts" />
-          {shown.length === 0 ? (
-            !isLoading && (
-              <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 text-center text-sm text-muted-foreground">
-                <BookUser className="size-9" strokeWidth={1.2} />
-                {query
-                  ? "Nessun contatto corrisponde alla ricerca."
-                  : "Qui compariranno i contatti degli account Google e iCloud."}
-              </div>
-            )
-          ) : (
-            <List
-              // Each search starts from the top.
-              key={`${text}|${book}`}
-              people={shown}
-              grouped={text.trim() === ""}
-              selected={person?.id ?? null}
-              onSelect={select}
-            />
           )}
-        </section>
+          <ContactDetail key={person.id} person={person} />
+        </>
+      ) : (
+        <div
+          data-tauri-drag-region
+          className="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground"
+        >
+          <BookUser className="size-10" strokeWidth={1.1} />
+          Scegli un contatto
+        </div>
+      )}
+    </section>
+  );
+
+  if (isPhone)
+    return (
+      <>
+        {list}
+        <PhonePage
+          open={editing !== null || person !== undefined}
+          onBack={() => (editing ? edit(null) : select(null))}
+        >
+          {detail}
+        </PhonePage>
+      </>
+    );
+  return (
+    <ResizablePanelGroup orientation="horizontal" className="h-full">
+      <ResizablePanel id="contacts" defaultSize="360px" minSize="280px" maxSize="520px">
+        {list}
       </ResizablePanel>
       <ResizableHandle className="w-2 bg-transparent after:hidden" />
       <ResizablePanel id="contact" minSize="340px">
-        <section
-          aria-label="Dettaglio del contatto"
-          className="h-full overflow-hidden rounded-island border surface shadow-island"
-        >
-          {editing ? (
-            <ContactForm
-              key={editing.id ?? "new"}
-              contact={person?.cards.find((c) => c.id === editing.id) ?? null}
-              start={editing}
-              onDone={(id) => (id === null ? edit(null) : select(id))}
-            />
-          ) : person ? (
-            <ContactDetail key={person.id} person={person} />
-          ) : (
-            <div
-              data-tauri-drag-region
-              className="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground"
-            >
-              <BookUser className="size-10" strokeWidth={1.1} />
-              Scegli un contatto
-            </div>
-          )}
-        </section>
+        {detail}
       </ResizablePanel>
     </ResizablePanelGroup>
   );
@@ -212,7 +249,7 @@ function List({
           e.preventDefault();
           move(step);
         }}
-        className="h-full overflow-y-auto px-2 pb-2 outline-none"
+        className="h-full overflow-y-auto px-2 pb-2 outline-none phone:pb-20"
       >
         <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((v) => {

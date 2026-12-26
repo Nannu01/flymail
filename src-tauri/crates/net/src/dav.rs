@@ -257,10 +257,9 @@ fn propfind_body(props: &str) -> String {
 impl Dav {
     #[must_use]
     pub fn new(user: &str, password: Zeroizing<String>) -> Self {
-        crate::ensure_crypto_provider();
         Self {
             // Redirects are followed by hand: reqwest would turn a PROPFIND into a GET.
-            http: reqwest::Client::builder()
+            http: crate::client_builder()
                 .user_agent(concat!("Flymail/", env!("CARGO_PKG_VERSION")))
                 .connect_timeout(Duration::from_secs(15))
                 .timeout(Duration::from_secs(90))

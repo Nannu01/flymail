@@ -317,7 +317,11 @@ function Tools({ editor }: { editor: Editor }) {
   const divider = <Separator orientation="vertical" className="mx-1 !h-4" />;
 
   return (
-    <div role="toolbar" aria-label="Formattazione" className="flex flex-wrap items-center gap-0.5">
+    <div
+      role="toolbar"
+      aria-label="Formattazione"
+      className="flex flex-wrap items-center gap-0.5 phone:flex-nowrap phone:[&>*]:shrink-0"
+    >
       {button("Grassetto", Bold, () => chain().toggleBold().run(), s.bold)}
       {button("Corsivo", Italic, () => chain().toggleItalic().run(), s.italic)}
       {button("Sottolineato", Underline, () => chain().toggleUnderline().run(), s.underline)}

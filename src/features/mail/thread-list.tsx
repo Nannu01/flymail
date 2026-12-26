@@ -14,6 +14,8 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef } from "react
 
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { MenuButton } from "@/features/phone/menu-button";
+import { isPhone, MOD } from "@/lib/platform";
 import { useSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
@@ -191,19 +193,21 @@ export function ThreadList() {
       <header
         data-tauri-drag-region
         className={cn(
-          "flex shrink-0 flex-col gap-2.5 px-4 pt-4 pb-3",
+          "flex shrink-0 flex-col gap-2.5 px-4 pt-4 pb-3 phone:gap-2 phone:pt-2 phone:pb-2",
           checkedCount > 0 && "hidden",
         )}
       >
-        <div data-tauri-drag-region className="flex items-baseline gap-2">
+        <div data-tauri-drag-region className="flex items-baseline gap-2 phone:items-center">
+          <MenuButton />
           <h1 className="truncate font-display text-xl font-semibold tracking-tight">
             {search !== null ? "Ricerca" : (folder?.name ?? "Posta")}
           </h1>
-          <span className="text-xs text-muted-foreground tabular">
+          <span className="shrink-0 text-xs text-muted-foreground tabular">
             {search !== null
               ? "in tutti gli account"
               : unreadCount > 0
-                ? `${unreadCount.toLocaleString("it-IT")} da leggere`
+                ? // There the filter just below says what the number is.
+                  `${unreadCount.toLocaleString("it-IT")}${isPhone ? "" : " da leggere"}`
                 : `${total.toLocaleString("it-IT")} ${total === 1 ? "conversazione" : "conversazioni"}`}
           </span>
           {search === null && (
@@ -212,7 +216,7 @@ export function ThreadList() {
               size="icon-xs"
               className="ml-auto self-center text-muted-foreground"
               aria-label="Cerca nella posta"
-              title="Cerca (⌘F)"
+              title={`Cerca (${MOD}F)`}
               onClick={() => setSearch("")}
             >
               <Search />
@@ -237,7 +241,7 @@ export function ThreadList() {
             size="sm"
             value={filter}
             onValueChange={(v) => v && setFilter(v as QuickFilter)}
-            className="justify-start gap-1"
+            className="justify-start gap-1 phone:gap-2 phone:[&>button]:h-8 phone:[&>button]:px-3.5"
             aria-label="Filtro rapido"
           >
             <ToggleGroupItem value="all" className="h-7 rounded-full px-3 text-xs">
@@ -281,7 +285,7 @@ export function ThreadList() {
           data-thread-list
           aria-multiselectable={sections ? undefined : true}
           className={cn(
-            "h-full overflow-y-auto overscroll-none px-1.5 py-1.5 outline-none",
+            "h-full overflow-y-auto overscroll-none px-1.5 py-1.5 outline-none phone:pb-20",
             // Room for the section title, which stays on top.
             sections && "scroll-pt-9",
           )}
@@ -356,7 +360,11 @@ function CategoryTabs({
 }) {
   const counts = useCategoryCounts(folder);
   return (
-    <div role="tablist" aria-label="Categorie" className="flex flex-wrap items-center gap-1">
+    <div
+      role="tablist"
+      aria-label="Categorie"
+      className="flex flex-wrap items-center gap-1 phone:-mx-4 phone:flex-nowrap phone:gap-2 phone:overflow-x-auto phone:px-4 phone:[&>button]:h-8 phone:[&>button]:shrink-0"
+    >
       {backToSections ? (
         <button
           onClick={() => onChange(null)}

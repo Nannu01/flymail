@@ -4,10 +4,20 @@ import { useMemo } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { CalendarView as View } from "@/lib/bindings";
-import { useSettings, useUpdateSettings } from "@/lib/settings";
+import { MenuButton } from "@/features/phone/menu-button";
+import { PhonePage } from "@/features/phone/page";
+import { isPhone } from "@/lib/platform";
+import { useSettings } from "@/lib/settings";
 import { displayKeys, keysFor } from "@/lib/shortcuts";
 
 import { AgendaView } from "./agenda-view";
@@ -18,8 +28,10 @@ import { newEventAt, periodOf } from "./navigate";
 import { useNow } from "./now";
 import { Problems } from "./problems";
 import { useCalendar } from "./store";
+import { useSideways } from "./sideways";
 import { TimeGrid } from "./time-grid";
 import { capital, monthName, rangeText } from "./time";
+import { useCalendarView } from "./view";
 
 const VIEWS: { id: View; label: string }[] = [
   { id: "day", label: "Giorno" },
@@ -27,6 +39,11 @@ const VIEWS: { id: View; label: string }[] = [
   { id: "month", label: "Mese" },
   { id: "agenda", label: "Agenda" },
 ];
+const SHORT_DAY = new Intl.DateTimeFormat("it-IT", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+});
 const FULL_DAY = new Intl.DateTimeFormat("it-IT", {
   weekday: "long",
   day: "numeric",
@@ -36,7 +53,6 @@ const FULL_DAY = new Intl.DateTimeFormat("it-IT", {
 
 export function CalendarSection() {
   const prefs = useSettings().calendar;
-  const { setCalendar } = useUpdateSettings();
   const { custom } = useSettings().shortcuts;
   const day = useCalendar((s) => s.day);
   const setDay = useCalendar((s) => s.setDay);
@@ -46,7 +62,7 @@ export function CalendarSection() {
   const editor = useCalendar((s) => s.editor);
   const startNew = useCalendar((s) => s.startNew);
   const now = useNow();
-  const view = prefs.view;
+  const [view, setView] = useCalendarView();
   const days = useMemo(() => periodOf(view, day, prefs), [view, day, prefs]);
   const first = days[0]!;
   const last = days.at(-1)!;
@@ -55,7 +71,7 @@ export function CalendarSection() {
   const byId = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
   const openDay = (d: Date) => {
     setDay(d);
-    setCalendar({ view: "day" });
+    setView("day");
   };
   const title =
     view === "day"
@@ -67,6 +83,68 @@ export function CalendarSection() {
     const k = keysFor(id, custom)[0];
     return k ? <Kbd>{displayKeys(k)}</Kbd> : null;
   };
+
+  const sideways = useSideways((by) => step(view, by));
+  const form = editor && (
+    <EventEditor
+      key={editor.kind === "new" ? `new${editor.key}` : `${editor.id}:${editor.at}`}
+      target={editor}
+    />
+  );
+  const body =
+    view === "month" ? (
+      <MonthView day={day} events={events} calendars={byId} now={now} onDay={openDay} />
+    ) : view === "agenda" ? (
+      <AgendaView key={jumps} day={day} calendars={byId} now={now} />
+    ) : (
+      <TimeGrid days={days} events={events} calendars={byId} now={now} onDay={openDay} />
+    );
+
+  if (isPhone)
+    return (
+      <>
+        <section
+          aria-label="Calendario"
+          className="surface flex h-full flex-col overflow-hidden rounded-island"
+        >
+          <header className="flex shrink-0 items-center gap-1 px-4 pt-2 pb-2">
+            <MenuButton />
+            <h1 className="mr-auto min-w-0 truncate font-display text-lg font-semibold tracking-tight">
+              {view === "day"
+                ? capital(SHORT_DAY.format(day))
+                : // The year only when it is not this one.
+                  title.replace(` ${new Date(now).getFullYear()}`, "")}
+            </h1>
+            <Button variant="ghost" size="sm" onClick={() => setDay(new Date())}>
+              Oggi
+            </Button>
+            <Select value={view} onValueChange={(v) => setView(v as View)}>
+              <SelectTrigger size="sm" aria-label="Vista">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {VIEWS.map((v) => (
+                  <SelectItem key={v.id} value={v.id}>
+                    {v.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </header>
+          <Problems what="calendars" />
+          <div
+            className="flex min-h-0 flex-1 flex-col"
+            // The agenda goes on by itself, scrolling.
+            {...(view !== "agenda" && sideways)}
+          >
+            {body}
+          </div>
+        </section>
+        <PhonePage open={editor !== null} onBack={() => useCalendar.getState().edit(null)}>
+          {form}
+        </PhonePage>
+      </>
+    );
 
   return (
     <div className="flex h-full gap-2">
@@ -108,7 +186,7 @@ export function CalendarSection() {
             // The arrows go from one period to another, also right after choosing the view.
             rovingFocus={false}
             value={view}
-            onValueChange={(v) => v && setCalendar({ view: v as View })}
+            onValueChange={(v) => v && setView(v as View)}
           >
             {VIEWS.map((v) => (
               <ToggleGroupItem key={v.id} value={v.id} className="px-3">
@@ -130,20 +208,9 @@ export function CalendarSection() {
           </Tooltip>
         </header>
         <Problems what="calendars" />
-        {view === "month" ? (
-          <MonthView day={day} events={events} calendars={byId} now={now} onDay={openDay} />
-        ) : view === "agenda" ? (
-          <AgendaView key={jumps} day={day} calendars={byId} now={now} />
-        ) : (
-          <TimeGrid days={days} events={events} calendars={byId} now={now} onDay={openDay} />
-        )}
+        {body}
       </section>
-      {editor && (
-        <EventEditor
-          key={editor.kind === "new" ? `new${editor.key}` : `${editor.id}:${editor.at}`}
-          target={editor}
-        />
-      )}
+      {form}
     </div>
   );
 }

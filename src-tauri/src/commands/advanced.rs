@@ -6,6 +6,7 @@ use flymail_store::{mail as repo, settings};
 use serde::Serialize;
 use specta::Type;
 use tauri::{AppHandle, Manager, State};
+#[cfg(desktop)]
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -31,15 +32,32 @@ pub struct SystemStatus {
 #[tauri::command]
 #[specta::specta]
 pub fn system_status(app: AppHandle) -> SystemStatus {
+    #[cfg(desktop)]
+    let autostart = app.autolaunch().is_enabled().unwrap_or(false);
+    // Android decides when to start the apps.
+    #[cfg(mobile)]
+    let autostart = {
+        let _ = app;
+        false
+    };
     SystemStatus {
-        autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        autostart,
         mail_app: mail_app::is_ours(),
     }
 }
 
 #[tauri::command]
 #[specta::specta]
+#[cfg_attr(mobile, allow(clippy::unnecessary_wraps, unused_variables))]
 pub fn set_autostart(app: AppHandle, on: bool) -> CommandResult<()> {
+    #[cfg(mobile)]
+    return Ok(());
+    #[cfg(desktop)]
+    enable_autostart(&app, on)
+}
+
+#[cfg(desktop)]
+fn enable_autostart(app: &AppHandle, on: bool) -> CommandResult<()> {
     let auto = app.autolaunch();
     let done = if on { auto.enable() } else { auto.disable() };
     done.map_err(|e| CommandError::new(ErrorKind::System, e.to_string()))
@@ -136,25 +154,10 @@ pub async fn export_settings(app: AppHandle, state: State<'_, AppState>) -> Comm
     let data = state.store()?.read(portable::export).await?;
     let text = serde_json::to_vec_pretty(&data)
         .map_err(|e| CommandError::new(ErrorKind::System, e.to_string()))?;
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
-        .file()
-        .add_filter("Impostazioni di Flymail", &["json"])
-        .set_file_name("Impostazioni Flymail.json")
-        .save_file(move |path| {
-            let _ = tx.send(path);
-        });
-    let Some(path) = rx.await.ok().flatten() else {
-        return Ok(false);
-    };
-    let path = path
-        .into_path()
-        .map_err(|e| CommandError::new(ErrorKind::Invalid, e.to_string()))?;
-    tokio::task::spawn_blocking(move || std::fs::write(path, text))
-        .await
-        .map_err(|e| CommandError::new(ErrorKind::System, e.to_string()))?
-        .map_err(|e| CommandError::new(ErrorKind::System, e.to_string()))?;
-    Ok(true)
+    let name = "Impostazioni Flymail.json";
+    Ok(super::mail::keep(&app, name, "application/json", &text)
+        .await?
+        .is_some())
 }
 
 /// What came in from a file, besides the settings.
@@ -183,9 +186,14 @@ pub async fn import_settings(
     let Some(path) = rx.await.ok().flatten() else {
         return Ok(None);
     };
+    #[cfg(desktop)]
     let path = path
         .into_path()
         .map_err(|e| CommandError::new(ErrorKind::Invalid, e.to_string()))?;
+    // Android gives an address that only Kotlin can read.
+    #[cfg(mobile)]
+    let path = crate::phone::read(&path.to_string())
+        .map_err(|e| CommandError::new(ErrorKind::Invalid, e))?;
     let text = tokio::task::spawn_blocking(move || {
         if std::fs::metadata(&path)?.len() > MAX_FILE {
             return Err(std::io::ErrorKind::FileTooLarge.into());

@@ -28,7 +28,8 @@ export function useDayDrag() {
   const actions = useCalendarActions();
 
   const begin = (e: React.PointerEvent, event: Occurrence | null) => {
-    if (e.button !== 0) return;
+    // A finger scrolls, and opens what it touches.
+    if (e.button !== 0 || e.pointerType === "touch") return;
     const day = dayAt(e.clientX, e.clientY);
     if (!day || (event && !event.editable)) return;
     start.current = { x: e.clientX, y: e.clientY, moved: false };

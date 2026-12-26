@@ -1,4 +1,4 @@
-//! The local link between the app and `flymail-mcp` (`docs/ARCHITECTURE.md` §4.9): a Unix
+//! The local link between the app and `flymail-mcp` (`docs/ARCHITECTURE.md` §4.10): a Unix
 //! socket on macOS, a named pipe on Windows, open to the current user only.
 //!
 //! The first line each way is a greeting in JSON ([`Hello`], then [`Welcome`]); the MCP

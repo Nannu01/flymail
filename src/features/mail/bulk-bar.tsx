@@ -4,6 +4,7 @@ import {
   Archive,
   FolderInput,
   Inbox,
+  Layers,
   Mail,
   MailOpen,
   Star,
@@ -16,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ThreadAction } from "@/lib/bindings";
+import { isPhone } from "@/lib/platform";
 
 import { offered, useMailActions } from "./actions";
 import { listController } from "./list-controller";
@@ -101,6 +103,17 @@ export function BulkBar({ role }: { role: FolderRole }) {
       tone: "organize",
       onClick: () => setPicker({ kind: "label", threads: ids }),
     },
+    // On a computer it is in the menu of the right button.
+    ...(isPhone
+      ? [
+          {
+            label: "Cambia categoria…",
+            icon: Layers,
+            tone: "primary" as const,
+            onClick: () => setPicker({ kind: "category", threads: ids }),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -130,7 +143,7 @@ export function BulkBar({ role }: { role: FolderRole }) {
           Seleziona tutte
         </Button>
       </div>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 phone:-mx-3 phone:overflow-x-auto phone:px-3">
         {buttons.map(({ label, icon: Icon, tone, onClick }) => (
           <Tooltip key={label}>
             <TooltipTrigger asChild>
