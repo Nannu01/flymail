@@ -109,6 +109,7 @@ La barra laterale ha in alto le sezioni dell'app, separate e con il proprio layo
 
 | Sezione | Icona | Contenuto |
 |---|---|---|
+| **Dispositivi** | attiva e scegli l'account che tiene i dati, nome di questo dispositivo, codice QR per il telefono, codice da scrivere, dispositivi collegati, account presenti altrove, cambia il codice, disattiva |
 | **Home** | `House` | ciò che conta oggi (§10.1); si può nascondere e può essere la schermata d'avvio |
 | **Posta** | `Mail` | tre isole: barra laterale, lista, messaggio |
 | **Calendario** | `CalendarDays` | calendari sincronizzati (Google, iCloud, CalDAV) da vedere e modificare (§10) |
@@ -370,7 +371,7 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 | **Home** | disposizione, riquadri e loro ordine, categorie in *Da leggere*, riquadri vuoti, lunghezza, sfondo chiaro e scuro |
 | **Posta in arrivo** | Smart Inbox (a sezioni / a schede / classica), messaggi per sezione, gruppo "Lette", **regole mittente/dominio → categoria**, ordine dei messaggi nella conversazione, quando segnare come letto (subito / dopo N secondi / mai), cosa aprire dopo archivia/cestina (successivo / precedente / torna alla lista) |
 | **Gesti** | le 4 azioni di swipe con anteprima animata, sensibilità, swipe col trascinamento del mouse |
-| **Composizione** | apertura (popup / schermo intero), ritardo "annulla invio" (0–30 s), risposta predefinita (rispondi / rispondi a tutti: scambia i pulsanti e i tasti `r` e `a`), avvisi destinatari esterni, promemoria "hai citato un allegato ma non c'è" |
+| **Composizione** | apertura (popup / schermo intero), ritardo "annulla invio" (0–60 s), risposta predefinita (rispondi / rispondi a tutti: scambia i pulsanti e i tasti `r` e `a`), avvisi destinatari esterni, promemoria "hai citato un allegato ma non c'è" |
 | **Firme** | libreria e assegnazione per account |
 | **Modelli** | libreria dei modelli |
 | **Calendario** | vista predefinita, primo giorno della settimana, ore lavorative, durata e promemoria predefiniti, numeri delle settimane, calendario predefinito per i nuovi eventi |
@@ -497,3 +498,16 @@ Una finestra al centro, come in Spark: si scrive che cosa si vuole fare e `Invio
 - Conversazioni che tornano da *Ricorda dopo*.
 - Richieste di approvazione MCP (sempre, anche con le altre notifiche spente).
 - Errori di autenticazione che richiedono un'azione.
+
+## 19. Telefono
+
+Stessi token, componenti e testi del computer; cambia la disposizione. Le regole stanno nella variante `phone:` e nel guscio `features/phone`.
+
+- **Una schermata alla volta**. In basso le sezioni (Home, Posta con il numero dei non letti, Calendario, Contatti); in alto il titolo e le azioni; un pulsante flottante per ciò che si crea lì (messaggio, evento, contatto). Cartelle, account, calendari e rubriche nel **menu laterale**, con lo stato e le Impostazioni in fondo.
+- **Indietro** (gesto o tasto) chiude ciò che è aperto sopra: finestra, compositore, lettore, selezione, ricerca; poi torna alla sezione iniziale e infine esce.
+- **Bordi**: si disegna sotto le barre di sistema e si rispettano i margini comunicati da Android. La pagina finisce dove comincia la tastiera.
+- **Misure**: elementi toccabili di almeno 40 px, testo e spazi un po' più grandi, su cui agisce ancora *Dimensione del testo*.
+- **Gesti**: scorrimento delle righe come in §4.3, pressione lunga per selezionare (poi basta un tocco), tiro verso il basso per aggiornare, scorrimento laterale nel calendario per cambiare periodo.
+- **Lettore**: gestione in alto, *Rispondi* e *Inoltra* in basso. Le mail più larghe dello schermo si rimpiccioliscono per starci. Gli allegati si aprono con un tocco, si condividono o si salvano in Download.
+- **Impostazioni** a due livelli: elenco delle sezioni, poi la sezione. In più c'è **Telefono**: avvisi, suoni, limiti di batteria, connessione sempre attiva. Mancano Scorciatoie e Agenti.
+- **Notifiche** con *Già letto · Archivia · Elimina*, divise in canali (posta, eventi, promemoria) da regolare in Android.

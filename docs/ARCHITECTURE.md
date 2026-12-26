@@ -91,7 +91,10 @@ flymail/
 │   │   ├── calendar/             # Google Calendar API, CalDAV, iCalendar, ricorrenze
 │   │   ├── contacts/             # People API, CardDAV, vCard; servizio avatar e miniature
 │   │   ├── mcp/                  # server rmcp, catalogo dei tool, permessi, approvazioni, audit
-│   │   └── link/                 # socket locale tra il sidecar e l'app
+│   │   ├── link/                 # socket locale tra il sidecar e l'app
+│   │   ├── trackpad/             # dita sul trackpad (macOS)
+│   │   └── android/              # ponte verso il codice Kotlin (JNI)
+│   ├── gen/android/              # progetto Android: vedi ANDROID.md
 │   └── src/bin/flymail-mcp.rs    # sidecar stdio ↔ socket locale
 ├── tests/
 │   ├── docker/                   # docker-compose: Dovecot moderno, Dovecot legacy TLS 1.0,
@@ -214,7 +217,7 @@ Idle → Connecting → InitialSync → Incremental ⇄ Waiting(IDLE | timer) �
 
 **Conflitti**: il server è la fonte di verità, *tranne* per gli oggetti con operazioni locali ancora in coda: la sync li salta finché l'operazione non è confermata, poi rilegge lo stato dal server. Per eventi e contatti si usa `ETag`/`If-Match`: su `412 Precondition Failed` si rilegge la versione remota e si riapplicano solo i campi modificati localmente (merge a livello di campo); se lo stesso campo è cambiato su entrambi i lati vince il server e l'utente vede un avviso.
 
-**Invio**: la bozza diventa un'operazione `send` con `not_before = ora + ritardo annullamento` (default 10 s, configurabile 0–30 s). "Annulla invio" cancella l'operazione prima della scadenza. L'**invio programmato** usa lo stesso meccanismo con una data futura (limite: l'app deve essere aperta o nella tray in quel momento; documentato nei limiti noti).
+**Invio**: la bozza diventa un'operazione `send` con `not_before = ora + ritardo annullamento` (default 10 s, configurabile 0–60 s). "Annulla invio" cancella l'operazione prima della scadenza. L'**invio programmato** usa lo stesso meccanismo con una data futura (limite: l'app deve essere aperta o nella tray in quel momento; documentato nei limiti noti).
 
 ### 4.6 `calendar` e `contacts`
 
@@ -260,7 +263,17 @@ Per le fonti 4 e 5 il dominio è quello **registrabile** (Public Suffix List): `
 
 Le immagini vengono decodificate dal crate `image` (sicuro sulla memoria anche con file malformati), ridimensionate a 96×96, ricodificate in WebP senza metadati e salvate in `avatars`. Al frontend arrivano tramite il protocollo interno `flymail-avatar://`, quindi il WebView non contatta mai siti esterni. Lo stesso modulo genera le **miniature degli allegati immagine** (JPEG, PNG, GIF, WebP; HEIC mostra solo l'icona, limite noto).
 
-### 4.9 `mcp` — server per agenti
+### 4.9 Dispositivi uguali
+
+Preferenze, firme, modelli, «Ricorda dopo», regole delle categorie e aspetto degli account sono uguali su ogni dispositivo dell'utente, senza un nostro server: passano da una cartella (**«Flymail Sync»**; in Gmail un'etichetta nascosta) di un account scelto da lui. Il provider vede solo dati cifrati ([SECURITY.md](SECURITY.md#2-gestione-dei-segreti), §2.3).
+
+- **`store::devices`**: ogni cosa condivisa è una riga con chiave, valore JSON, data e dispositivo (`device_records`). Per trovare le modifiche locali si confronta ciò che c'è con ciò che si era visto l'ultima volta, quindi nessun altro punto dell'app deve ricordarsi di segnalarle. Vince la modifica più recente, una chiave alla volta; a parità di data decide l'id del dispositivo.
+- **`mail::devices`**: ogni dispositivo tiene nella cartella **un solo messaggio**, con tutto ciò che sa, e legge quelli degli altri. Nessuno scrive ciò che è di un altro, quindi non servono blocchi. I file dei modelli hanno messaggi propri, riconosciuti dall'impronta.
+- **`src/devices.rs`**: quando scambiare (dopo una modifica, al ritorno in primo piano, ogni tanto) e che cosa aggiornare nell'interfaccia.
+- **Mai condivisi**: password, token, messaggi e bozze (i messaggi sono già sul server), invii programmati, agenti, impostazioni che valgono solo per un computer. Degli account passano nome, colore e server: sull'altro dispositivo resta da fare l'accesso.
+- **Codice QR** (`src/commands/pairing.rs`): dà al telefono in un colpo solo ciò che non può sapere. Si conferma dopo l'accesso all'account.
+
+### 4.10 `mcp` — server per agenti
 
 Riassunto (dettagli in [MCP.md](MCP.md) e [SECURITY.md](SECURITY.md#5-server-mcp)):
 
@@ -270,7 +283,7 @@ Riassunto (dettagli in [MCP.md](MCP.md) e [SECURITY.md](SECURITY.md#5-server-mcp
 - **stdio**: `flymail-mcp` è un *tubo* tra il client e l'app attraverso un **Unix domain socket** (`0600`) o una **named pipe** (`crates/link`); la prima riga è il token. Se l'app è chiusa la avvia con `--background` (nessuna finestra) e attende fino a 10 s.
 - **Tray**: *Apri Flymail · Interrompi tutti gli agenti · Esci da Flymail*. Con *Resta attiva quando chiudi la finestra* l'app continua lì; di norma chiudere la finestra la chiude.
 
-### 4.10 App Tauri e frontend
+### 4.11 App Tauri e frontend
 
 - **IPC**: comandi Tauri tipizzati; i tipi TypeScript vengono **generati** dai tipi Rust con `tauri-specta` (fallback: `ts-rs`), così frontend e backend non divergono. Eventi backend → UI (`mail-changed`, `agent-activity`, `agent-approvals`, `agents-changed`, …) via `tauri::Emitter`.
 - **Stato frontend**: **TanStack Query** per i dati dal backend (cache, invalidazione su evento `mail:changed`), **Zustand** per lo stato puramente UI (selezione, pannelli, composizioni aperte). Liste con **TanStack Virtual**.
@@ -430,3 +443,11 @@ Il dataset sintetico è in `crates/store/src/synthetic.rs` (feature `synthetic`:
 - 2026-12-25 — **Esportazione delle impostazioni** (`store::portable`): preferenze, firme, modelli e regole in un file JSON leggibile. Restano fuori account, segreti e ciò che vale solo su quel computer (calendario predefinito, account silenziati, connessione degli agenti).
 - 2026-12-25 — **Link senza tracciamento**: i parametri noti si tolgono quando il messaggio viene mostrato, pezzo per pezzo e senza riscrivere il resto, perché alcuni link sono firmati.
 - 2026-12-25 — **Limite noto**: i calendari di Google hanno promemoria predefiniti che l'app non legge ancora: per gli eventi che li usano l'avviso arriva 10 minuti prima.
+- 2026-12-26 — **Dispositivi uguali attraverso un account dell'utente**, non un servizio nostro (approvato dall'utente). Scartati: iCloud Drive o Google Drive (altri permessi, non per tutti), un server nostro (costi, fiducia). La cifratura è end-to-end con un codice che l'utente copia o inquadra.
+- 2026-12-26 — **Un messaggio per dispositivo** invece di uno comune: IMAP non ha una scrittura condizionata affidabile ovunque, e due dispositivi che riscrivono lo stesso messaggio si perderebbero le modifiche.
+- 2026-12-26 — **Persone come categoria vera** (richiesta dell'utente): stesso trattamento di Comunicazioni, Notifiche e Newsletter, in blu.
+- 2026-12-26 — **Android con lo stesso frontend**: una variante CSS (`phone:`) e un guscio a parte, non una seconda app. Ciò che i due gusci fanno in comune sta in `features/shell/use-shell.ts`: la prima prova sull'emulatore ha trovato quello del telefono senza gli ascoltatori degli eventi.
+- 2026-12-26 — **Niente Firebase**: le notifiche push richiederebbero un nostro server che legge la posta. Al suo posto controlli periodici o una connessione sempre aperta, a scelta.
+- 2026-12-26 — **Un client OAuth solo, di tipo desktop, anche sul telefono**: il ritorno su loopback funziona anche con il browser di Android e non obbliga a registrare la firma dell'APK nel progetto Google dell'utente.
+- 2026-12-26 — **Niente agenti sul telefono**: Android non ha client MCP locali e chiuderebbe il server appena l'app va in sottofondo.
+- 2026-12-26 — **APK solo per ARM a 64 bit**: è il processore di ogni telefono recente, e il pacchetto resta di circa 43 MB.

@@ -716,6 +716,24 @@ CREATE TABLE category_rules (
 
 La categoria è calcolata **all'arrivo** del messaggio (nella stessa transazione dello scrittore) e salvata in `messages.category` con la sua origine (`category_source`): `user` (spostato a mano) > `rule` > `provider` (categorie Gmail) > `heuristic`. Una nuova regola ricategorizza in background i messaggi esistenti di quel mittente, tranne quelli con origine `user`. L'algoritmo è descritto in [ARCHITECTURE.md §4.7](ARCHITECTURE.md#47-classificatore-smart-inbox).
 
+### 3.12 Dispositivi (migrazione 0008)
+
+```sql
+CREATE TABLE device_state (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE device_records (
+  key    TEXT PRIMARY KEY,      -- 'settings/appearance.theme', 'signature/<uid>', ...
+  value  TEXT,                  -- JSON; NULL = eliminato
+  stamp  INTEGER NOT NULL,      -- quando è cambiato (ms)
+  device TEXT NOT NULL,         -- dove: decide a parità di data
+  local  TEXT,                  -- ciò che c'è qui, come visto l'ultima volta
+  todo   INTEGER NOT NULL DEFAULT 0,   -- non ancora applicato qui
+  hidden INTEGER NOT NULL DEFAULT 0    -- account tolto da questo dispositivo
+) WITHOUT ROWID;
+CREATE TABLE device_files (blob_key TEXT PRIMARY KEY, sha TEXT NOT NULL) WITHOUT ROWID;
+```
+
+`signatures` e `templates` hanno anche un `uid`, uguale su ogni dispositivo.
+
 ## 4. Trigger e invarianti
 
 - Trigger su `message_folders` e `messages.is_read` mantengono `folders.total_count/unread_count`, `threads.unread_count` e `thread_folders`. Durante la sync iniziale i trigger restano attivi ma lo scrittore raggruppa migliaia di righe per transazione; se i benchmark lo mostrano lento, i contatori si ricalcolano a fine batch.
