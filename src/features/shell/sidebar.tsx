@@ -297,11 +297,7 @@ function FolderItem({ folder, account }: { folder: Folder; account?: Account }) 
       <Icon
         className={cn(
           "size-4 shrink-0 transition-colors",
-          active && !account
-            ? folder.role === "drafts"
-              ? "text-drafts"
-              : "text-primary"
-            : "text-muted-foreground",
+          active && !account ? "text-primary" : "text-muted-foreground",
         )}
         strokeWidth={active ? 2.25 : 1.75}
         style={
@@ -313,7 +309,7 @@ function FolderItem({ folder, account }: { folder: Folder; account?: Account }) 
         }
       />
       <span className="min-w-0 flex-1 truncate">{folder.name}</span>
-      {folder.role === "snoozed" && (
+      {(folder.role === "snoozed" || (folder.role === "drafts" && folder.total > 0)) && (
         <span className="text-xs text-muted-foreground tabular">{folder.total}</span>
       )}
       {folder.unread > 0 && (

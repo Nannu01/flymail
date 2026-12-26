@@ -29,7 +29,6 @@ import {
   touches,
   untilText,
 } from "@/features/calendar/time";
-import { useDrafts } from "@/features/compose/data";
 import { CATEGORY_INFO, CATEGORY_ORDER } from "@/features/mail/categories";
 import {
   useAccounts,
@@ -564,7 +563,7 @@ function Coming({
 
 /** Everything else, as numbers: nothing asks for attention by itself. */
 function Counters({ counts }: { counts: ReturnType<typeof useCategoryCounts> }) {
-  const drafts = useDrafts().length;
+  const drafts = useFolders().find((f) => f.key === "all:drafts")?.total ?? 0;
   const go = (category: (typeof CATEGORY_ORDER)[number]) => {
     const mail = useMail.getState();
     mail.setFolder("all:inbox");

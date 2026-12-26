@@ -381,9 +381,11 @@ pub fn folder_ids(conn: &Connection, account: i64) -> Result<FolderIds> {
 pub fn list_folders(conn: &Connection) -> Result<Vec<FolderRow>> {
     let mut stmt = conn.prepare(
         // Gmail counts conversations itself, and what is put off here as still in the inbox.
-        // IMAP counts messages: conversations are counted here.
+        // IMAP counts messages: conversations are counted here. So are the drafts of everybody:
+        // few, all here, and the number must follow the list at once.
         "SELECT f.id, f.account_id, f.remote_id, f.name, f.role, f.color, f.hidden,
-                iif(a.provider = 'gmail', MAX(0, f.total_count - COALESCE(z.total, 0)),
+                iif(a.provider = 'gmail' AND f.role IS NOT 'drafts',
+                    MAX(0, f.total_count - COALESCE(z.total, 0)),
                     (SELECT COUNT(*) FROM thread_folders t WHERE t.folder_id = f.id)),
                 iif(a.provider = 'gmail', MAX(0, f.unread_count - COALESCE(z.unread, 0)),
                     (SELECT COUNT(*) FROM thread_folders t WHERE t.folder_id = f.id AND t.unread))

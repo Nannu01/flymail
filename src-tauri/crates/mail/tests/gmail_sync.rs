@@ -126,6 +126,7 @@ async fn fixture() -> Fixture {
         json!({"labels": [
             {"id": "INBOX", "name": "INBOX", "type": "system"},
             {"id": "SENT", "name": "SENT", "type": "system"},
+            {"id": "DRAFT", "name": "DRAFT", "type": "system"},
             {"id": "UNREAD", "name": "UNREAD", "type": "system"},
             {"id": "CATEGORY_PROMOTIONS", "name": "CATEGORY_PROMOTIONS", "type": "system"},
             {"id": "Label_7", "name": "Università", "type": "user",
@@ -133,7 +134,12 @@ async fn fixture() -> Fixture {
         ]}),
     )
     .await;
-    for (id, total, unread) in [("INBOX", 2, 1), ("SENT", 1, 0), ("Label_7", 1, 0)] {
+    for (id, total, unread) in [
+        ("INBOX", 2, 1),
+        ("SENT", 1, 0),
+        ("DRAFT", 0, 0),
+        ("Label_7", 1, 0),
+    ] {
         mount_json(
             &server,
             &format!("/gmail/v1/users/me/labels/{id}"),
@@ -985,7 +991,16 @@ async fn drafts_follow_gmail_in_both_directions() {
         .expect(1)
         .mount(&f.server)
         .await;
+    let saved = meta("d1", "t9", &["DRAFT"], "me@gmail.com", "Oggetto", t(5));
+    mount_json(&f.server, "/gmail/v1/users/me/messages/d1", saved).await;
     f.sync.drain().await.unwrap();
+    // Listed and counted at once, whatever Gmail said the last time.
+    let count = || async {
+        let folders = f.store.read(repo::list_folders).await.unwrap();
+        let drafts = folders.iter().find(|f| f.role.as_deref() == Some("drafts"));
+        drafts.map(|f| f.total)
+    };
+    assert_eq!(count().await, Some(1));
 
     // Edited on the web: a new message takes the place of the old one.
     Mock::given(method("GET"))
@@ -1029,6 +1044,7 @@ async fn drafts_follow_gmail_in_both_directions() {
     assert!(row.body_html.contains("Testo dal web") && !row.body_html.contains("script"));
     assert!(row.quote_html.contains("vecchio"));
     assert_eq!(row.remote_message_id.as_deref(), Some("d2"));
+    assert_eq!(count().await, Some(1));
 }
 
 #[tokio::test]

@@ -67,6 +67,13 @@ describe("buildFolders", () => {
     expect(folders.find((f) => f.name === "Università")!.color).toBe("#16a766");
   });
 
+  it("counts the drafts of the accounts and those only on this device", () => {
+    const drafts = [folder(15, 1, "drafts", { total: 3 }), folder(25, 2, "drafts", { total: 1 })];
+    const found = buildFolders(accounts, [...rows, ...drafts], 0, [2]);
+    const total = (key: string) => found.find((f) => f.key === key)!.total;
+    expect([total("all:drafts"), total("1:15"), total("2:25")]).toEqual([5, 3, 2]);
+  });
+
   it("always offers a unified inbox, even with no accounts", () => {
     expect(buildFolders([], []).map((f) => f.key)).toEqual(["all:inbox"]);
   });

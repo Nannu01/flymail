@@ -201,6 +201,7 @@ impl GmailSync {
             saved = self.client.save_draft(None, &mime, None).await;
         }
         let saved = saved?;
+        let (old, new) = (draft.remote_message_id.clone(), saved.message.id.clone());
         let gone = self
             .store
             .write(move |tx| {
@@ -214,8 +215,32 @@ impl GmailSync {
             })
             .await?;
         if !gone {
+            // The list and its number follow now, not at the next look at Gmail.
+            if let Err(e) = self.replace_draft_message(old, new).await {
+                tracing::debug!(account, error = %e, "the new draft will be listed later");
+            }
             self.emit(SyncEvent::Drafts { account });
         }
+        Ok(())
+    }
+
+    /// Every save on Gmail is another message in place of the one before.
+    async fn replace_draft_message(
+        &self,
+        old: Option<String>,
+        new: String,
+    ) -> Result<(), SyncError> {
+        let account = self.account;
+        self.download(vec![new.clone()]).await?;
+        if let Some(old) = old.filter(|o| *o != new) {
+            self.store
+                .write(move |tx| {
+                    let threads = repo::delete_message(tx, account, &old)?;
+                    repo::refresh_threads(tx, &threads.into_iter().collect())
+                })
+                .await?;
+        }
+        self.emit(SyncEvent::Changed { account });
         Ok(())
     }
 

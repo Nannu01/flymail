@@ -19,6 +19,7 @@ import { isPhone } from "@/lib/platform";
 import { mustListen } from "@/lib/ready";
 import { api, isTauri } from "@/lib/tauri";
 import { useCalendar } from "@/features/calendar/store";
+import { useDrafts } from "@/features/compose/data";
 import { composeMailto, openDraft, useCompose } from "@/features/compose/store";
 
 import { useMail, type QuickFilter } from "./store";
@@ -111,7 +112,11 @@ export function buildFolders(
   rows: Folder_Serialize[],
   /** Conversations put off with "Ricorda dopo". */
   snoozed = 0,
+  /** The accounts of the drafts that are only on this device, one for each. */
+  unsent: number[] = [],
 ): Folder[] {
+  const here = (r: string, account: number | null) =>
+    r === "drafts" ? unsent.filter((a) => account === null || a === account).length : 0;
   const visible = rows.filter((f) => !f.hidden);
   const role = (f: Folder_Serialize) =>
     (ROLE_ORDER.includes(f.role as FolderRole) ? f.role : "custom") as FolderRole;
@@ -126,7 +131,7 @@ export function buildFolders(
         name: UNIFIED_NAMES[r]!,
         color: null,
         unread: COUNT_UNREAD.includes(r) ? members.reduce((s, f) => s + f.unread, 0) : 0,
-        total: members.reduce((s, f) => s + f.total, 0),
+        total: members.reduce((s, f) => s + f.total, 0) + here(r, null),
         folderIds: members.map((f) => f.id),
       },
     ];
@@ -156,7 +161,7 @@ export function buildFolders(
       name: f.name,
       color: f.color,
       unread: COUNT_UNREAD.includes(role(f)) ? f.unread : 0,
-      total: f.total,
+      total: f.total + here(role(f), a.id),
       folderIds: [f.id],
     }));
   });
@@ -167,7 +172,14 @@ export function useFolders(): Folder[] {
   const { accounts } = useAccounts();
   const q = useQuery({ queryKey: mailKeys.folders, queryFn: api.mail.folders });
   const snoozed = useSnoozed().length;
-  return useMemo(() => buildFolders(accounts, q.data ?? [], snoozed), [accounts, q.data, snoozed]);
+  const drafts = useDrafts();
+  return useMemo(() => {
+    // The others are in the folder already; what is leaving is no longer a draft.
+    const unsent = drafts
+      .filter((d) => !d.synced && (d.state === "editing" || d.state === "failed"))
+      .map((d) => d.accountId);
+    return buildFolders(accounts, q.data ?? [], snoozed, unsent);
+  }, [accounts, q.data, snoozed, drafts]);
 }
 
 const NO_THREADS: BackendThread[] = [];
