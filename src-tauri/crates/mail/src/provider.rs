@@ -1,5 +1,6 @@
 //! One type for the sync of any account: the app does not care which protocol is behind it.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use flymail_store::Store;
@@ -112,6 +113,43 @@ impl Provider {
         match self {
             Self::Gmail(g) => g.open_draft_message(message).await,
             Self::Imap(i) => i.open_draft_message(message).await,
+        }
+    }
+}
+
+impl crate::devices::Shelf for Provider {
+    async fn list(&self) -> Result<Vec<String>, SyncError> {
+        match self {
+            Self::Gmail(g) => g.list().await,
+            Self::Imap(i) => i.list().await,
+        }
+    }
+
+    async fn names(&self, ids: &[String]) -> Result<HashMap<String, String>, SyncError> {
+        match self {
+            Self::Gmail(g) => g.names(ids).await,
+            Self::Imap(i) => i.names(ids).await,
+        }
+    }
+
+    async fn read(&self, id: &str) -> Result<Option<Vec<u8>>, SyncError> {
+        match self {
+            Self::Gmail(g) => g.read(id).await,
+            Self::Imap(i) => i.read(id).await,
+        }
+    }
+
+    async fn add(&self, mime: &[u8]) -> Result<(), SyncError> {
+        match self {
+            Self::Gmail(g) => g.add(mime).await,
+            Self::Imap(i) => i.add(mime).await,
+        }
+    }
+
+    async fn remove(&self, ids: &[String]) -> Result<(), SyncError> {
+        match self {
+            Self::Gmail(g) => g.remove(ids).await,
+            Self::Imap(i) => i.remove(ids).await,
         }
     }
 }

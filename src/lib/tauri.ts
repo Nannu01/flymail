@@ -7,6 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { mockAgents } from "@/features/agents/mock-agents";
 import { mockCompose } from "@/features/compose/mock-compose";
+import { mockDevices } from "@/features/devices/mock-devices";
 import { mockServers } from "@/features/accounts/mock-servers";
 import { mockCalendar } from "@/features/calendar/mock-calendar";
 import { mockContacts } from "@/features/contacts/mock-contacts";
@@ -14,6 +15,8 @@ import { mockMail } from "@/features/mail/mock-backend";
 import {
   commands,
   type Account_Serialize,
+  type AccountElsewhere_Serialize,
+  type DeviceStatus_Serialize,
   type ActivityFilter_Serialize,
   type AgentClient,
   type AgentCall_Serialize,
@@ -572,6 +575,56 @@ export const api = {
     },
     async remove(id: number): Promise<void> {
       if (isTauri) await commands.removeAccount(id);
+    },
+  },
+
+  devices: {
+    async status(): Promise<DeviceStatus_Serialize> {
+      return isTauri ? commands.deviceStatus() : mockDevices.status();
+    },
+    /** Whether other devices already share their data through this account. */
+    async inAccount(account: number): Promise<boolean> {
+      return isTauri ? commands.devicesInAccount(account) : false;
+    },
+    async start(account: number): Promise<void> {
+      if (isTauri) await commands.startDeviceSync(account);
+      else mockDevices.start(account);
+    },
+    async join(code: string): Promise<void> {
+      if (isTauri) await commands.joinDeviceSync(code);
+      else mockDevices.join(code);
+    },
+    /** `everything` empties the shared data too. */
+    async stop(everything: boolean): Promise<void> {
+      if (isTauri) await commands.stopDeviceSync(everything);
+      else mockDevices.stop();
+    },
+    async now(): Promise<void> {
+      if (isTauri) await commands.syncDevicesNow();
+      else mockDevices.now();
+    },
+    async code(): Promise<string> {
+      return isTauri ? commands.deviceCode() : mockDevices.code();
+    },
+    async renew(): Promise<void> {
+      if (isTauri) await commands.renewDeviceCode();
+      else mockDevices.renew();
+    },
+    async rename(name: string): Promise<void> {
+      if (isTauri) await commands.renameDevice(name);
+      else mockDevices.rename(name);
+    },
+    async dismiss(id: string): Promise<void> {
+      if (isTauri) await commands.dismissDevice(id);
+      else mockDevices.dismiss(id);
+    },
+    /** Accounts of the other devices that are not here. */
+    async elsewhere(): Promise<AccountElsewhere_Serialize[]> {
+      return isTauri ? commands.accountsElsewhere() : mockDevices.elsewhere();
+    },
+    async hide(key: string): Promise<void> {
+      if (isTauri) await commands.hideAccountElsewhere(key);
+      else mockDevices.hide(key);
     },
   },
 

@@ -297,6 +297,20 @@ impl GmailSync {
 
     /// Classifies and stores prepared messages.
     pub(super) async fn write_batch(&self, mut prepared: Vec<Prepared>) -> Result<(), SyncError> {
+        // What the user's devices tell each other is not mail.
+        let all = prepared.len();
+        prepared.retain(|p| {
+            !crate::devices::is_ours(
+                &p.record.subject,
+                p.record.from.as_ref(),
+                &self.account_email,
+            )
+        });
+        if prepared.len() < all {
+            self.emit(SyncEvent::Devices {
+                account: self.account,
+            });
+        }
         while !prepared.is_empty() {
             let rest = prepared.split_off(prepared.len().min(BATCH));
             self.write_some(prepared).await?;

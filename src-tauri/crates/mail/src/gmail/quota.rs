@@ -31,6 +31,7 @@ pub mod cost {
     pub const THREAD_TRASH: u32 = 20;
     pub const SEND: u32 = 100;
     pub const DRAFT: u32 = 15;
+    pub const INSERT: u32 = 25;
 }
 
 #[derive(Debug)]

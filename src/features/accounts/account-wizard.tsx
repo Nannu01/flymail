@@ -20,7 +20,7 @@ import { Label } from "@/components/ui/label";
 import { mailKeys, refreshAccounts, useAccounts } from "@/features/mail/data";
 import { useMail } from "@/features/mail/store";
 import type { Account } from "@/features/mail/types";
-import type { CommandError } from "@/lib/bindings";
+import type { AccountElsewhere_Serialize, CommandError } from "@/lib/bindings";
 import { nextFreeColor, type AccountColor } from "@/lib/colors";
 import { api, openExternal } from "@/lib/tauri";
 
@@ -41,26 +41,35 @@ const PROVIDERS = [
 ] as const;
 
 export function AccountWizard() {
-  const { open, reconnect } = useMail((s) => s.wizard);
+  const { open, reconnect, from } = useMail((s) => s.wizard);
   const close = useMail((s) => s.closeWizard);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
       <DialogContent className="sm:max-w-md">
-        {open && <Wizard reconnect={reconnect} onDone={close} />}
+        {open && <Wizard reconnect={reconnect} from={from} onDone={close} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function Wizard({ reconnect, onDone }: { reconnect: number | null; onDone: () => void }) {
+function Wizard({
+  reconnect,
+  from,
+  onDone,
+}: {
+  reconnect: number | null;
+  /** An account another device already has: only the sign-in is missing. */
+  from: AccountElsewhere_Serialize | null;
+  onDone: () => void;
+}) {
   const client = useQueryClient();
   const { accounts } = useAccounts();
   const target = accounts.find((a) => a.id === reconnect) ?? null;
   const google = useQuery({ queryKey: mailKeys.googleClient, queryFn: api.accounts.googleClient });
   const [step, setStep] = useState<Step>(
-    target ? (target.provider === "gmail" ? "signin" : "mail") : "provider",
+    (target ?? from) ? ((target ?? from)?.provider === "gmail" ? "signin" : "mail") : "provider",
   );
-  const [kind, setKind] = useState<MailKind>("imap");
+  const [kind, setKind] = useState<MailKind>(from?.provider === "icloud" ? "icloud" : "imap");
   const [connected, setConnected] = useState<Account | null>(null);
 
   // Reconnecting without a saved client (e.g. after removing it) starts from the client.
@@ -74,6 +83,13 @@ function Wizard({ reconnect, onDone }: { reconnect: number | null; onDone: () =>
       onDone();
       return;
     }
+    if (from) {
+      // Name, color and the rest come from the other device.
+      toast.success(`${from.label} collegato`);
+      void api.devices.now().catch(() => {});
+      onDone();
+      return;
+    }
     setConnected(account);
     setStep("appearance");
   };
@@ -81,7 +97,13 @@ function Wizard({ reconnect, onDone }: { reconnect: number | null; onDone: () =>
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{target ? `Ricollega ${target.label}` : "Aggiungi account"}</DialogTitle>
+        <DialogTitle>
+          {target
+            ? `Ricollega ${target.label}`
+            : from
+              ? `Collega ${from.label}`
+              : "Aggiungi account"}
+        </DialogTitle>
         <DialogDescription>
           {current === "provider" && "Scegli da dove vengono posta, calendari e contatti."}
           {current === "client" && "Il collegamento usa il tuo progetto Google Cloud."}
@@ -116,6 +138,7 @@ function Wizard({ reconnect, onDone }: { reconnect: number | null; onDone: () =>
       {current === "signin" && (
         <SignInStep
           target={target}
+          from={from}
           usedColors={accounts.map((a) => a.color)}
           onConnected={afterConnect}
           onChangeClient={() => setStep("client")}
@@ -127,7 +150,8 @@ function Wizard({ reconnect, onDone }: { reconnect: number | null; onDone: () =>
         ) : (
           <MailConnect
             kind={kind}
-            color={nextFreeColor(accounts.map((a) => a.color))}
+            from={from}
+            color={(from?.color as AccountColor) ?? nextFreeColor(accounts.map((a) => a.color))}
             onConnected={afterConnect}
             onGoogle={toGoogle}
           />
@@ -243,17 +267,19 @@ function ClientStep({ onSaved }: { onSaved: () => void }) {
 
 function SignInStep({
   target,
+  from,
   usedColors,
   onConnected,
   onChangeClient,
 }: {
   target: Account | null;
+  from: AccountElsewhere_Serialize | null;
   usedColors: AccountColor[];
   onConnected: (a: Account) => void;
   onChangeClient: () => void;
 }) {
   const [waiting, setWaiting] = useState(false);
-  const [services, setServices] = useState(target?.services ?? ALL_SERVICES);
+  const [services, setServices] = useState(target?.services ?? from?.services ?? ALL_SERVICES);
   const [error, setError] = useState<string | null>(null);
   const start = async () => {
     setWaiting(true);
@@ -261,8 +287,8 @@ function SignInStep({
     try {
       const a = await api.accounts.connectGoogle(
         target?.id ?? null,
-        "Gmail",
-        nextFreeColor(usedColors),
+        from?.label ?? "Gmail",
+        from?.color ?? nextFreeColor(usedColors),
         services,
       );
       onConnected({ ...a, color: a.color as AccountColor, status: "syncing" });
@@ -301,7 +327,9 @@ function SignInStep({
           <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
             {[
               "Si apre il browser sulla pagina di accesso di Google.",
-              target ? `Entra con ${target.email}.` : "Scegli l'account da collegare.",
+              (target ?? from)
+                ? `Entra con ${(target ?? from)!.email}.`
+                : "Scegli l'account da collegare.",
               "Torna qui: comincio a scaricare subito.",
             ].map((t) => (
               <li key={t} className="flex gap-2">

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-join-device-sync"
+description = "Enables the join_device_sync command without any pre-configured scope."
+commands.allow = ["join_device_sync"]
+
+[[permission]]
+identifier = "deny-join-device-sync"
+description = "Denies the join_device_sync command without any pre-configured scope."
+commands.deny = ["join_device_sync"]

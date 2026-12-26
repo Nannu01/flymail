@@ -3,6 +3,7 @@
 mod agents;
 mod avatars;
 mod commands;
+mod devices;
 mod error;
 mod logs;
 mod navigation;
@@ -147,6 +148,18 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::advanced::export_settings,
         commands::advanced::import_settings,
         commands::advanced::try_notification,
+        commands::devices::device_status,
+        commands::devices::devices_in_account,
+        commands::devices::start_device_sync,
+        commands::devices::join_device_sync,
+        commands::devices::stop_device_sync,
+        commands::devices::sync_devices_now,
+        commands::devices::device_code,
+        commands::devices::renew_device_code,
+        commands::devices::rename_device,
+        commands::devices::dismiss_device,
+        commands::devices::accounts_elsewhere,
+        commands::devices::hide_account_elsewhere,
     ])
 }
 
@@ -200,6 +213,9 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
                 mail.wake(None);
                 mail.pim().focus();
             }
+            if let Some(devices) = state.devices.get() {
+                devices.wake();
+            }
         }
         // Mail and agents go on, if the user wants so.
         tauri::WindowEvent::CloseRequested { api, .. }
@@ -229,7 +245,11 @@ fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.hide();
                 }
-                tauri::async_runtime::block_on(mail.finish_sending());
+                tauri::async_runtime::block_on(async {
+                    if let Some(devices) = app.state::<AppState>().devices.get() {
+                        tokio::join!(mail.finish_sending(), devices.finish());
+                    }
+                });
             }
         }
         // The app opened again, or a click on one of its notifications.
@@ -321,6 +341,7 @@ pub fn run() {
                 hidden: AtomicBool::new(background),
                 agents: std::sync::OnceLock::new(),
                 mail: std::sync::OnceLock::new(),
+                devices: std::sync::OnceLock::new(),
                 notifier: std::sync::OnceLock::new(),
                 pending_auth: std::sync::Mutex::default(),
                 mailto: std::sync::Mutex::default(),
@@ -335,6 +356,9 @@ pub fn run() {
                 let supervisor = sync::Supervisor::new(app.handle().clone(), store.clone());
                 let _ = state.mail.set(supervisor.clone());
                 tauri::async_runtime::spawn(supervisor.clone().run_reminders());
+                let devices = devices::DeviceSync::new(app.handle().clone(), store.clone());
+                let _ = state.devices.set(devices.clone());
+                tauri::async_runtime::spawn(devices.run());
                 tauri::async_runtime::spawn(async move { supervisor.start_all().await });
                 let agents =
                     agents::Agents::new(app.handle().clone(), store.clone(), dir, background);

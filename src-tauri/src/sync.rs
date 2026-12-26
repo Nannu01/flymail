@@ -341,6 +341,11 @@ impl Supervisor {
                 };
                 let _ = app.emit("sync-progress", idle);
             }
+            SyncEvent::Devices { account } => {
+                if let Some(devices) = app.state::<AppState>().devices.get() {
+                    devices.heard(account);
+                }
+            }
             SyncEvent::Drafts { account } => {
                 let _ = app.emit(
                     "drafts-changed",

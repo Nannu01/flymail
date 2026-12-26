@@ -3,6 +3,7 @@
 pub mod api;
 mod bulk;
 pub mod convert;
+mod devices;
 mod outbox;
 pub mod quota;
 pub mod sync;

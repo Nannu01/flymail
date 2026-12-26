@@ -110,6 +110,18 @@ const COMMANDS: &[&str] = &[
     "export_settings",
     "import_settings",
     "try_notification",
+    "device_status",
+    "devices_in_account",
+    "start_device_sync",
+    "join_device_sync",
+    "stop_device_sync",
+    "sync_devices_now",
+    "device_code",
+    "renew_device_code",
+    "rename_device",
+    "dismiss_device",
+    "accounts_elsewhere",
+    "hide_account_elsewhere",
 ];
 
 fn main() {

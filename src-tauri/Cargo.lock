@@ -1828,6 +1828,7 @@ dependencies = [
  "mail-parser",
  "md-5",
  "reqwest",
+ "ring",
  "roxmltree",
  "serde",
  "serde_json",
@@ -1893,12 +1894,14 @@ dependencies = [
 name = "flymail-store"
 version = "0.7.0"
 dependencies = [
+ "base64 0.22.1",
  "criterion",
  "flymail-core",
  "getrandom 0.4.4",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

@@ -30,6 +30,12 @@ impl SecretKey {
         Self("google:client".to_owned())
     }
 
+    /// What seals the data shared between the user's devices (`docs/SECURITY.md` §2.4).
+    #[must_use]
+    pub fn devices() -> Self {
+        Self("devices:key".to_owned())
+    }
+
     /// The single macOS keychain item that holds every other secret (`docs/SECURITY.md` §2.1).
     #[must_use]
     pub fn vault() -> Self {

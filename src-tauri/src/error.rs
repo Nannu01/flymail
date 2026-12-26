@@ -64,6 +64,8 @@ pub enum ErrorKind {
     ClientStillOpen,
     /// Anything else that went wrong while connecting an agent.
     ClientFailed,
+    /// Another of the user's devices made a new code.
+    DevicesCodeChanged,
     /// The operating system refused (a file, the start with the computer).
     System,
 }

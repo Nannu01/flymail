@@ -1092,3 +1092,89 @@ async fn a_trashed_draft_is_found_even_after_gmail_gave_it_a_new_message() {
             .any(|e| matches!(e, SyncEvent::Refused { .. }))
     );
 }
+
+#[tokio::test]
+async fn what_the_devices_say_is_kept_in_a_hidden_label_and_is_not_mail() {
+    use flymail_mail::devices::{Devices, FOLDER, Key, Peer, SUBJECT, Shelf as _};
+
+    let f = fixture().await;
+    Mock::given(method("POST"))
+        .and(path("/gmail/v1/users/me/labels"))
+        .and(wiremock::matchers::body_partial_json(json!({
+            "name": FOLDER, "labelListVisibility": "labelHide", "messageListVisibility": "hide"
+        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"id": "Label_9", "name": FOLDER})),
+        )
+        .expect(1)
+        .mount(&f.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/upload/gmail/v1/users/me/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "s1"})))
+        .expect(1)
+        .mount(&f.server)
+        .await;
+    let key = Key::random(100);
+    let me = Peer {
+        id: "a".into(),
+        name: "Mac".into(),
+        platform: "macos".into(),
+        at: 0,
+    };
+    let mut side = Devices::new(
+        f.store.clone(),
+        key,
+        me,
+        "me@gmail.com".into(),
+        str::to_owned,
+    );
+    side.round(&f.sync).await.unwrap();
+    let sent = f
+        .server
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|r| r.url.path().starts_with("/upload/"))
+        .unwrap();
+    let body = String::from_utf8_lossy(&sent.body).into_owned();
+    assert!(body.contains(r#"{"labelIds":["Label_9"]}"#));
+    let raw = body.split("message/rfc822\r\n\r\n").nth(1).unwrap();
+
+    // Read back as Gmail gives it.
+    mount_json(
+        &f.server,
+        "/gmail/v1/users/me/messages/s1",
+        json!({"raw": URL_SAFE_NO_PAD.encode(raw)}),
+    )
+    .await;
+    let read = f.sync.read("s1").await.unwrap().unwrap();
+    assert!(String::from_utf8_lossy(&read).contains("X-Flymail: state.100."));
+
+    // The history of the mailbox names it too.
+    mount_json(
+        &f.server,
+        "/gmail/v1/users/me/messages",
+        json!({"messages": [{"id": "s2", "threadId": "s2"}, {"id": "m1", "threadId": "m1"}]}),
+    )
+    .await;
+    for (id, from, subject) in [
+        ("s2", "Flymail <me@gmail.com>", SUBJECT),
+        // Someone else cannot hide a message this way.
+        ("m1", "Altri <x@y.it>", SUBJECT),
+    ] {
+        mount_json(
+            &f.server,
+            &format!("/gmail/v1/users/me/messages/{id}"),
+            meta(id, id, &["INBOX"], from, subject, t(1)),
+        )
+        .await;
+    }
+    f.sync.run_once().await.unwrap();
+    f.sync.backfill(false).await.unwrap();
+    assert_eq!(inbox_subjects(&f).await.len(), 1);
+    assert!(f.events.lock().unwrap().contains(&SyncEvent::Devices {
+        account: f.sync.account
+    }));
+}

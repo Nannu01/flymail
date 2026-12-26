@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { DevicesSection } from "@/features/devices/devices-section";
 import { AgentsSection } from "@/features/agents/agents-section";
 import { useMail } from "@/features/mail/store";
 import { AdvancedSection } from "@/features/settings/advanced-section";
@@ -148,6 +149,7 @@ export function SettingsDialog() {
           {section === "appearance" && <AppearanceSection />}
           {section === "home" && <HomeSection />}
           {section === "accounts" && <AccountsSection />}
+          {section === "devices" && <DevicesSection />}
           {section === "inbox" && <InboxSection />}
           {section === "gestures" && <GesturesSection />}
           {section === "compose" && <ComposeSection />}

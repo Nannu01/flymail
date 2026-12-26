@@ -8,6 +8,7 @@ pub mod agents;
 pub mod backup;
 pub mod compose;
 pub mod contacts;
+pub mod devices;
 mod error;
 pub mod imap;
 mod key;

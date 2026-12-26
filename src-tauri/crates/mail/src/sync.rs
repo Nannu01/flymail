@@ -73,6 +73,8 @@ pub enum SyncEvent {
     Idle { account: i64 },
     /// Cached mail changed: lists should reload.
     Changed { account: i64 },
+    /// Another device of the user may have something to say.
+    Devices { account: i64 },
     /// Drafts changed (sent, saved on Gmail, edited on another device).
     Drafts { account: i64 },
     /// A message left.

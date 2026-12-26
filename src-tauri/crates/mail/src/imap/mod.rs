@@ -4,6 +4,7 @@
 //! that use IMAP (`sync`) and downloads the history of the Gmail ones (`gmail::bulk`).
 
 pub mod content;
+mod devices;
 pub mod folders;
 mod outbox;
 pub mod sync;

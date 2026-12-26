@@ -471,6 +471,15 @@ export function useMailEvents() {
               action: { label: "Apri", onClick: () => openTarget(target, known.current) },
             }),
         ),
+        listen("devices-changed", () => {
+          void client.invalidateQueries({ queryKey: ["devices"] });
+        }),
+        // Another device of the user's changed something: read again what is not mail.
+        listen<{ mail: boolean }>("devices-applied", ({ payload }) => {
+          for (const key of [["settings"], ["compose"], ["calendar"], mailKeys.accounts])
+            void client.invalidateQueries({ queryKey: key });
+          if (payload.mail) invalidateMail(client);
+        }),
         listen("drafts-changed", () => useCompose.getState().changed()),
         listen("message-sent", () => {
           useCompose.getState().changed();

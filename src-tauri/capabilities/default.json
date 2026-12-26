@@ -134,6 +134,18 @@
     "allow-rebuild-search-index",
     "allow-export-settings",
     "allow-import-settings",
-    "allow-try-notification"
+    "allow-try-notification",
+    "allow-device-status",
+    "allow-devices-in-account",
+    "allow-start-device-sync",
+    "allow-join-device-sync",
+    "allow-stop-device-sync",
+    "allow-sync-devices-now",
+    "allow-device-code",
+    "allow-renew-device-code",
+    "allow-rename-device",
+    "allow-dismiss-device",
+    "allow-accounts-elsewhere",
+    "allow-hide-account-elsewhere"
   ]
 }

@@ -239,10 +239,60 @@ export const commands = {
 	importSettings: (options?: InvokeOptions) => __TAURI_INVOKE<ImportedSettings | null>("import_settings", undefined, options),
 	/**  Shows a notification, to see that the system lets them through. */
 	tryNotification: (options?: InvokeOptions) => __TAURI_INVOKE<null>("try_notification", undefined, options),
+	deviceStatus: (options?: InvokeOptions) => __TAURI_INVOKE<DeviceStatus_Serialize>("device_status", undefined, options),
+	/**  Whether other devices already share their data through this account. */
+	devicesInAccount: (account: Id, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("devices_in_account", { account }, options),
+	/**  Turns the sync on, with this as the first device. */
+	startDeviceSync: (account: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_device_sync", { account }, options),
+	/**  Joins the other devices with their code. */
+	joinDeviceSync: (code: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("join_device_sync", { code }, options),
+	stopDeviceSync: (everything: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_device_sync", { everything }, options),
+	syncDevicesNow: (options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_devices_now", undefined, options),
+	/**  The code to write on another device: shown only when the user asks for it. */
+	deviceCode: (options?: InvokeOptions) => __TAURI_INVOKE<string>("device_code", undefined, options),
+	/**  Makes a new code: the other devices stay out until they get it. */
+	renewDeviceCode: (options?: InvokeOptions) => __TAURI_INVOKE<null>("renew_device_code", undefined, options),
+	renameDevice: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("rename_device", { name }, options),
+	/**  Forgets a device no longer in use. What it shared stays. */
+	dismissDevice: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("dismiss_device", { id }, options),
+	accountsElsewhere: (options?: InvokeOptions) => __TAURI_INVOKE<AccountElsewhere_Serialize[]>("accounts_elsewhere", undefined, options),
+	/**  Stops proposing an account on this device. */
+	hideAccountElsewhere: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("hide_account_elsewhere", { key }, options),
 };
 
 /* Types */
 export type Account = Account_Serialize | Account_Deserialize;
+
+/**  An account another device has and this one does not. */
+export type AccountElsewhere = AccountElsewhere_Serialize | AccountElsewhere_Deserialize;
+
+/**  An account another device has and this one does not. */
+export type AccountElsewhere_Deserialize = {
+	key: string,
+	/**  `gmail`, `icloud` or `imap`. */
+	provider: string,
+	email: string,
+	displayName: string,
+	label: string,
+	color: string,
+	services: Services,
+	imap?: ServerConfig_Deserialize | null,
+	smtp?: ServerConfig_Deserialize | null,
+};
+
+/**  An account another device has and this one does not. */
+export type AccountElsewhere_Serialize = {
+	key: string,
+	/**  `gmail`, `icloud` or `imap`. */
+	provider: string,
+	email: string,
+	displayName: string,
+	label: string,
+	color: string,
+	services: Services,
+	imap: ServerConfig_Serialize | null,
+	smtp: ServerConfig_Serialize | null,
+};
 
 /**  How a message shows which account it belongs to, in multi-account views. */
 export type AccountIndicator = "stripe" | "dot" | "ring" | "none";
@@ -958,6 +1008,41 @@ export type Details_Serialize = {
 	items: string[],
 };
 
+/**  Why the devices are not talking. */
+export type DeviceProblem = 
+/**  A new code was made on another device: it is needed here too. */
+"codeChanged" | 
+/**  The account that holds the folder is not connected. */
+"accountUnavailable" | 
+/**  The key is no longer in the keychain. */
+"keyMissing" | "failed";
+
+export type DeviceStatus = DeviceStatus_Serialize | DeviceStatus_Deserialize;
+
+export type DeviceStatus_Deserialize = {
+	/**  The account that holds the shared data; `null` when the sync is off. */
+	account?: Id | null,
+	/**  Name of this device. */
+	name: string,
+	others: OtherDevice[],
+	last?: number | null,
+	problem?: DeviceProblem | null,
+	/**  More about the problem, in words. */
+	detail?: string | null,
+};
+
+export type DeviceStatus_Serialize = {
+	/**  The account that holds the shared data; `null` when the sync is off. */
+	account: Id | null,
+	/**  Name of this device. */
+	name: string,
+	others: OtherDevice[],
+	last: number | null,
+	problem: DeviceProblem | null,
+	/**  More about the problem, in words. */
+	detail: string | null,
+};
+
 export type Discovered = Discovered_Serialize | Discovered_Deserialize;
 
 export type Discovered_Deserialize = {
@@ -1128,6 +1213,8 @@ export type ErrorKind =
 "clientStillOpen" | 
 /**  Anything else that went wrong while connecting an agent. */
 "clientFailed" | 
+/**  Another of the user's devices made a new code. */
+"devicesCodeChanged" | 
 /**  The operating system refused (a file, the start with the computer). */
 "system";
 
@@ -1769,6 +1856,15 @@ export type OklchColor = {
 	c: number | null,
 	/**  Hue in degrees, 0..360. */
 	h: number | null,
+};
+
+export type OtherDevice = {
+	id: string,
+	name: string,
+	/**  `macos`, `windows` or `android`. */
+	platform: string,
+	/**  When it last shared something (milliseconds). */
+	at: number,
 };
 
 export type PageCursor = {

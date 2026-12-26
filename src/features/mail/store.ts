@@ -1,6 +1,8 @@
 /** UI state of the mail section (selection, filters, open dialogs). Data lives in `data.ts`. */
 import { create } from "zustand";
 
+import type { AccountElsewhere_Serialize } from "@/lib/bindings";
+
 import type { Category } from "./types";
 
 export type Section = "home" | "mail" | "calendar" | "contacts";
@@ -44,7 +46,7 @@ type MailState = {
   /** The commander (⌘K), and the text it opens with. */
   commander: { open: boolean; text: string };
   /** The add-account wizard; `reconnect` is the account to sign in again. */
-  wizard: { open: boolean; reconnect: number | null };
+  wizard: { open: boolean; reconnect: number | null; from: AccountElsewhere_Serialize | null };
   setSection: (s: Section) => void;
   setFolder: (id: string) => void;
   select: (id: number | null) => void;
@@ -59,7 +61,8 @@ type MailState = {
   setSearch: (text: string | null) => void;
   setSettingsOpen: (open: boolean, section?: string, setting?: string) => void;
   setCommander: (open: boolean, text?: string) => void;
-  openWizard: (reconnect?: number) => void;
+  /** `from` is an account another device has: only its sign-in is missing. */
+  openWizard: (reconnect?: number, from?: AccountElsewhere_Serialize) => void;
   closeWizard: () => void;
 };
 
@@ -82,7 +85,7 @@ export const useMail = create<MailState>((set, get) => ({
   settingsSection: null,
   setting: null,
   commander: { open: false, text: "" },
-  wizard: { open: false, reconnect: null },
+  wizard: { open: false, reconnect: null, from: null },
   setSection: (section) => set({ section }),
   setFolder: (folderId) =>
     set({
@@ -117,6 +120,7 @@ export const useMail = create<MailState>((set, get) => ({
   setSettingsOpen: (settingsOpen, section, setting) =>
     set({ settingsOpen, settingsSection: section ?? null, setting: setting ?? null }),
   setCommander: (open, text = "") => set({ commander: { open, text } }),
-  openWizard: (reconnect) => set({ wizard: { open: true, reconnect: reconnect ?? null } }),
-  closeWizard: () => set({ wizard: { open: false, reconnect: null } }),
+  openWizard: (reconnect, from) =>
+    set({ wizard: { open: true, reconnect: reconnect ?? null, from: from ?? null } }),
+  closeWizard: () => set({ wizard: { open: false, reconnect: null, from: null } }),
 }));

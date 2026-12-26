@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-accounts-elsewhere"
+description = "Enables the accounts_elsewhere command without any pre-configured scope."
+commands.allow = ["accounts_elsewhere"]
+
+[[permission]]
+identifier = "deny-accounts-elsewhere"
+description = "Denies the accounts_elsewhere command without any pre-configured scope."
+commands.deny = ["accounts_elsewhere"]

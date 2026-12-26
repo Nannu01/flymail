@@ -9,6 +9,7 @@ import {
   Info,
   Keyboard,
   LayoutTemplate,
+  MonitorSmartphone,
   Palette,
   PenLine,
   RefreshCw,
@@ -25,6 +26,7 @@ export type SectionId =
   | "appearance"
   | "home"
   | "accounts"
+  | "devices"
   | "inbox"
   | "gestures"
   | "compose"
@@ -44,6 +46,7 @@ export const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
   { id: "appearance", label: "Aspetto", icon: Palette },
   { id: "home", label: "Home", icon: House },
   { id: "accounts", label: "Account", icon: UserRound },
+  { id: "devices", label: "Dispositivi", icon: MonitorSmartphone },
   { id: "inbox", label: "Posta in arrivo", icon: Inbox },
   { id: "gestures", label: "Gesti", icon: Hand },
   { id: "compose", label: "Composizione", icon: PenLine },

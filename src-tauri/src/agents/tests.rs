@@ -156,6 +156,7 @@ impl Test {
             hidden: AtomicBool::new(false),
             agents: std::sync::OnceLock::new(),
             mail: std::sync::OnceLock::new(),
+            devices: std::sync::OnceLock::new(),
             notifier: std::sync::OnceLock::new(),
             pending_auth: Mutex::default(),
             mailto: Mutex::default(),

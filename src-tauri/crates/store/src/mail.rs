@@ -1680,26 +1680,7 @@ pub fn set_thread_category(
                  ON CONFLICT (scope, value) DO UPDATE SET category = ?3, created_at = ?4",
                 params![scope, value, cat, now_ms()],
             )?;
-            let filter = if scope == "domain" {
-                "lower(from_addr) LIKE '%@' || ?1"
-            } else {
-                "lower(from_addr) = ?1"
-            };
-            let reason = format!("rule:{scope}:{value}");
-            let mut stmt = tx.prepare(&format!(
-                "SELECT DISTINCT thread_id FROM messages WHERE {filter}"
-            ))?;
-            threads.extend(
-                stmt.query_map([&value], |r| r.get::<_, i64>(0))?
-                    .collect::<rusqlite::Result<Vec<_>>>()?,
-            );
-            tx.execute(
-                &format!(
-                    "UPDATE messages SET category = ?2, category_source = 'rule', category_reason = ?3
-                     WHERE {filter}"
-                ),
-                params![value, cat, reason],
-            )?;
+            threads.extend(apply_rule(tx, scope, &value, category)?);
         }
         _ => {
             tx.execute(
@@ -1712,6 +1693,34 @@ pub fn set_thread_category(
     }
     refresh_threads(tx, &threads)?;
     Ok(threads.len())
+}
+
+/// Gives the category of a rule to the cached messages it is about. Returns their threads.
+pub(crate) fn apply_rule(
+    tx: &Transaction<'_>,
+    scope: &str,
+    value: &str,
+    category: Category,
+) -> Result<Vec<i64>> {
+    let filter = if scope == "domain" {
+        "lower(from_addr) LIKE '%@' || ?1"
+    } else {
+        "lower(from_addr) = ?1"
+    };
+    let threads = tx
+        .prepare(&format!(
+            "SELECT DISTINCT thread_id FROM messages WHERE {filter}"
+        ))?
+        .query_map([value], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    tx.execute(
+        &format!(
+            "UPDATE messages SET category = ?2, category_source = 'rule', category_reason = ?3
+             WHERE {filter}"
+        ),
+        params![value, category.as_str(), format!("rule:{scope}:{value}")],
+    )?;
+    Ok(threads)
 }
 
 pub fn list_category_rules(conn: &Connection) -> Result<Vec<CategoryRule>> {

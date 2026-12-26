@@ -25,6 +25,8 @@ pub struct AppState {
     pub agents: OnceLock<Arc<crate::agents::Agents>>,
     /// Background sync, started once the database is open.
     pub mail: OnceLock<Arc<crate::sync::Supervisor>>,
+    /// What the user's devices share, started once the database is open.
+    pub devices: OnceLock<Arc<crate::devices::DeviceSync>>,
     /// Native notifications, started once the database is open.
     pub notifier: OnceLock<Arc<crate::notify::Notifier>>,
     /// Cancels the Google consent in progress, if any.

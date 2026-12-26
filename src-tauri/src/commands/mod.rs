@@ -11,6 +11,7 @@ pub mod app;
 pub mod calendar;
 pub mod compose;
 pub mod contacts;
+pub mod devices;
 pub mod mail;
 pub mod servers;
 pub mod settings;

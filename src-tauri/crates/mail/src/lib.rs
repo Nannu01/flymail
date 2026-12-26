@@ -3,6 +3,7 @@
 
 pub mod classify;
 pub mod compose;
+pub mod devices;
 pub mod discover;
 pub mod gmail;
 pub mod headers;

@@ -40,6 +40,15 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Sfondo in tutta l'app", "posta calendario contatti gmail"],
     ["Sfoca lo sfondo", "sfocato nitido"],
   ]),
+  ...of("devices", [
+    ["Tieni uguali i tuoi dispositivi", "sincronizza sincronizzazione telefono computer android"],
+    ["Ho già un codice", "collega unisci dispositivo telefono"],
+    ["Dati condivisi", "sincronizza account cartella"],
+    ["Nome di questo dispositivo", "computer telefono"],
+    ["Collega un altro dispositivo", "codice telefono android"],
+    ["Cambia il codice", "perso rubato sicurezza"],
+    ["Disattiva la sincronizzazione", "spegni"],
+  ]),
   ...of("inbox", [
     ["Messaggi per sezione", "smart inbox quanti"],
     ['Gruppo "Lette" in fondo', "smart inbox già letti"],

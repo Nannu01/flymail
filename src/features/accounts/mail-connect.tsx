@@ -11,6 +11,7 @@ import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Account } from "@/features/mail/types";
+import type { AccountElsewhere_Serialize } from "@/lib/bindings";
 import { mailKeys } from "@/features/mail/data";
 import type { AccountColor } from "@/lib/colors";
 import { api, openExternal } from "@/lib/tauri";
@@ -61,20 +62,22 @@ export function MailReconnect({
 export function MailConnect({
   kind,
   target = null,
-  initial = null,
+  from = null,
+  initial = from?.imap && from.smtp ? { imap: from.imap, smtp: from.smtp } : null,
   color,
   onConnected,
   onGoogle,
 }: {
   kind: MailKind;
   target?: Account | null;
+  from?: AccountElsewhere_Serialize | null;
   initial?: Servers | null;
   color: AccountColor;
   onConnected: (a: Account) => void;
   onGoogle?: () => void;
 }) {
-  const [services, setServices] = useState(target?.services ?? ALL_SERVICES);
-  const [email, setEmail] = useState(target?.email ?? "");
+  const [services, setServices] = useState(target?.services ?? from?.services ?? ALL_SERVICES);
+  const [email, setEmail] = useState(target?.email ?? from?.email ?? "");
   const [password, setPassword] = useState("");
   const [servers, setServers] = useState<Servers | null>(initial);
   const [apple, setApple] = useState(kind === "icloud");
@@ -117,8 +120,8 @@ export function MailConnect({
       const { account, problem: p } = await api.servers.connect({
         account: target?.id ?? null,
         email: email.trim(),
-        displayName: target?.displayName ?? "",
-        label: target?.label ?? (apple ? "iCloud" : ""),
+        displayName: target?.displayName ?? from?.displayName ?? "",
+        label: target?.label ?? from?.label ?? (apple ? "iCloud" : ""),
         color,
         imap: use.imap,
         smtp: use.smtp,

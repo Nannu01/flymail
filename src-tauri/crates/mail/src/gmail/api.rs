@@ -489,6 +489,86 @@ impl GmailClient {
         url
     }
 
+    /// Ids of all the messages with a label.
+    pub async fn labeled(&self, label: &str) -> Result<Vec<String>, GmailError> {
+        let mut ids = Vec::new();
+        let mut page: Option<String> = None;
+        loop {
+            let mut url = self.url("messages");
+            {
+                let mut q = url.query_pairs_mut();
+                q.append_pair("maxResults", "500")
+                    .append_pair("labelIds", label);
+                if let Some(token) = &page {
+                    q.append_pair("pageToken", token);
+                }
+            }
+            let list: MessageList = self.get(url, cost::LIST).await?;
+            ids.extend(list.messages.unwrap_or_default().into_iter().map(|m| m.id));
+            page = list.next_page_token;
+            if page.is_none() {
+                return Ok(ids);
+            }
+        }
+    }
+
+    /// One header of a message.
+    pub async fn message_header(&self, id: &str, name: &str) -> Result<Option<String>, GmailError> {
+        let mut url = self.message_url(id);
+        url.query_pairs_mut()
+            .append_pair("format", "metadata")
+            .append_pair("fields", "id,payload/headers")
+            .append_pair("metadataHeaders", name);
+        let message: Message = self.get(url, cost::GET).await?;
+        Ok(message
+            .payload
+            .and_then(|p| p.header(name).map(str::to_owned)))
+    }
+
+    /// The message as it is, headers included.
+    pub async fn message_raw(&self, id: &str) -> Result<Vec<u8>, GmailError> {
+        #[derive(Deserialize)]
+        struct Raw {
+            raw: String,
+        }
+        let mut url = self.message_url(id);
+        url.query_pairs_mut()
+            .append_pair("format", "raw")
+            .append_pair("fields", "raw");
+        let message: Raw = self.get(url, cost::GET_FULL).await?;
+        decode_base64url(&message.raw)
+    }
+
+    /// Puts a message in the mailbox, already read, with one label only. Nobody receives it.
+    pub async fn insert(&self, mime: &[u8], label: &str) -> Result<(), GmailError> {
+        self.request(
+            Method::POST,
+            self.upload_url("messages"),
+            multipart(&serde_json::json!({ "labelIds": [label] }), mime),
+            cost::INSERT,
+            false,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Creates a label that Gmail does not show. Returns its id.
+    pub async fn create_hidden_label(&self, name: &str) -> Result<String, GmailError> {
+        let json = serde_json::json!({
+            "name": name, "labelListVisibility": "labelHide", "messageListVisibility": "hide"
+        });
+        let body = self
+            .request(
+                Method::POST,
+                self.url("labels"),
+                Payload::Json(json),
+                cost::LABEL_WRITE,
+                false,
+            )
+            .await?;
+        Ok(decode::<Label>(&body)?.id)
+    }
+
     /// Headers and labels, plus the part structure (filenames, sizes, attachment ids) of the
     /// messages that can have attachments: asking for it costs three times as much.
     pub async fn message_metadata(&self, id: &str) -> Result<Message, GmailError> {

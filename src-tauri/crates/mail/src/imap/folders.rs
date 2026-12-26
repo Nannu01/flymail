@@ -140,6 +140,8 @@ pub fn plan(listed: &[Listed]) -> Vec<FolderSpec> {
         .filter(|l| !l.has("\\Noselect") && !l.has("\\NonExistent"))
         // Views over other folders: their messages are already elsewhere.
         .filter(|l| !l.has("\\All") && !l.has("\\Flagged") && !l.has("\\Important"))
+        // Not mail: what the user's devices tell each other.
+        .filter(|l| readable(l, &prefix) != crate::devices::FOLDER)
         .collect();
     let mut out = vec![FolderSpec {
         remote_id: "INBOX".into(),
