@@ -1,6 +1,8 @@
 "use client"
 
 import * as React from "react"
+import { clearOfBars } from "@/lib/insets"
+import { isPhone } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 import { Select as SelectPrimitive } from "radix-ui"
@@ -23,6 +25,40 @@ function SelectValue({
   return <SelectPrimitive.Value data-slot="select-value" {...props} />
 }
 
+/**
+ * On a phone the list closes when the page changes size, and touching its button closes the
+ * keyboard, which does just that: the button waits for the page to settle.
+ */
+function useAfterKeyboard() {
+  const typing = React.useRef(false)
+  if (!isPhone) return {}
+  return {
+    onPointerDownCapture: () => {
+      typing.current =
+        document.activeElement?.matches("input, textarea, [contenteditable='true']") ?? false
+    },
+    onClickCapture: (e: React.MouseEvent<HTMLButtonElement>) => {
+      if (!typing.current) return
+      typing.current = false
+      e.preventDefault()
+      e.stopPropagation()
+      const button = e.currentTarget
+      const settled = () => {
+        clearTimeout(late)
+        window.removeEventListener("resize", soon)
+        button.click()
+      }
+      const soon = () => {
+        clearTimeout(late)
+        late = setTimeout(settled, 80)
+      }
+      // No keyboard on the screen, if there is a real one.
+      let late = setTimeout(settled, 450)
+      window.addEventListener("resize", soon)
+    },
+  }
+}
+
 function SelectTrigger({
   className,
   size = "default",
@@ -31,9 +67,11 @@ function SelectTrigger({
 }: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
   size?: "sm" | "default"
 }) {
+  const afterKeyboard = useAfterKeyboard()
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
+      {...afterKeyboard}
       data-size={size}
       className={cn(
         "flex w-fit items-center justify-between gap-2 rounded-md border border-input bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 data-[placeholder]:text-muted-foreground data-[size=default]:h-9 data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground",
@@ -52,8 +90,9 @@ function SelectTrigger({
 function SelectContent({
   className,
   children,
-  position = "item-aligned",
-  align = "center",
+  // Over its own button it would end up under the clock.
+  position = isPhone ? "popper" : "item-aligned",
+  align = isPhone ? "start" : "center",
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   return (
@@ -68,6 +107,7 @@ function SelectContent({
         )}
         position={position}
         align={align}
+        collisionPadding={clearOfBars()}
         {...props}
       >
         <SelectScrollUpButton />

@@ -111,6 +111,7 @@ const mockPhone: PhoneStatus = {
   notifications: false,
   unrestricted: false,
   alwaysOn: false,
+  every: 5,
   insets: [28, 0, 20, 0],
 };
 const mockSystem: SystemStatus_Serialize = { autostart: false, mailApp: false };
@@ -482,6 +483,10 @@ export const api = {
     async setAlwaysOn(on: boolean): Promise<void> {
       if (isTauri) await commands.setAlwaysOn(on);
       else mockPhone.alwaysOn = on;
+    },
+    async setCheckEvery(minutes: number): Promise<void> {
+      if (isTauri) await commands.setCheckEvery(minutes);
+      else mockPhone.every = minutes;
     },
     async handOver(id: number, share: boolean, force = false): Promise<SaveOutcome> {
       if (isTauri) return commands.handOverAttachment(id, share, force);

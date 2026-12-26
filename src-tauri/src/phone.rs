@@ -12,9 +12,10 @@ use serde_json::json;
 use tauri::{AppHandle, Manager};
 use tokio::sync::oneshot;
 
+use crate::background::{self, Round};
+use crate::navigation;
 use crate::notify::{Notice, Target};
 use crate::state::AppState;
-use crate::{background, navigation};
 
 flymail_android::entry_points!(crate::phone::handle);
 
@@ -105,7 +106,11 @@ pub fn handle(name: &str, input: &str) -> String {
                 let _ = waiting.send(Some(input.to_owned()).filter(|c| !c.is_empty()));
             }
         }
-        "pass" => tauri::async_runtime::block_on(background::pass(input == "history")),
+        "pass" => tauri::async_runtime::block_on(match input {
+            "history" => background::pass(Round::History),
+            "look" => background::pass(Round::Look),
+            _ => background::pass(Round::News),
+        }),
         "leave" => tauri::async_runtime::block_on(background::leave()),
         "alerts" => tauri::async_runtime::block_on(background::alerts()),
         "act" => {

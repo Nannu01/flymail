@@ -26,6 +26,10 @@ use crate::{devices, phone, sync};
 const MINUTE: i64 = 60 * 1000;
 /// Android stops a job after ten minutes.
 const PATIENCE: Duration = Duration::from_secs(8 * 60);
+/// And who is woken by an alarm after one: a look reads the mail for this long at most, and
+/// has a little more to tell what it found.
+const LOOK: Duration = Duration::from_secs(40);
+const TELL: Duration = Duration::from_secs(10);
 /// What the app alive gets to finish a round.
 const LIVE_WAIT: Duration = Duration::from_secs(6);
 /// Longest time to undo a send, and a little more.
@@ -38,6 +42,17 @@ const HORIZON: i64 = 36 * 60 * MINUTE;
 /// Reminders older than this are no use any more.
 const TOO_LATE: i64 = 12 * 60 * MINUTE;
 const ALERTS: &str = "alerts";
+
+/// How much to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Round {
+    /// Only whether there is new mail, in a few seconds.
+    Look,
+    /// Mail, calendars and devices; sends what is waiting.
+    News,
+    /// And goes on downloading the old messages.
+    History,
+}
 
 /// Held by who is working: one at a time.
 static TURN: Mutex<()> = Mutex::const_new(());
@@ -83,16 +98,19 @@ async fn unless_stopped<T>(work: impl Future<Output = T>) -> Option<T> {
     }
 }
 
-/// Looks for news; with `history` it also goes on downloading the old messages.
-pub async fn pass(history: bool) {
+/// Looks for news.
+pub async fn pass(what: Round) {
     if let Some(app) = phone::live() {
         let Some(state) = app.try_state::<AppState>() else {
             return;
         };
         if let Some(mail) = state.mail.get() {
             mail.flush();
-            mail.pim().wake(None, None);
-            mail.refresh(None).await;
+            if what != Round::Look {
+                mail.pim().wake(None, None);
+            }
+            // The news come by themselves even if this does not wait for the end.
+            let _ = tokio::time::timeout(LOOK, mail.refresh(None)).await;
         }
         if let Some(devices) = state.devices.get() {
             devices.wake();
@@ -116,14 +134,15 @@ pub async fn pass(history: bool) {
             return;
         }
     };
-    tracing::info!(
-        accounts = accounts.len(),
-        history,
-        "round in the background"
-    );
-    let rounds = accounts.iter().map(|a| round(&store, a, history));
+    tracing::info!(accounts = accounts.len(), ?what, "round in the background");
+    let rounds = accounts.iter().map(|a| round(&store, a, what));
     let all = futures_util::future::join_all(rounds);
-    if tokio::time::timeout(PATIENCE, all).await.is_err() {
+    let patience = if what == Round::Look {
+        LOOK + TELL
+    } else {
+        PATIENCE
+    };
+    if tokio::time::timeout(patience, all).await.is_err() {
         tracing::info!("round in the background not finished");
     }
     tell(due(&store).await);
@@ -136,7 +155,7 @@ fn tell(notices: impl IntoIterator<Item = Notice>) {
     }
 }
 
-async fn round(store: &Store, account: &AccountRow, history: bool) {
+async fn round(store: &Store, account: &AccountRow, what: Round) {
     let id = account.id;
     let shared = Arc::new(AtomicBool::new(false));
     let events: flymail_mail::sync::EventSink = {
@@ -156,8 +175,11 @@ async fn round(store: &Store, account: &AccountRow, history: bool) {
         }
     };
     if account.services.mail {
-        send(store, &mail.interactive()).await;
-        match news(store, id, &mail).await {
+        // A look may be stopped at any moment: a message could leave twice.
+        if what != Round::Look {
+            send(store, &mail.interactive()).await;
+        }
+        match news(store, id, &mail, what).await {
             Ok(found) => tell(about_mail(store, id, found).await),
             Err(e) if e.needs_reconnect() => {
                 tracing::warn!(account = id, error = %e, "sign-in refused");
@@ -166,13 +188,19 @@ async fn round(store: &Store, account: &AccountRow, history: bool) {
             }
             Err(e) => tracing::info!(account = id, error = %e, "news not read"),
         }
+        if what == Round::Look {
+            return;
+        }
         if let Some(Err(e)) = unless_stopped(devices::once(store, &mail)).await {
             tracing::info!(error = %e.message, "the devices could not talk");
         }
         let _ = unless_stopped(mail.prefetch_bodies(PREFETCH)).await;
     }
+    if what == Round::Look {
+        return;
+    }
     let _ = unless_stopped(pim.calendars_once()).await;
-    if history
+    if what == Round::History
         && account.services.mail
         && let Some(Err(e)) = unless_stopped(mail.backfill(false)).await
     {
@@ -205,6 +233,7 @@ async fn news(
     store: &Store,
     account: i64,
     mail: &flymail_mail::Provider,
+    what: Round,
 ) -> Result<Vec<flymail_store::notify::NewMessage>, SyncError> {
     let everything = store
         .read(flymail_store::settings::load)
@@ -223,10 +252,15 @@ async fn news(
             Ok((floor, known))
         })
         .await?;
-    match unless_stopped(mail.run_once()).await {
+    let time = if what == Round::Look { LOOK } else { PATIENCE };
+    match unless_stopped(tokio::time::timeout(time, mail.run_once())).await {
         None => return Ok(Vec::new()),
-        Some(result) => result?,
-    };
+        Some(Ok(result)) => {
+            result?;
+        }
+        // What arrived in time is told now: next time it would not be new.
+        Some(Err(_)) => tracing::info!(account, "the look took too long"),
+    }
     // An account just added brings years of messages: none of them is news.
     let Some(floor) = floor else {
         return Ok(Vec::new());

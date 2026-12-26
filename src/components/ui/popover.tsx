@@ -1,4 +1,5 @@
 import * as React from "react"
+import { clearOfBars } from "@/lib/insets"
 import { cn } from "@/lib/utils"
 import { Popover as PopoverPrimitive } from "radix-ui"
 
@@ -23,6 +24,7 @@ function PopoverContent({
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
+        collisionPadding={clearOfBars()}
         data-slot="popover-content"
         align={align}
         sideOffset={sideOffset}

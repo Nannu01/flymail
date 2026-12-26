@@ -133,6 +133,12 @@ function ReaderPage() {
   );
 }
 
+/** The Home on the right, where the thumb is; on a computer it is the first. */
+const TABS = [
+  ...SECTIONS.filter((s) => s.id !== "home"),
+  ...SECTIONS.filter((s) => s.id === "home"),
+];
+
 function Sections() {
   const section = useMail((s) => s.section);
   const setSection = useMail((s) => s.setSection);
@@ -144,38 +150,36 @@ function Sections() {
       aria-label="Sezioni"
       className="surface flex shrink-0 border-t pr-[var(--inset-right)] pb-[var(--inset-bottom)] pl-[var(--inset-left)]"
     >
-      {SECTIONS.filter((s) => s.id !== "home" || general.showHome).map(
-        ({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            aria-current={section === id ? "page" : undefined}
-            onClick={() => {
-              // Once more on the same one: back to its beginning.
-              if (id === "mail" && section === "mail") setFolder("all:inbox");
-              else setSection(id);
-            }}
+      {TABS.filter((s) => s.id !== "home" || general.showHome).map(({ id, label, icon: Icon }) => (
+        <button
+          key={id}
+          aria-current={section === id ? "page" : undefined}
+          onClick={() => {
+            // Once more on the same one: back to its beginning.
+            if (id === "mail" && section === "mail") setFolder("all:inbox");
+            else setSection(id);
+          }}
+          className={cn(
+            "flex h-15 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-2xs font-medium text-muted-foreground",
+            section === id && "text-foreground",
+          )}
+        >
+          <span
             className={cn(
-              "flex h-15 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-2xs font-medium text-muted-foreground",
-              section === id && "text-foreground",
+              "relative flex h-7 w-14 items-center justify-center rounded-full transition-colors",
+              section === id && "bg-selection text-primary",
             )}
           >
-            <span
-              className={cn(
-                "relative flex h-7 w-14 items-center justify-center rounded-full transition-colors",
-                section === id && "bg-selection text-primary",
-              )}
-            >
-              <Icon className="size-5" strokeWidth={section === id ? 2.1 : 1.75} />
-              {id === "mail" && unread > 0 && (
-                <span className="absolute top-0 left-7.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground tabular">
-                  {unread > 99 ? "99+" : unread}
-                </span>
-              )}
-            </span>
-            {label}
-          </button>
-        ),
-      )}
+            <Icon className="size-5" strokeWidth={section === id ? 2.1 : 1.75} />
+            {id === "mail" && unread > 0 && (
+              <span className="absolute top-0 left-7.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground tabular">
+                {unread > 99 ? "99+" : unread}
+              </span>
+            )}
+          </span>
+          {label}
+        </button>
+      ))}
     </nav>
   );
 }

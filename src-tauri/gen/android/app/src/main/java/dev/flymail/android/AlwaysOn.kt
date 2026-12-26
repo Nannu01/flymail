@@ -61,6 +61,7 @@ class AlwaysOn : Service() {
         fun set(context: Context, on: Boolean) {
             choices(context).edit().putBoolean(WANTED, on).apply()
             if (on) startIfWanted(context) else context.stopService(service(context))
+            Work.nextLook(context)
         }
 
         fun startIfWanted(context: Context) {

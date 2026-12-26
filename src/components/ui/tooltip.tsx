@@ -1,4 +1,5 @@
 import * as React from "react"
+import { clearOfBars } from "@/lib/insets"
 import { cn } from "@/lib/utils"
 import { Tooltip as TooltipPrimitive } from "radix-ui"
 
@@ -36,6 +37,7 @@ function TooltipContent({
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
+        collisionPadding={clearOfBars()}
         data-slot="tooltip-content"
         sideOffset={sideOffset}
         className={cn(

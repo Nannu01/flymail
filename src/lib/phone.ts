@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
+import { setInsets } from "@/lib/insets";
 import { api, isTauri } from "@/lib/tauri";
 import { useEffectiveTheme } from "@/lib/theme";
 
@@ -54,11 +55,6 @@ export const PHONE_KEY = ["phone"];
 
 export function usePhoneStatus() {
   return useQuery({ queryKey: PHONE_KEY, queryFn: api.phone.status, staleTime: Infinity });
-}
-
-function setInsets(insets: readonly number[]) {
-  for (const [i, side] of ["top", "right", "bottom", "left"].entries())
-    document.documentElement.style.setProperty(`--inset-${side}`, `${insets[i] ?? 0}px`);
 }
 
 /** Once, around the whole app. */

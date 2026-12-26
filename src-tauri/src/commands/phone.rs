@@ -18,6 +18,8 @@ pub struct PhoneStatus {
     pub unrestricted: bool,
     /// The connection stays open also with the app closed.
     pub always_on: bool,
+    /// Minutes between two looks for new mail with the app closed.
+    pub every: u32,
     /// What the clock, the camera and the gesture bar take from the page: top, right, bottom
     /// and left, in CSS pixels.
     pub insets: [i32; 4],
@@ -82,6 +84,23 @@ pub async fn set_always_on(on: bool) -> CommandResult<()> {
     }
     #[cfg(mobile)]
     flymail_android::call("phone.alwaysOn", &serde_json::json!({ "on": on })).map_err(refused)
+}
+
+/// How many minutes pass between two looks for new mail with the app closed.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_check_every(minutes: u32) -> CommandResult<()> {
+    #[cfg(desktop)]
+    {
+        let _ = minutes;
+        Err(no_phone())
+    }
+    #[cfg(mobile)]
+    flymail_android::call(
+        "phone.every",
+        &serde_json::json!({ "minutes": minutes.clamp(1, 24 * 60) }),
+    )
+    .map_err(refused)
 }
 
 /// Reads a QR code with the camera. `null` if the user gave up.

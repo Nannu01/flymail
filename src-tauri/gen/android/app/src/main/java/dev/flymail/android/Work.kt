@@ -27,15 +27,35 @@ import kotlin.concurrent.thread
 object Work {
     private const val WHAT = "what"
     private const val NOTICE = 2
+    private const val EVERY = "every"
+    private const val USUAL = 5
+    /** Android runs repeated work no more often than this: below it there are the alarms. */
+    private const val SYSTEM = 15
+    private const val MINUTE = 60 * 1000L
 
     private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
+    private fun choices(context: Context) =
+        context.getSharedPreferences("phone", Context.MODE_PRIVATE)
+
+    /** Minutes between two looks for news with the app closed, as the user chose. */
+    fun every(context: Context) = choices(context).getInt(EVERY, USUAL)
+
+    fun setEvery(context: Context, minutes: Int) {
+        choices(context).edit().putInt(EVERY, minutes.coerceAtLeast(1)).apply()
+        schedule(context)
+    }
+
     fun schedule(context: Context) {
         val manager = WorkManager.getInstance(context)
+        // The complete round. More often than this there are the short ones of the alarms.
         manager.enqueueUniquePeriodicWork(
             "news",
             ExistingPeriodicWorkPolicy.UPDATE,
-            PeriodicWorkRequestBuilder<Round>(15, TimeUnit.MINUTES)
+            PeriodicWorkRequestBuilder<Round>(
+                    every(context).coerceAtLeast(SYSTEM).toLong(),
+                    TimeUnit.MINUTES,
+                )
                 .setConstraints(online)
                 .setInputData(workDataOf(WHAT to "news"))
                 .build(),
@@ -54,6 +74,38 @@ object Work {
                 .setInputData(workDataOf(WHAT to "history"))
                 .build(),
         )
+        nextLook(context)
+    }
+
+    /**
+     * Sets the alarm of the next short look, one at a time. Also with the phone asleep: Android
+     * leaves the network to who is woken this way, for a few seconds.
+     */
+    fun nextLook(context: Context) {
+        val intent = pending(context, LookReceiver::class.java)
+        val minutes = every(context)
+        if (minutes >= SYSTEM || AlwaysOn.wanted(context)) {
+            context.getSystemService(AlarmManager::class.java).cancel(intent)
+        } else {
+            wake(context, System.currentTimeMillis() + minutes * MINUTE, intent)
+        }
+    }
+
+    private fun pending(context: Context, receiver: Class<out BroadcastReceiver>) =
+        PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, receiver),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    private fun wake(context: Context, at: Long, intent: PendingIntent) {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+        } else {
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+        }
     }
 
     fun passNow(context: Context) = once(context, "now", "news")
@@ -75,21 +127,9 @@ object Work {
     }
 
     fun alarm(context: Context, at: Long?) {
-        val alarms = context.getSystemService(AlarmManager::class.java)
-        val intent =
-            PendingIntent.getBroadcast(
-                context,
-                0,
-                Intent(context, AlarmReceiver::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-        alarms.cancel(intent)
-        if (at == null) return
-        if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
-            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
-        } else {
-            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
-        }
+        val intent = pending(context, AlarmReceiver::class.java)
+        context.getSystemService(AlarmManager::class.java).cancel(intent)
+        if (at != null) wake(context, at, intent)
     }
 
     class Round(context: Context, params: WorkerParameters) : Worker(context, params) {
@@ -129,6 +169,16 @@ fun BroadcastReceiver.inBackground(work: () -> Unit) {
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         inBackground { Native.call("alerts", "") }
+    }
+}
+
+/** Time for a short look at the mail: Rust ends it before Android would. */
+class LookReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        Work.nextLook(context)
+        // In front the connections are open already.
+        if (MainActivity.inFront) return
+        inBackground { Native.call("pass", "look") }
     }
 }
 

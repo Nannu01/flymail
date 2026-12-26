@@ -48,6 +48,7 @@ object Host {
             "phone.status" -> Phone.status(app)
             "phone.ask" -> done { Phone.ask(MainActivity.need(), ask.getString("what")) }
             "phone.alwaysOn" -> done { AlwaysOn.set(app, ask.getBoolean("on")) }
+            "phone.every" -> done { Work.setEvery(app, ask.getInt("minutes")) }
             else -> throw IllegalArgumentException("unknown request $name")
         }
     }

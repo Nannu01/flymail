@@ -161,6 +161,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::phone::phone_status,
         commands::phone::ask_phone,
         commands::phone::set_always_on,
+        commands::phone::set_check_every,
         commands::phone::hand_over_attachment,
         commands::phone::view_saved,
         commands::phone::take_shared_file,

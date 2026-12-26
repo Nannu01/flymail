@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-check-every"
+description = "Enables the set_check_every command without any pre-configured scope."
+commands.allow = ["set_check_every"]
+
+[[permission]]
+identifier = "deny-set-check-every"
+description = "Denies the set_check_every command without any pre-configured scope."
+commands.deny = ["set_check_every"]

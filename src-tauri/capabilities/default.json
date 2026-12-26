@@ -141,6 +141,7 @@
     "allow-phone-status",
     "allow-ask-phone",
     "allow-set-always-on",
+    "allow-set-check-every",
     "allow-hand-over-attachment",
     "allow-view-saved",
     "allow-take-shared-file",
