@@ -242,7 +242,8 @@ Aggiunti su richiesta dell'utente: collegamento guidato con Claude, niente limit
 
 1. Prove con gli account veri e con Claude, seguendo i criteri ◐ di ogni fase.
 2. Android su un telefono vero, e lo scambio tra due dispositivi.
-3. Se l'app viene distribuita ad altri: firma e notarizzazione Apple, e la scelta di una licenza.
+3. Sostituire `chrono` e `chrono-tz`, non più mantenute (`cargo audit`: nessuna vulnerabilità nota).
+4. Se l'app viene distribuita ad altri: firma e notarizzazione Apple, e la scelta di una licenza.
 
 ---
 
