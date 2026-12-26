@@ -31,8 +31,8 @@ Il codice porta il codice di sincronizzazione, il client Google e il token degli
 
 Android decide quando un'app può lavorare. Flymail offre tre livelli, in _Impostazioni → Telefono_:
 
-- **Di norma**: un controllo circa ogni 15 minuti (`WorkManager`). Con il telefono fermo a lungo Android può ritardarlo anche di ore.
-- **Senza limiti di batteria**: il telefono fermo non blocca più i controlli.
+- **Di norma**: un controllo ogni 5 minuti, senza notifiche fisse. L'intervallo si sceglie, da 1 minuto a un'ora. `WorkManager` non scende sotto i 15 minuti: per intervalli più brevi una sveglia (`LookReceiver`) fa un controllo di pochi secondi della sola posta, e il giro completo (invii, calendari, dispositivi) resta ogni 15. Le sveglie suonano anche con il telefono fermo, ma lì Android concede la rete per pochi secondi: su una connessione lenta un controllo può andare a vuoto.
+- **Senza limiti di batteria**: anche con il telefono fermo la rete resta disponibile. Consigliato con gli intervalli brevi.
 - **Connessione sempre attiva**: un servizio in primo piano tiene aperta la connessione e la posta arriva in pochi secondi. Android pretende una notifica fissa, e la batteria ne risente un poco.
 
 Promemoria degli eventi e «Ricorda dopo» usano sveglie esatte, quindi arrivano puntuali in ogni caso. Un messaggio in attesa di partire (_annulla invio_) parte anche se si esce subito dall'app.
@@ -48,7 +48,7 @@ Promemoria degli eventi e «Ricorda dopo» usano sveglie esatte, quindi arrivano
   | `MainActivity`, `Phone` | finestra, tasto indietro, barre di sistema, fotocamera, permessi |
   | `Secrets` | segreti cifrati con una chiave del Keystore |
   | `Notices`, `ActReceiver` | notifiche e loro pulsanti |
-  | `Work`, `AlarmReceiver`, `StartReceiver`, `AlwaysOn` | lavoro in sottofondo, sveglie, riavvio |
+  | `Work`, `LookReceiver`, `AlarmReceiver`, `StartReceiver`, `AlwaysOn` | lavoro in sottofondo, sveglie, riavvio |
   | `Files` | allegati: salvare in Download, aprire, condividere |
 
 - **`crates/android`**: il ponte da Rust a `Host` (JNI), con JSON in entrata e in uscita.

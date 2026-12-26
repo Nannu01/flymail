@@ -119,7 +119,7 @@ In fondo alla barra: stato di sync, indicatore agente, **Impostazioni**.
 
 ### 3.2 Barra laterale (isola sinistra)
 
-- **Larga** (232 px): sezioni in alto, pulsante **Scrivi**, poi per la Posta: *Posta unificata* (In arrivo, Speciali, Bozze, Inviati, Archivio, Cestino), quindi ogni account con il suo **colore e nome**, cartelle/etichette e contatori. Badge "Legacy" sugli account in modalità compatibilità.
+- **Larga** (232 px): sezioni in alto, pulsante **Scrivi**, poi per la Posta: *Posta unificata* (In arrivo, Speciali, Bozze, Inviati, Archivio, Cestino), quindi ogni account con il suo **colore e nome**, cartelle/etichette e contatori. La cartella aperta prende il colore d'accento nella posta unificata e quello dell'account nelle sue; il rosa delle Bozze vale nella Home e altrove, non qui. Accanto a Bozze c'è quante sono: quelle sul server più quelle non ancora salvate lì. Badge "Legacy" sugli account in modalità compatibilità.
 - **Comprimibile in sole icone** (88 px: su macOS 26 il semaforo occupa 59 px e resta centrato nella colonna, a circa 14 px dai due bordi) con `Mod \`, con il pulsante in cima o trascinando il bordo. In modalità icone: sezioni, Scrivi, In arrivo unificata, un'icona per account (cerchio con il colore e l'iniziale del nome, contatore come badge), Impostazioni. Tooltip con il nome completo.
 - L'icona della cartella aperta prende il **colore d'accento** nella posta unificata e il **colore dell'account** nelle sue cartelle. Gli account si aggiungono da *Impostazioni → Account*, non dalla barra.
 - Accanto al nome di ogni account c'è la sua **immagine**: quella del profilo di Google o iCloud, un'icona, una foto scelta dall'utente o l'iniziale (*Impostazioni → Account*). Il bordo resta nel colore dell'account.
@@ -503,11 +503,11 @@ Una finestra al centro, come in Spark: si scrive che cosa si vuole fare e `Invio
 
 Stessi token, componenti e testi del computer; cambia la disposizione. Le regole stanno nella variante `phone:` e nel guscio `features/phone`.
 
-- **Una schermata alla volta**. In basso le sezioni (Home, Posta con il numero dei non letti, Calendario, Contatti); in alto il titolo e le azioni; un pulsante flottante per ciò che si crea lì (messaggio, evento, contatto). Cartelle, account, calendari e rubriche nel **menu laterale**, con lo stato e le Impostazioni in fondo.
+- **Una schermata alla volta**. In basso le sezioni (Posta con il numero dei non letti, Calendario, Contatti e, a destra, Home); in alto il titolo e le azioni; un pulsante flottante per ciò che si crea lì (messaggio, evento, contatto). Cartelle, account, calendari e rubriche nel **menu laterale**, con lo stato e le Impostazioni in fondo.
 - **Indietro** (gesto o tasto) chiude ciò che è aperto sopra: finestra, compositore, lettore, selezione, ricerca; poi torna alla sezione iniziale e infine esce.
-- **Bordi**: si disegna sotto le barre di sistema e si rispettano i margini comunicati da Android. La pagina finisce dove comincia la tastiera.
+- **Bordi**: si disegna sotto le barre di sistema e si rispettano i margini comunicati da Android, anche per menu ed elenchi a comparsa (`src/lib/insets.ts`). La pagina finisce dove comincia la tastiera.
 - **Misure**: elementi toccabili di almeno 40 px, testo e spazi un po' più grandi, su cui agisce ancora *Dimensione del testo*.
 - **Gesti**: scorrimento delle righe come in §4.3, pressione lunga per selezionare (poi basta un tocco), tiro verso il basso per aggiornare, scorrimento laterale nel calendario per cambiare periodo.
 - **Lettore**: gestione in alto, *Rispondi* e *Inoltra* in basso. Le mail più larghe dello schermo si rimpiccioliscono per starci. Gli allegati si aprono con un tocco, si condividono o si salvano in Download.
-- **Impostazioni** a due livelli: elenco delle sezioni, poi la sezione. In più c'è **Telefono**: avvisi, suoni, limiti di batteria, connessione sempre attiva. Mancano Scorciatoie e Agenti.
+- **Impostazioni** a due livelli: elenco delle sezioni, poi la sezione. In più c'è **Telefono**: avvisi, suoni, limiti di batteria, ogni quanto controllare la posta, connessione sempre attiva. Mancano Scorciatoie e Agenti.
 - **Notifiche** con *Già letto · Archivia · Elimina*, divise in canali (posta, eventi, promemoria) da regolare in Android.

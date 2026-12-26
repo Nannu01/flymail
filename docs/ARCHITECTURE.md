@@ -451,3 +451,6 @@ Il dataset sintetico è in `crates/store/src/synthetic.rs` (feature `synthetic`:
 - 2026-12-26 — **Un client OAuth solo, di tipo desktop, anche sul telefono**: il ritorno su loopback funziona anche con il browser di Android e non obbliga a registrare la firma dell'APK nel progetto Google dell'utente.
 - 2026-12-26 — **Niente agenti sul telefono**: Android non ha client MCP locali e chiuderebbe il server appena l'app va in sottofondo.
 - 2026-12-26 — **APK solo per ARM a 64 bit**: è il processore di ogni telefono recente, e il pacchetto resta di circa 43 MB.
+- 2026-12-26 — Android: tra un giro di `WorkManager` (minimo 15 minuti) e l'altro, una sveglia esatta controlla solo la posta (predefinito 5 minuti) — niente notifica fissa e avviso entro l'intervallo scelto; un servizio in primo piano resta per chi vuole la posta subito.
+- 2026-12-26 — Bozze: il numero è quello delle bozze sul server più quelle non ancora salvate lì — così è uguale su ogni dispositivo e non dipende da dove è stata scritta la bozza.
+- 2026-12-26 — Tracciatori: nel dubbio un'immagine non è un tracciatore, e il blocco si può spegnere — toglierne una vera rovina il messaggio, e chi ha scelto *Carica sempre* l'ha già accettato.
