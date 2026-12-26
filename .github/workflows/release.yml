@@ -1,7 +1,7 @@
 name: Release
 
-# scripts/release-mac.sh --push builds and signs the Mac app on the developer's computer,
-# uploads it to refs/release-assets/vX.Y.Z and pushes the new version to main. That starts
+# scripts/release-mac.sh --push builds and signs the Mac and the Android app on the developer's
+# computer, uploads them to refs/release-assets/vX.Y.Z and pushes the new version to main. That starts
 # this workflow, which builds Windows, attaches everything with latest.json to a GitHub
 # release, then publishes it and creates the tag. The app finds it through the API
 # (docs/SECURITY.md §7). Only the build runs here: tests run before pushing.
@@ -80,7 +80,7 @@ jobs:
             exit 1
           fi
           echo "release_id=$id" >> "$GITHUB_OUTPUT"
-      - name: Attach the Mac app built with scripts/release-mac.sh
+      - name: Attach the apps built with scripts/release-mac.sh
         if: steps.create.outputs.release_id != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -89,7 +89,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! git fetch --quiet origin "refs/release-assets/$TAG"; then
-            echo "::error::no Mac app for $TAG: run scripts/release-mac.sh --push"
+            echo "::error::no apps for $TAG: run scripts/release-mac.sh --push"
             exit 1
           fi
           git cat-file commit FETCH_HEAD > /dev/null
@@ -97,12 +97,12 @@ jobs:
           # Built from this very code: only the workflow and the documents may be newer.
           git diff --quiet "$source" "$GITHUB_SHA" -- \
             src src-tauri index.html vite.config.ts package.json pnpm-lock.yaml || {
-            echo "::error::the Mac app was built from other code ($source)"
+            echo "::error::the apps were built from other code ($source)"
             exit 1
           }
-          mkdir "$RUNNER_TEMP/mac"
-          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/mac"
-          for f in "$RUNNER_TEMP"/mac/*; do
+          mkdir "$RUNNER_TEMP/built"
+          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/built"
+          for f in "$RUNNER_TEMP"/built/*; do
             curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" \
               -H "Content-Type: application/octet-stream" --data-binary "@$f" -o /dev/null \
               "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$(basename "$f")"
@@ -156,7 +156,7 @@ jobs:
         with:
           releaseId: ${{ needs.create.outputs.release_id }}
           args: --target ${{ env.TARGET }} -- --locked
-          # Written by the publish job, with the Mac app too.
+          # Written by the publish job, with the other apps too.
           includeUpdaterJson: false
 
       # The only time the Windows app is started before users get it. It creates an empty
@@ -205,6 +205,7 @@ jobs:
           }
           entry darwin-aarch64 _aarch64.app.tar.gz > platforms.json
           entry windows-x86_64 _x64-setup.exe >> platforms.json
+          entry android-aarch64 _android.apk >> platforms.json
           jq -s --arg version "${TAG#v}" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{$version, notes: "", pub_date: $date, platforms: add}' platforms.json > latest.json
           jq '.platforms | map_values(.url)' latest.json
@@ -213,5 +214,5 @@ jobs:
           set -euo pipefail
           gh release upload "$TAG" latest.json -R "$GITHUB_REPOSITORY"
           gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
-      - name: Forget the uploaded Mac app
+      - name: Forget the uploaded apps
         run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/release-assets/$TAG" || true

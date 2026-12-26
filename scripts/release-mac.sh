@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds, signs and checks the Mac app (Apple Silicon) here, without waiting for GitHub.
 #   scripts/release-mac.sh           only builds, to try the result
-#   scripts/release-mac.sh --push    also uploads it, then pushes main: GitHub builds the
-#                                    Windows installer and publishes both (release.yml)
+#   scripts/release-mac.sh --push    also builds the Android app (release-android.sh), uploads
+#                                    both, then pushes main: GitHub builds the Windows
+#                                    installer and publishes everything (release.yml)
 # The keys are those of scripts/create-signing-keys.sh. They are used in a keychain of their
 # own, deleted at the end: the user's one is not read or changed.
 set -euo pipefail
@@ -101,10 +102,16 @@ if ! $push; then
   exit 0
 fi
 
+scripts/release-android.sh
+apk="$root/src-tauri/target/release-android/$tag/Flymail_${version}_android.apk"
+[ -s "$apk" ] && [ -s "$apk.sig" ] || fail "manca il pacchetto Android"
+# What was built is what is in the history.
+[ -z "$(git status --porcelain --untracked-files=no)" ] || fail "la compilazione ha cambiato dei file"
+
 # The files travel with git, which is already signed in, on a reference of their own: it is
 # not a branch, nobody downloads it with the project, and release.yml deletes it.
 step "Carico i pacchetti per $tag"
-tree="$(for f in "$dmg" "$package" "$package.sig"; do
+tree="$(for f in "$dmg" "$package" "$package.sig" "$apk" "$apk.sig"; do
   printf '100644 blob %s\t%s\n' "$(git hash-object -w "$f")" "$(basename "$f")"
 done | git mktree)"
 commit="$(git commit-tree "$tree" -m "$(git rev-parse HEAD)")"

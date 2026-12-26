@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Creates the two signing identities used by release builds (docs/SECURITY.md §7):
+# Creates the three signing identities used by release builds (docs/SECURITY.md §7):
 #   1. the minisign key that signs update packages (the app only installs what it verifies);
 #   2. a code-signing certificate for macOS, so the keychain keeps trusting the app after
-#      every update.
+#      every update;
+#   3. the key of the Android app: Android accepts an update only from who signed the first.
 # Everything goes to ~/.flymail-signing (mode 700). Passwords are random and never printed.
 # Existing keys are never overwritten: losing the update key means users must reinstall.
 set -euo pipefail
@@ -54,6 +55,23 @@ EOF
   echo "• Creato il certificato di firma macOS \"Flymail Code Signing\" (valido 10 anni)."
 fi
 
+# Any Java will do: that of Android Studio is there if the app can be built.
+KEYTOOL="${FLYMAIL_JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}/bin/keytool"
+if [[ -f "$DIR/android.keystore" ]]; then
+  echo "• Chiave dell'app Android già presente: non la tocco."
+elif [[ -x "$KEYTOOL" ]]; then
+  ANDROID_PASSWORD="$($OPENSSL rand -base64 32 | tr -d '\n')"
+  export ANDROID_PASSWORD
+  "$KEYTOOL" -genkeypair -storetype PKCS12 -keystore "$DIR/android.keystore" -alias flymail \
+    -keyalg RSA -keysize 4096 -validity 18250 -dname "CN=Flymail" \
+    -storepass:env ANDROID_PASSWORD > /dev/null 2>&1
+  printf '%s' "$ANDROID_PASSWORD" > "$DIR/android.keystore.password"
+  unset ANDROID_PASSWORD
+  echo "• Creata la chiave dell'app Android (valida 50 anni)."
+else
+  echo "• Senza Android Studio non creo la chiave dell'app Android."
+fi
+
 chmod 600 "$DIR"/*
 cat <<EOF
 
@@ -67,5 +85,6 @@ Segreti da creare su GitHub (repo → Settings → Secrets and variables → Act
   MACOS_CERTIFICATE_PASSWORD          contenuto di $DIR/macos-signing.p12.password
 
 Conserva una copia della cartella $DIR anche nel tuo gestore di password:
-senza la chiave degli aggiornamenti le versioni installate non accettano più aggiornamenti.
+senza la chiave degli aggiornamenti le versioni installate non accettano più aggiornamenti,
+e senza android.keystore il telefono non accetta più nuove versioni dell'app.
 EOF
