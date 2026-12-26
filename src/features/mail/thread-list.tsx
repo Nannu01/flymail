@@ -185,7 +185,7 @@ export function ThreadList() {
   return (
     <section
       aria-label={folder?.name ?? "Messaggi"}
-      className="flex h-full min-w-0 flex-col overflow-hidden rounded-island border bg-island shadow-island"
+      className="flex h-full min-w-0 flex-col overflow-hidden rounded-island border surface shadow-island"
     >
       {checkedCount > 0 && <BulkBar role={role} />}
       <header

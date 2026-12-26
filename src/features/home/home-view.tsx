@@ -11,7 +11,7 @@ import {
   Star,
   Video,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { SenderAvatar } from "@/components/mail/sender-avatar";
 import { Button } from "@/components/ui/button";
@@ -58,6 +58,10 @@ import { greeting, momentOf, summary } from "./greeting";
 const DATE = new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeric", month: "long" });
 /** How far the calendar looks. */
 const DAYS_AHEAD = 7;
+/** The same, when the sections have no limit. */
+const DAYS_FAR = 90;
+/** Without a limit the lists grow by this much, as they scroll. */
+const PAGE = 40;
 
 function openThread(t: ThreadSummary, folder: string) {
   const mail = useMail.getState();
@@ -73,20 +77,28 @@ export function HomeSection() {
   const inbox = folders.find((f) => f.key === "all:inbox");
   const { home, shortcuts } = useSettings();
   const theme = useEffectiveTheme();
-  const { rows } = home;
+  const endless = home.rows === 0;
+  // How many of each card, so far.
+  const [grown, setGrown] = useState<Partial<Record<HomeCard, number>>>({});
+  const limit = (c: HomeCard) => (endless ? (grown[c] ?? PAGE) : home.rows);
+  const more = (c: HomeCard, shown: number) =>
+    endless && shown >= limit(c)
+      ? () => setGrown((g) => ({ ...g, [c]: (g[c] ?? PAGE) + PAGE }))
+      : undefined;
+  const days = endless ? DAYS_FAR : DAYS_AHEAD;
   const counts = useCategoryCounts(inbox);
-  const people = useCategoryThreads(inbox, home.unread, "unread", rows);
-  const read = useCategoryThreads(inbox, home.unread, "read", rows);
+  const people = useCategoryThreads(inbox, home.unread, "unread", limit("mail"));
+  const read = useCategoryThreads(inbox, home.read ? home.unread : [], "read", limit("mail"));
   const starredFolder = folders.find((f) => f.key === "all:starred");
-  const starred = useSectionThreads(starredFolder, null, "all", rows);
+  const starred = useSectionThreads(starredFolder, null, "all", limit("starred"));
   const waiting = useSnoozed();
   const reminders = useMemo(
     () =>
       waiting
         .map(toSummary)
         .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0))
-        .slice(0, rows),
-    [waiting, rows],
+        .slice(0, endless ? undefined : home.rows),
+    [waiting, endless, home.rows],
   );
   const unread =
     counts.size > 0
@@ -97,7 +109,7 @@ export function HomeSection() {
   const setFolder = useMail((s) => s.setFolder);
   const openSettings = useMail((s) => s.setSettingsOpen);
   const today = startOfDay(now).getTime();
-  const { events } = useEvents(new Date(today), addDays(new Date(today), DAYS_AHEAD - 1));
+  const { events } = useEvents(new Date(today), addDays(new Date(today), days - 1));
   const coming = useMemo(() => events.filter((e) => e.allDay || e.end > now), [events, now]);
   const later = coming.filter((e) => !e.allDay && touches(e, new Date(today)));
 
@@ -111,20 +123,32 @@ export function HomeSection() {
   };
   const card = (c: HomeCard) => {
     switch (c) {
-      case "mail":
+      case "mail": {
+        const old = read.slice(0, Math.max(0, limit(c) - people.length));
         return (
           <Messages
             key={c}
             threads={people}
-            read={read.slice(0, Math.max(0, rows - people.length))}
+            read={old}
+            onEnd={more(c, people.length + old.length)}
             onlyPeople={home.unread.length === 1 && home.unread[0] === "people"}
             inbox={mailAccounts.length > 1 ? "Inbox unificata" : "Posta in arrivo"}
           />
         );
+      }
       case "calendar":
-        return <Coming key={c} events={coming} now={now} rows={rows} />;
+        return (
+          <Coming
+            key={c}
+            events={coming}
+            now={now}
+            rows={limit(c)}
+            days={days}
+            onEnd={more(c, coming.length)}
+          />
+        );
       case "starred":
-        return <Starred key={c} threads={starred} />;
+        return <Starred key={c} threads={starred} onEnd={more(c, starred.length)} />;
       case "reminders":
         return <Reminders key={c} threads={reminders} />;
       case "counters":
@@ -140,9 +164,13 @@ export function HomeSection() {
   return (
     <section
       aria-label="Home"
-      className="group/home relative h-full overflow-hidden rounded-island border shadow-island"
+      className={cn(
+        "group/home relative h-full overflow-hidden rounded-island",
+        // Otherwise the backdrop is already behind the whole window.
+        !home.everywhere && "border shadow-island",
+      )}
     >
-      <Backdrop id={home[theme]} theme={theme} moment={momentOf(now)} />
+      {!home.everywhere && <Backdrop id={home[theme]} theme={theme} moment={momentOf(now)} />}
       <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-12" />
       <Button
         variant="ghost"
@@ -202,14 +230,14 @@ export function HomeSection() {
                 shown.length > 1 &&
                 shown.length % 2 === 1 &&
                 "@2xl:[&>:first-child]:row-span-2",
-              side &&
-                "@2xl:auto-rows-[minmax(0,1fr)] @2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @2xl:items-start",
+              side && "@2xl:auto-rows-[minmax(0,1fr)] @2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]",
             )}
           >
             {side ? (
               <>
                 {shown.slice(0, 1).map(card)}
-                <div className="contents @2xl:grid @2xl:max-h-full @2xl:min-h-0 @2xl:auto-rows-[minmax(0,max-content)] @2xl:gap-4">
+                {/* Together as tall as the first: short ones grow, long ones scroll. */}
+                <div className="contents @2xl:grid @2xl:min-h-0 @2xl:auto-rows-[minmax(0,auto)] @2xl:gap-4">
                   {shown.slice(1).map(card)}
                 </div>
               </>
@@ -229,12 +257,15 @@ function Card({
   icon: Icon,
   tone = "text-primary",
   action,
+  onEnd,
   children,
 }: {
   title: string;
   icon: typeof Inbox;
   tone?: string;
   action?: React.ReactNode;
+  /** There is more: called when the end is near. */
+  onEnd?: () => void;
   children: React.ReactNode;
 }) {
   return (
@@ -250,6 +281,10 @@ function Card({
       <div
         // With the keyboard too, when there is nothing to stop on.
         tabIndex={-1}
+        onScroll={(e) => {
+          const { scrollTop, clientHeight, scrollHeight } = e.currentTarget;
+          if (scrollHeight - scrollTop - clientHeight < 600) onEnd?.();
+        }}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
       >
         {children}
@@ -324,7 +359,7 @@ function MailRow({
             <span className={cn("min-w-0 flex-1 truncate text-sm", t.unread && "font-semibold")}>
               {from.name}
             </span>
-            {category && t.category !== "people" && (
+            {category && (
               <Icon
                 role="img"
                 aria-label={label}
@@ -357,14 +392,17 @@ function Messages({
   read,
   onlyPeople,
   inbox,
+  onEnd,
 }: {
   threads: ThreadSummary[];
   read: ThreadSummary[];
   onlyPeople: boolean;
   inbox: string;
+  onEnd?: () => void;
 }) {
   return (
     <Card
+      onEnd={onEnd}
       icon={Inbox}
       title="Da leggere"
       action={<More onClick={goTo("all:inbox")}>Vai a {inbox}</More>}
@@ -376,7 +414,7 @@ function Messages({
       ) : (
         <ul>
           {threads.map((t) => (
-            <MailRow key={t.id} thread={t} category />
+            <MailRow key={t.id} thread={t} category={!onlyPeople} />
           ))}
         </ul>
       )}
@@ -385,7 +423,7 @@ function Messages({
           <h3 className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">Già letti</h3>
           <ul>
             {read.map((t) => (
-              <MailRow key={t.id} thread={t} category />
+              <MailRow key={t.id} thread={t} category={!onlyPeople} />
             ))}
           </ul>
         </>
@@ -394,9 +432,10 @@ function Messages({
   );
 }
 
-function Starred({ threads }: { threads: ThreadSummary[] }) {
+function Starred({ threads, onEnd }: { threads: ThreadSummary[]; onEnd?: () => void }) {
   return (
     <Card
+      onEnd={onEnd}
       icon={Star}
       tone="text-warning"
       title="Speciali"
@@ -431,7 +470,19 @@ function Reminders({ threads }: { threads: ThreadSummary[] }) {
 }
 
 /** The rest of today and the days after, up to a number of events. */
-function Coming({ events, now, rows }: { events: Occurrence[]; now: number; rows: number }) {
+function Coming({
+  events,
+  now,
+  rows,
+  days: ahead,
+  onEnd,
+}: {
+  events: Occurrence[];
+  now: number;
+  rows: number;
+  days: number;
+  onEnd?: () => void;
+}) {
   const { calendars } = useCalendars();
   const today = startOfDay(now);
   const next = events.find((e) => !e.allDay && e.status !== "cancelled");
@@ -441,7 +492,7 @@ function Coming({ events, now, rows }: { events: Occurrence[]; now: number; rows
   };
   const days: { day: Date; events: Occurrence[] }[] = [];
   let left = rows;
-  for (let i = 0; i < DAYS_AHEAD && left > 0; i++) {
+  for (let i = 0; i < ahead && left > 0; i++) {
     const day = addDays(today, i);
     const found = events.filter((e) => touches(e, day)).slice(0, left);
     if (found.length > 0) days.push({ day, events: found });
@@ -449,12 +500,17 @@ function Coming({ events, now, rows }: { events: Occurrence[]; now: number; rows
   }
   return (
     <Card
+      onEnd={onEnd}
       icon={CalendarDays}
       title="Prossimi impegni"
       action={<More onClick={openCalendar}>Vai a Calendario</More>}
     >
       {days.length === 0 ? (
-        <Empty icon={CalendarCheck}>Niente in programma per una settimana.</Empty>
+        <Empty icon={CalendarCheck}>
+          {ahead > DAYS_AHEAD
+            ? "Niente in programma per tre mesi."
+            : "Niente in programma per una settimana."}
+        </Empty>
       ) : (
         <div className="flex flex-col gap-2">
           {next?.conferenceUrl && next.start - now < 15 * 60_000 && (
@@ -531,11 +587,11 @@ function Counters({ counts }: { counts: ReturnType<typeof useCategoryCounts> }) 
   );
   return (
     <div className="flex shrink-0 flex-wrap justify-center gap-2">
-      {CATEGORY_ORDER.filter((c) => c !== "people").map((c) =>
+      {CATEGORY_ORDER.map((c) =>
         chip(c, CATEGORY_INFO[c], counts.get(c)?.unread ?? 0, () => go(c)),
       )}
       {drafts > 0 &&
-        chip("drafts", { label: "Bozze", icon: PenLine, tone: "text-primary" }, drafts, () =>
+        chip("drafts", { label: "Bozze", icon: PenLine, tone: "text-drafts" }, drafts, () =>
           useMail.getState().setFolder("all:drafts"),
         )}
     </div>

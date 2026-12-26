@@ -148,7 +148,7 @@ export function useCommands(
             id: `category:${c}`,
             label: `Sposta in ${CATEGORY_INFO[c].label}`,
             icon: CATEGORY_INFO[c].icon,
-            tone: c === "people" ? "var(--primary)" : `var(--${c})`,
+            tone: `var(--${c})`,
             words: "categoria cambia",
             onSearch: true,
             run: () =>
@@ -242,7 +242,7 @@ export function useCommands(
         ...(elsewhere("contacts") ? [act("sectionContacts", BookUser)] : []),
         act("search", Search, { label: "Cerca nella posta" }),
         act("goStarred", Star, { label: "Speciali", onSearch: true }),
-        act("goDrafts", PenLine, { label: "Bozze", onSearch: true }),
+        act("goDrafts", PenLine, { label: "Bozze", tone: "var(--drafts)", onSearch: true }),
         act("goSent", Send, { label: "Inviati", onSearch: true }),
         act("goAll", Archive, { label: "Tutti i messaggi", onSearch: true }),
         ...accounts.flatMap((a, i): CommandItem[] => {

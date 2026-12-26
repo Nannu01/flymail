@@ -1,6 +1,23 @@
 /** Settings → Agenti (MCP) (docs/MCP.md, docs/UI_SPEC.md §12 and §13). */
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, ChevronRight, OctagonX, Plug, Plus } from "lucide-react";
+import {
+  Activity as ActivityIcon,
+  AppWindow,
+  Bot,
+  Cable,
+  ChevronRight,
+  EthernetPort,
+  Hourglass,
+  KeyRound,
+  OctagonX,
+  Plug,
+  Plus,
+  RefreshCw,
+  Server as ServerIcon,
+  SquareTerminal,
+  Stethoscope,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -37,7 +54,7 @@ import { Activity } from "./activity";
 import { CLIENTS } from "./clients";
 import { Connect, Connection } from "./connect";
 import { useClients, useProfiles, useServer, useStopAgents } from "./data";
-import { levelLabel } from "./levels";
+import { LEVELS } from "./levels";
 import { ProfileEditor } from "./profile-editor";
 import { TokenView } from "./token-view";
 
@@ -130,13 +147,13 @@ function Page({ view, setView }: { view: View; setView: (v: View) => void }) {
       <Tabs defaultValue="profiles">
         <TabsList>
           <TabsTrigger value="profiles" className="px-4">
-            Profili
+            <Bot /> Profili
           </TabsTrigger>
           <TabsTrigger value="activity" className="px-4">
-            Attività
+            <ActivityIcon /> Attività
           </TabsTrigger>
           <TabsTrigger value="server" className="px-4">
-            Connessione
+            <Cable /> Connessione
           </TabsTrigger>
         </TabsList>
         <TabsContent value="profiles" className="pt-3">
@@ -195,6 +212,7 @@ function Profiles({
       <ul className="divide-y rounded-xl border">
         {profiles.map((p) => {
           const uses = clients.filter((c) => c.linked && c.profile === p.id);
+          const level = LEVELS.find((l) => l.id === p.settings.level)!;
           const pending = p.seen ? undefined : uses.find((c) => c.running !== false);
           return (
             <li key={p.id} className="flex items-center gap-3 px-3 py-2.5">
@@ -219,10 +237,13 @@ function Profiles({
                       </span>
                     )}
                   </span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {p.suspended ? "Sospeso" : levelLabel(p.settings.level)}
-                    {p.settings.grants.length > 0 && " · con eccezioni"} ·{" "}
-                    {p.lastUsedAt === null ? "mai usato" : `usato il ${day.format(p.lastUsedAt)}`}
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    {!p.suspended && <level.icon className="size-3 shrink-0" strokeWidth={2} />}
+                    <span className="truncate">
+                      {p.suspended ? "Sospeso" : level.label}
+                      {p.settings.grants.length > 0 && " · con eccezioni"} ·{" "}
+                      {p.lastUsedAt === null ? "mai usato" : `usato il ${day.format(p.lastUsedAt)}`}
+                    </span>
                   </span>
                 </span>
                 <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
@@ -269,11 +290,12 @@ function LinkedTo({ profile, onOpen }: { profile: number; onOpen: (client: Agent
       {clients.map(({ client }) => (
         <Row
           key={client}
+          icon={CLIENTS[client].icon}
           label={CLIENTS[client].name}
           hint="Usa questo profilo: Flymail è già nella sua configurazione."
         >
           <Button variant="outline" size="sm" onClick={() => onOpen(client)}>
-            Controlla il collegamento
+            <Stethoscope /> Controlla il collegamento
           </Button>
         </Row>
       ))}
@@ -298,10 +320,12 @@ function TokenActions({
   return (
     <div className="mt-8 border-t pt-2">
       <Row
+        icon={KeyRound}
         label="Token"
         hint={`Comincia con ${profile.tokenPrefix}…, creato il ${day.format(profile.createdAt)}. Con uno nuovo, quello di prima smette subito di funzionare.`}
       >
         <Confirm
+          icon={RefreshCw}
           trigger="Nuovo token…"
           title="Creare un nuovo token?"
           text={
@@ -319,10 +343,12 @@ function TokenActions({
         />
       </Row>
       <Row
+        icon={Trash2}
         label="Elimina il profilo"
         hint="Il token smette subito di funzionare. L'attività resta."
       >
         <Confirm
+          icon={Trash2}
           trigger="Elimina…"
           title={`Eliminare «${profile.settings.name}»?`}
           text="L'agente non potrà più collegarsi. Quello che ha fatto resta nell'attività."
@@ -336,6 +362,7 @@ function TokenActions({
 }
 
 function Confirm({
+  icon: Icon,
   trigger,
   title,
   text,
@@ -343,6 +370,7 @@ function Confirm({
   destructive = false,
   onConfirm,
 }: {
+  icon: typeof Bot;
   trigger: string;
   title: string;
   text: string;
@@ -358,7 +386,7 @@ function Confirm({
           size="sm"
           className={cn(destructive && "text-destructive hover:text-destructive")}
         >
-          {trigger}
+          <Icon /> {trigger}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
@@ -400,6 +428,7 @@ function Server() {
   return (
     <div>
       <Row
+        icon={ServerIcon}
         label="Server HTTP"
         hint={state(server, agents.http, profiles.length)}
         htmlFor="mcp-http"
@@ -412,6 +441,7 @@ function Server() {
       </Row>
       {agents.http && (
         <Row
+          icon={EthernetPort}
           label="Porta"
           hint="Se la cambi, aggiorna anche la configurazione degli agenti."
           htmlFor="mcp-port"
@@ -428,7 +458,11 @@ function Server() {
           />
         </Row>
       )}
-      <Row label="Tempo per approvare" hint="Poi la richiesta scade e l'agente non fa nulla.">
+      <Row
+        icon={Hourglass}
+        label="Tempo per approvare"
+        hint="Poi la richiesta scade e l'agente non fa nulla."
+      >
         <Select
           value={String(agents.approvalMinutes)}
           onValueChange={(v) => setAgents({ approvalMinutes: Number(v) })}
@@ -446,6 +480,7 @@ function Server() {
         </Select>
       </Row>
       <Row
+        icon={AppWindow}
         label="Resta attiva quando chiudi la finestra"
         hint={`Flymail continua ${isMac ? "nella barra dei menu" : "nell'area di notifica"}: posta, promemoria e agenti funzionano ancora.`}
         htmlFor="keep-running"
@@ -457,6 +492,7 @@ function Server() {
         />
       </Row>
       <Row
+        icon={SquareTerminal}
         label="Programma per stdio"
         hint="Lo avviano gli agenti come Claude Desktop. Se Flymail è chiusa, la apre."
       >

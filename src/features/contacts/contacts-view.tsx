@@ -42,7 +42,7 @@ export function ContactsSection() {
       <ResizablePanel id="contacts" defaultSize="360px" minSize="280px" maxSize="520px">
         <section
           aria-label="Contatti"
-          className="flex h-full flex-col overflow-hidden rounded-island border bg-island shadow-island"
+          className="flex h-full flex-col overflow-hidden rounded-island border surface shadow-island"
         >
           <header data-tauri-drag-region className="flex items-center gap-2 px-4 pt-3 pb-2">
             <h1
@@ -120,7 +120,7 @@ export function ContactsSection() {
       <ResizablePanel id="contact" minSize="340px">
         <section
           aria-label="Dettaglio del contatto"
-          className="h-full overflow-hidden rounded-island border bg-island shadow-island"
+          className="h-full overflow-hidden rounded-island border surface shadow-island"
         >
           {editing ? (
             <ContactForm

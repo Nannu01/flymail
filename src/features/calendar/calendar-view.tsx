@@ -72,7 +72,7 @@ export function CalendarSection() {
     <div className="flex h-full gap-2">
       <section
         aria-label="Calendario"
-        className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-island border bg-island shadow-island"
+        className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-island border surface shadow-island"
       >
         <header
           data-tauri-drag-region

@@ -35,8 +35,9 @@ const FRAME_CSP = [
 type Theme = { text: string; link: string; muted: string; paper: string; dark: boolean };
 
 function documentFor(body: MessageBody, theme: Theme): string {
+  // The same scheme as the page: with another one the frame would not be transparent.
   const base = body.plain
-    ? `html{color-scheme:light dark}body{color:${theme.text};background:transparent;
+    ? `html{color-scheme:${theme.dark ? "dark" : "light"}}body{color:${theme.text};background:transparent;
        font:15px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
        a{color:${theme.link}}blockquote{color:${theme.muted}}`
     : `html{color-scheme:light}body{color:#1f2328;background:#fff;

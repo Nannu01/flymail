@@ -5,6 +5,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlarmClock,
+  AppWindow,
   ArrowLeft,
   Check,
   CheckCircle2,
@@ -17,6 +18,8 @@ import {
   Plug,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
+  Trash2,
   TriangleAlert,
   Zap,
 } from "lucide-react";
@@ -93,10 +96,16 @@ function Back({ onClick, label = "Agenti" }: { onClick: () => void; label?: stri
   );
 }
 
+const STEPS = [
+  { name: "Programma", icon: AppWindow },
+  { name: "Libertà", icon: SlidersHorizontal },
+  { name: "Collegamento", icon: Plug },
+];
+
 function Steps({ now }: { now: 1 | 2 | 3 }) {
   return (
     <ol className="mb-5 flex items-center gap-2 text-xs text-muted-foreground">
-      {["Programma", "Libertà", "Collegamento"].map((name, i) => (
+      {STEPS.map(({ name, icon: Icon }, i) => (
         <li key={name} className="flex items-center gap-2">
           {i > 0 && <span className="h-px w-5 bg-border" />}
           <span
@@ -113,7 +122,11 @@ function Steps({ now }: { now: 1 | 2 | 3 }) {
                 i + 1 < now && "border-primary/40 bg-primary/10 text-primary",
               )}
             >
-              {i + 1 < now ? <Check className="size-3" strokeWidth={3} /> : i + 1}
+              {i + 1 < now ? (
+                <Check className="size-3" strokeWidth={3} />
+              ) : (
+                <Icon className="size-3" />
+              )}
             </span>
             {name}
           </span>
@@ -288,7 +301,9 @@ function Freedom({
           </p>
           <label className="mt-3 flex items-center justify-between gap-4 border-t border-warning/30 pt-3">
             <span>
-              <span className="block font-medium">Anche eliminare definitivamente</span>
+              <span className="flex items-center gap-1.5 font-medium">
+                <Trash2 className="size-3.5" /> Anche eliminare definitivamente
+              </span>
               Solo quello che è già nel cestino. Non si può annullare.
             </span>
             <Switch

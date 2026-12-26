@@ -53,7 +53,7 @@ describe.each(themes)("$theme theme", ({ theme, scope }) => {
     expect(contrastRatio(t("muted-foreground"), bg)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(["communications", "notifications", "newsletters"])(
+  it.each(["people", "communications", "notifications", "newsletters", "drafts"])(
     "the icons of %s stand out",
     (name) => {
       for (const bg of [island, t("hover")])

@@ -4,11 +4,14 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { AccountWizard } from "@/features/accounts/account-wizard";
 import { ApprovalDialog } from "@/features/agents/approval-dialog";
 import { useAgentEvents } from "@/features/agents/data";
+import { useNow } from "@/features/calendar/now";
 import { CalendarSection } from "@/features/calendar/calendar-view";
 import { ScopeDialog } from "@/features/calendar/scope-dialog";
 import { Commander } from "@/features/command/commander";
 import { ComposeLayer } from "@/features/compose/compose-layer";
 import { ContactsSection } from "@/features/contacts/contacts-view";
+import { Backdrop } from "@/features/home/backdrop";
+import { momentOf } from "@/features/home/greeting";
 import { HomeSection } from "@/features/home/home-view";
 import { ConfirmBulk } from "@/features/mail/confirm-bulk";
 import { useMailEvents } from "@/features/mail/data";
@@ -19,7 +22,9 @@ import { ThreadList } from "@/features/mail/thread-list";
 import { SettingsDialog } from "@/features/settings/settings-dialog";
 import { useSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
+import { useEffectiveTheme } from "@/lib/theme";
 import { useAutoUpdateCheck } from "@/lib/updates";
+import { cn } from "@/lib/utils";
 
 import { Sidebar } from "./sidebar";
 import { useGlobalShortcuts } from "./shortcuts";
@@ -31,12 +36,27 @@ export function AppShell() {
   useAgentEvents();
   useStartSection();
   const section = useMail((s) => s.section);
+  const { home } = useSettings();
+  const theme = useEffectiveTheme();
+  const now = useNow();
   const setSettingsOpen = useMail((s) => s.setSettingsOpen);
   const openUpdates = useCallback(() => setSettingsOpen(true, "updates"), [setSettingsOpen]);
   useAutoUpdateCheck(openUpdates);
 
   return (
-    <div className="flex h-full gap-2 bg-canvas p-2">
+    <div
+      data-everywhere={home.everywhere ? "" : undefined}
+      className="relative isolate flex h-full gap-2 bg-canvas p-2"
+    >
+      {home.everywhere && (
+        <Backdrop
+          id={home[theme]}
+          theme={theme}
+          moment={momentOf(now)}
+          // Larger than the window: out of focus, the edges would fade.
+          className={cn("-z-10", home.blur && section !== "home" && "-inset-10 blur-2xl")}
+        />
+      )}
       <Sidebar />
       <main className="relative min-w-0 flex-1">
         {section === "mail" && <MailSection />}

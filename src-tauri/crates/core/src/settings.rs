@@ -97,7 +97,7 @@ impl Default for GestureSettings {
 #[serde(default, rename_all = "camelCase")]
 #[allow(clippy::struct_excessive_bools, reason = "independent user toggles")]
 pub struct ComposeSettings {
-    /// Seconds to change one's mind after "Invia" (0–30).
+    /// Seconds to change one's mind after "Invia" (0–60).
     pub undo_seconds: u8,
     /// New windows open full screen.
     pub full_screen: bool,
@@ -236,19 +236,26 @@ pub enum Backdrop {
 /// Settings → Appearance → Home (`docs/UI_SPEC.md` §10.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools, reason = "independent user toggles")]
 pub struct HomeSettings {
     pub layout: HomeLayout,
     /// Every section once, in order.
     pub cards: Vec<HomeSlot>,
-    /// Lines in each section (5–20).
+    /// Lines in each section (5–20); 0 for no limit.
     pub rows: u8,
     /// Sections with nothing inside stay in their place.
     pub empty: bool,
     /// The categories in "Da leggere"; at least one.
     pub unread: Vec<Category>,
+    /// "Da leggere" goes on with the messages already read.
+    pub read: bool,
     /// Backdrops of the two themes.
     pub light: Backdrop,
     pub dark: Backdrop,
+    /// The backdrop is behind mail, calendar and contacts too, faintly.
+    pub everywhere: bool,
+    /// Out of focus there, so that it does not disturb the reading.
+    pub blur: bool,
 }
 
 const HOME_CARDS: [HomeCard; 5] = [
@@ -267,8 +274,11 @@ impl Default for HomeSettings {
             rows: 10,
             empty: false,
             unread: vec![Category::People],
+            read: true,
             light: Backdrop::Sky,
             dark: Backdrop::Sky,
+            everywhere: false,
+            blur: true,
         }
     }
 }
@@ -287,7 +297,9 @@ impl HomeSettings {
                 self.cards.push(HomeSlot { card, shown: true });
             }
         }
-        self.rows = self.rows.clamp(5, 20);
+        if self.rows != 0 {
+            self.rows = self.rows.clamp(5, 20);
+        }
         self.unread = in_order(&self.unread);
         if self.unread.is_empty() {
             self.unread.push(Category::People);
@@ -445,7 +457,9 @@ fn in_order(chosen: &[Category]) -> Vec<Category> {
 pub struct NotificationSettings {
     /// New mail.
     pub mail: bool,
-    /// Only of these categories.
+    /// Everything that arrives, also what the filters of the provider keep out of the inbox.
+    pub everything: bool,
+    /// Otherwise, only of these categories.
     pub categories: Vec<Category>,
     /// Accounts that stay silent.
     #[specta(type = Vec<specta_typescript::Number>)]
@@ -467,6 +481,7 @@ impl Default for NotificationSettings {
     fn default() -> Self {
         Self {
             mail: true,
+            everything: false,
             categories: vec![Category::People],
             muted: Vec::new(),
             preview: true,
@@ -678,7 +693,7 @@ impl Settings {
             1.0
         };
         a.preview_lines = a.preview_lines.min(2);
-        self.compose.undo_seconds = self.compose.undo_seconds.min(30);
+        self.compose.undo_seconds = self.compose.undo_seconds.min(60);
         self.gestures.distance = if self.gestures.distance.is_finite() {
             self.gestures.distance.clamp(0.6, 1.6)
         } else {
@@ -828,7 +843,7 @@ mod tests {
                 "leftShort": "archive", "leftLong": "none", "distance": 1.2, "mouse": true
             },
             "compose": {
-                "undoSeconds": 20, "fullScreen": true, "attachmentReminder": false,
+                "undoSeconds": 60, "fullScreen": true, "attachmentReminder": false,
                 "externalWarning": true, "replyAll": true
             },
             "general": {
@@ -836,7 +851,7 @@ mod tests {
                 "detailedLogs": true
             },
             "notifications": {
-                "mail": true, "categories": ["people", "newsletters"], "muted": [3],
+                "mail": true, "everything": true, "categories": ["people", "newsletters"], "muted": [3],
                 "preview": false, "events": false, "reminders": true, "sound": false,
                 "quiet": true, "quietFrom": 23, "quietTo": 7
             },
@@ -853,8 +868,8 @@ mod tests {
                     { "card": "counters", "shown": false }, { "card": "starred", "shown": true },
                     { "card": "reminders", "shown": true }
                 ],
-                "rows": 15, "empty": true, "unread": ["people", "communications"],
-                "light": "dunes", "dark": "stars"
+                "rows": 0, "empty": true, "unread": ["people", "communications"], "read": false,
+                "light": "dunes", "dark": "stars", "everywhere": true, "blur": false
             },
             "agents": {
                 "http": false, "port": 50000, "approvalMinutes": 10, "keepRunning": true

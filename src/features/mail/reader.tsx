@@ -104,7 +104,7 @@ export function Reader({ onBack }: { onBack?: () => void }) {
   return (
     <section
       aria-label="Messaggio"
-      className="flex h-full min-w-0 flex-col overflow-hidden rounded-island border bg-island shadow-island"
+      className="flex h-full min-w-0 flex-col overflow-hidden rounded-island border surface shadow-island"
     >
       <AnimatePresence mode="wait" initial={false}>
         {selectedId !== null && thread && detail.data ? (
@@ -482,7 +482,7 @@ function MessageView({
     <div data-message-id={m.id} className="flex scroll-mt-4 flex-col gap-4">
       {m.isDraft && (
         <div className="flex items-center gap-2 rounded-[10px] bg-hover px-3 py-1.5 text-sm">
-          <PenLine className="size-4 text-muted-foreground" strokeWidth={1.75} />
+          <PenLine className="size-4 text-drafts" strokeWidth={1.75} />
           <span className="flex-1">Bozza</span>
           <Button size="xs" onClick={() => void openDraftMessage(m.id)}>
             Continua a scrivere

@@ -10,7 +10,7 @@ import { SettingsDialog } from "./settings-dialog";
 import { searchSettings, SETTINGS_INDEX } from "./settings-index";
 
 /** Shown only when something else is on, or one per account. */
-const SOMETIMES = ["Senza aprire la finestra"];
+const SOMETIMES = ["Senza aprire la finestra", "Sfoca lo sfondo"];
 const NOT_LISTED: Record<string, string[] | undefined> = {
   // It only leads to another section.
   appearance: ["Home"],

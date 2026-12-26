@@ -113,7 +113,7 @@ export function Sidebar() {
   return (
     <motion.nav
       aria-label="Navigazione"
-      className="flex h-full shrink-0 flex-col overflow-hidden rounded-island border bg-island shadow-island"
+      className="flex h-full shrink-0 flex-col overflow-hidden rounded-island border surface shadow-island"
       initial={false}
       animate={{ width: collapsed ? SIDEBAR_NARROW : SIDEBAR_WIDE }}
       transition={{ type: "spring", stiffness: 420, damping: 38 }}
@@ -305,7 +305,11 @@ function FolderItem({ folder, account }: { folder: Folder; account?: Account }) 
       <Icon
         className={cn(
           "size-4 shrink-0 transition-colors",
-          active && !account ? "text-primary" : "text-muted-foreground",
+          active && !account
+            ? folder.role === "drafts"
+              ? "text-drafts"
+              : "text-primary"
+            : "text-muted-foreground",
         )}
         strokeWidth={active ? 2.25 : 1.75}
         style={

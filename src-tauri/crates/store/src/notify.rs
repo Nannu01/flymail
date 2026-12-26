@@ -26,6 +26,11 @@ const IN_INBOX: &str =
     "EXISTS (SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder_id
                                 WHERE mf.message_id = m.id AND f.role = 'inbox')";
 
+/// Anywhere but where nobody expects news.
+const ARRIVED: &str = "EXISTS (SELECT 1 FROM message_folders mf WHERE mf.message_id = m.id)
+     AND NOT EXISTS (SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder_id
+                     WHERE mf.message_id = m.id AND f.role IN ('spam', 'trash', 'sent', 'drafts'))";
+
 /// The date of the latest message in the inbox of each account: what comes after is new.
 pub fn latest_received(conn: &Connection) -> Result<HashMap<i64, i64>> {
     let mut out = HashMap::new();
@@ -52,15 +57,22 @@ pub fn latest_received(conn: &Connection) -> Result<HashMap<i64, i64>> {
     Ok(out)
 }
 
-/// Unread messages from others that arrived in the inbox after a moment, the oldest first.
-pub fn new_messages(conn: &Connection, account: i64, after: i64) -> Result<Vec<NewMessage>> {
+/// Unread messages from others that arrived after a moment, the oldest first: in the inbox, or
+/// also in the other folders with `everywhere`.
+pub fn new_messages(
+    conn: &Connection,
+    account: i64,
+    after: i64,
+    everywhere: bool,
+) -> Result<Vec<NewMessage>> {
+    let place = if everywhere { ARRIVED } else { IN_INBOX };
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT m.id, m.thread_id, m.received_at, m.from_name, m.from_addr, m.subject, m.snippet,
                 m.category
          FROM threads t JOIN messages m ON m.thread_id = t.id JOIN accounts a ON a.id = m.account_id
          WHERE t.account_id = ?1 AND t.last_message_at > ?2 AND m.received_at > ?2
            AND NOT m.is_read AND NOT m.is_draft AND a.use_mail
-           AND lower(COALESCE(m.from_addr, '')) <> lower(a.email) AND {IN_INBOX}
+           AND lower(COALESCE(m.from_addr, '')) <> lower(a.email) AND {place}
          ORDER BY m.received_at LIMIT 200"
     ))?;
     let rows = stmt.query_map(params![account, after], |r| {

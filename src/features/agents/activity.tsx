@@ -1,6 +1,6 @@
 /** What the agents did (docs/UI_SPEC.md §13, "Agenti → Attività"). */
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Undo2 } from "lucide-react";
+import { Bot, ChevronRight, ListFilter, PencilLine, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -59,10 +59,12 @@ export function Activity() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALL}>Tutti i profili</SelectItem>
+            <SelectItem value={ALL}>
+              <Bot /> Tutti i profili
+            </SelectItem>
             {profiles.map((p) => (
               <SelectItem key={p.id} value={String(p.id)}>
-                {p.settings.name}
+                <Bot /> {p.settings.name}
               </SelectItem>
             ))}
           </SelectContent>
@@ -72,16 +74,18 @@ export function Activity() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALL}>Ogni esito</SelectItem>
+            <SelectItem value={ALL}>
+              <ListFilter /> Ogni esito
+            </SelectItem>
             {Object.entries(OUTCOMES).map(([id, o]) => (
               <SelectItem key={id} value={id}>
-                {o.label}
+                <o.icon style={{ color: o.tone }} /> {o.label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
         <Label htmlFor="changes-only" className="ml-auto text-xs font-normal">
-          Solo le modifiche
+          <PencilLine className="size-3.5 text-muted-foreground" /> Solo le modifiche
           <Switch id="changes-only" checked={changesOnly} onCheckedChange={setChangesOnly} />
         </Label>
       </div>
@@ -125,6 +129,7 @@ function Line({ call }: { call: AgentCall_Serialize }) {
   const { accounts } = useAccounts();
   const account = accounts.find((a) => a.id === call.accountId);
   const outcome = OUTCOMES[call.outcome];
+  const Icon = outcome?.icon ?? Bot;
   const undo = () =>
     void api.agents
       .undo(call.id)
@@ -149,7 +154,7 @@ function Line({ call }: { call: AgentCall_Serialize }) {
               open && "rotate-90",
             )}
           />
-          <span className="size-1.5 shrink-0 rounded-full" style={{ background: outcome?.tone }} />
+          <Icon className="size-3.5 shrink-0" style={{ color: outcome?.tone }} strokeWidth={2} />
           <span className="min-w-0 truncate">
             {call.title}
             <span className="text-muted-foreground">

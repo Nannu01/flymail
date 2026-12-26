@@ -17,6 +17,13 @@ const HOURS = Array.from({ length: 24 }, (_, h) => ({
   label: `${String(h).padStart(2, "0")}:00`,
 }));
 
+function wanted(n: { mail: boolean; everything: boolean }): string {
+  if (!n.mail) return "Nessun avviso per la posta.";
+  if (n.everything)
+    return "Ogni messaggio che arriva, anche quelli che un filtro sposta fuori dalla posta in arrivo.";
+  return "Quando arriva posta e non stai guardando Flymail. Il resto arriva senza disturbare.";
+}
+
 export function NotificationsSection() {
   const { notifications: n } = useSettings();
   const { setNotifications } = useUpdateSettings();
@@ -24,28 +31,31 @@ export function NotificationsSection() {
   return (
     <div className="flex flex-col gap-8">
       <div>
-        <Toggle
-          label="Nuovi messaggi"
-          hint="Un avviso quando arriva posta e non stai guardando Flymail."
-          checked={n.mail}
-          onChange={(mail) => setNotifications({ mail })}
-        />
+        <Row label="Avvisami per" hint={wanted(n)}>
+          <CategoryChoice
+            label="Categorie da notificare"
+            value={n.mail && !n.everything ? n.categories : []}
+            onChange={(categories) =>
+              setNotifications(
+                categories.length > 0
+                  ? { mail: true, everything: false, categories }
+                  : { mail: false },
+              )
+            }
+            all={{
+              on: n.mail && n.everything,
+              choose: () => setNotifications({ mail: true, everything: true }),
+            }}
+            none={{ on: !n.mail, choose: () => setNotifications({ mail: false }) }}
+          />
+        </Row>
         {n.mail && (
-          <>
-            <Row label="Avvisami per" hint="Il resto arriva senza disturbare.">
-              <CategoryChoice
-                label="Categorie da notificare"
-                value={n.categories}
-                onChange={(categories) => setNotifications({ categories })}
-              />
-            </Row>
-            <Toggle
-              label="Anteprima del messaggio"
-              hint="Se è spenta, l'avviso dice solo che c'è posta: né chi scrive né che cosa."
-              checked={n.preview}
-              onChange={(preview) => setNotifications({ preview })}
-            />
-          </>
+          <Toggle
+            label="Anteprima del messaggio"
+            hint="Se è spenta, l'avviso dice solo che c'è posta: né chi scrive né che cosa."
+            checked={n.preview}
+            onChange={(preview) => setNotifications({ preview })}
+          />
         )}
       </div>
 

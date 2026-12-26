@@ -33,10 +33,12 @@
   /* "Ricorda dopo", and putting in a folder or label. */
   --later: oklch(0.55 0.22 300);
   --organize: oklch(0.66 0.19 48);
-  /* Smart Inbox categories; people have the accent. */
+  /* Smart Inbox categories, the same in the whole app whatever the accent. */
+  --people: oklch(0.55 0.2 256);
   --communications: oklch(0.66 0.19 48);
   --notifications: oklch(0.6 0.15 155);
   --newsletters: oklch(0.5 0.21 277);
+  --drafts: oklch(0.62 0.22 352);
 
   /* Account palette: strong colors, apart in lightness as well as hue so that no two can be
      mistaken for each other even in a thin stripe (src/lib/colors.test.ts checks it). */
@@ -102,9 +104,11 @@
   --agent: oklch(0.72 0.14 300);
   --later: oklch(0.73 0.16 302);
   --organize: oklch(0.76 0.16 55);
+  --people: oklch(0.7 0.16 252);
   --communications: oklch(0.76 0.16 55);
   --notifications: oklch(0.74 0.15 155);
   --newsletters: oklch(0.7 0.16 280);
+  --drafts: oklch(0.76 0.16 352);
   --account-blue: oklch(0.64 0.194 258);
   --account-indigo: oklch(0.5 0.24 280);
   --account-violet: oklch(0.72 0.18 305);
@@ -138,9 +142,11 @@
   --color-agent: var(--agent);
   --color-later: var(--later);
   --color-organize: var(--organize);
+  --color-people: var(--people);
   --color-communications: var(--communications);
   --color-notifications: var(--notifications);
   --color-newsletters: var(--newsletters);
+  --color-drafts: var(--drafts);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -215,6 +221,30 @@
   }
   .tabular {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/*
+ * With the backdrop of the Home behind the whole app the islands let it through, faintly
+ * (Settings → Home). What sits inside an island keeps the solid color, or the glass below.
+ */
+@layer components {
+  .surface {
+    background: var(--island);
+  }
+  .surface-glass {
+    background: var(--island);
+  }
+  [data-everywhere] .surface {
+    background: color-mix(in oklch, var(--island) 78%, transparent);
+  }
+  .dark [data-everywhere] .surface {
+    background: color-mix(in oklch, var(--island) 60%, transparent);
+  }
+  /* What stays in place while the rest scrolls under it. */
+  [data-everywhere] .surface-glass {
+    background: color-mix(in oklch, var(--island) 70%, transparent);
+    backdrop-filter: blur(18px);
   }
 }
 

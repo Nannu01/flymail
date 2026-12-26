@@ -384,7 +384,7 @@ pub async fn list_threads(
         read_only: query.filter == QuickFilter::Read,
         attachments_only: query.filter == QuickFilter::Attachments,
         before: query.after.map(|c| (c.at, c.id.0)),
-        limit: query.limit.clamp(1, 500),
+        limit: query.limit.clamp(1, 10_000),
     };
     if q.folders.is_empty() {
         return Ok(Vec::new());

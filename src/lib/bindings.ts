@@ -807,7 +807,7 @@ export type ComposeSettings = ComposeSettings_Serialize | ComposeSettings_Deseri
 
 /**  Settings → Composition. */
 export type ComposeSettings_Deserialize = {
-	/**  Seconds to change one's mind after "Invia" (0–30). */
+	/**  Seconds to change one's mind after "Invia" (0–60). */
 	undoSeconds?: number,
 	/**  New windows open full screen. */
 	fullScreen?: boolean,
@@ -821,7 +821,7 @@ export type ComposeSettings_Deserialize = {
 
 /**  Settings → Composition. */
 export type ComposeSettings_Serialize = {
-	/**  Seconds to change one's mind after "Invia" (0–30). */
+	/**  Seconds to change one's mind after "Invia" (0–60). */
 	undoSeconds: number,
 	/**  New windows open full screen. */
 	fullScreen: boolean,
@@ -1348,15 +1348,21 @@ export type HomeSettings_Deserialize = {
 	layout?: HomeLayout,
 	/**  Every section once, in order. */
 	cards?: HomeSlot[],
-	/**  Lines in each section (5–20). */
+	/**  Lines in each section (5–20); 0 for no limit. */
 	rows?: number,
 	/**  Sections with nothing inside stay in their place. */
 	empty?: boolean,
 	/**  The categories in "Da leggere"; at least one. */
 	unread?: Category[],
+	/**  "Da leggere" goes on with the messages already read. */
+	read?: boolean,
 	/**  Backdrops of the two themes. */
 	light?: Backdrop,
 	dark?: Backdrop,
+	/**  The backdrop is behind mail, calendar and contacts too, faintly. */
+	everywhere?: boolean,
+	/**  Out of focus there, so that it does not disturb the reading. */
+	blur?: boolean,
 };
 
 /**  Settings → Appearance → Home (`docs/UI_SPEC.md` §10.1). */
@@ -1364,15 +1370,21 @@ export type HomeSettings_Serialize = {
 	layout: HomeLayout,
 	/**  Every section once, in order. */
 	cards: HomeSlot[],
-	/**  Lines in each section (5–20). */
+	/**  Lines in each section (5–20); 0 for no limit. */
 	rows: number,
 	/**  Sections with nothing inside stay in their place. */
 	empty: boolean,
 	/**  The categories in "Da leggere"; at least one. */
 	unread: Category[],
+	/**  "Da leggere" goes on with the messages already read. */
+	read: boolean,
 	/**  Backdrops of the two themes. */
 	light: Backdrop,
 	dark: Backdrop,
+	/**  The backdrop is behind mail, calendar and contacts too, faintly. */
+	everywhere: boolean,
+	/**  Out of focus there, so that it does not disturb the reading. */
+	blur: boolean,
 };
 
 /**  A section of the Home, in its place. */
@@ -1664,7 +1676,9 @@ export type NotificationSettings = NotificationSettings_Serialize | Notification
 export type NotificationSettings_Deserialize = {
 	/**  New mail. */
 	mail?: boolean,
-	/**  Only of these categories. */
+	/**  Everything that arrives, also what the filters of the provider keep out of the inbox. */
+	everything?: boolean,
+	/**  Otherwise, only of these categories. */
 	categories?: Category[],
 	/**  Accounts that stay silent. */
 	muted?: number[],
@@ -1685,7 +1699,9 @@ export type NotificationSettings_Deserialize = {
 export type NotificationSettings_Serialize = {
 	/**  New mail. */
 	mail: boolean,
-	/**  Only of these categories. */
+	/**  Everything that arrives, also what the filters of the provider keep out of the inbox. */
+	everything: boolean,
+	/**  Otherwise, only of these categories. */
 	categories: Category[],
 	/**  Accounts that stay silent. */
 	muted: number[],

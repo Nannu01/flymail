@@ -63,6 +63,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   notifications: {
     mail: true,
+    everything: false,
     categories: ["people"],
     muted: [],
     preview: true,
@@ -98,8 +99,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
     rows: 10,
     empty: false,
     unread: ["people"],
+    read: true,
     light: "sky",
     dark: "sky",
+    everywhere: false,
+    blur: true,
   },
   appearance: {
     theme: "system",

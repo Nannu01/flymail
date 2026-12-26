@@ -262,7 +262,7 @@ function SectionHeader({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="sticky -top-1.5 z-10 flex h-9 items-center gap-2 bg-island px-2">
+    <div className="sticky -top-1.5 z-10 flex h-9 items-center gap-2 surface-glass px-2">
       <button
         onClick={onToggle}
         aria-expanded={!collapsed}

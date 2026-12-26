@@ -17,11 +17,11 @@ import { CategoryChoice } from "./category-choice";
 import { Row } from "./row";
 
 const CARDS: Record<HomeCard, { label: string; hint: string }> = {
-  mail: { label: "Da leggere", hint: "Prima i messaggi nuovi, poi i già letti." },
+  mail: { label: "Da leggere", hint: "I messaggi nuovi della posta in arrivo." },
   calendar: { label: "Prossimi impegni", hint: "Oggi e i sei giorni dopo." },
   starred: { label: "Speciali", hint: "Le conversazioni con la stella." },
   reminders: { label: "Ricorda dopo", hint: "Quelle che torneranno in arrivo." },
-  counters: { label: "Altro in arrivo", hint: "Le altre categorie e le bozze, solo i numeri." },
+  counters: { label: "Altro in arrivo", hint: "Le categorie e le bozze, solo i numeri." },
 };
 
 const LAYOUTS: { id: HomeLayout; label: string; shape: string[] }[] = [
@@ -128,6 +128,17 @@ export function HomeSection() {
           />
         </Row>
         <Row
+          label="Anche i già letti"
+          hint="«Da leggere» continua con gli ultimi messaggi letti."
+          htmlFor="home-read"
+        >
+          <Switch
+            id="home-read"
+            checked={home.read}
+            onCheckedChange={(read) => setHome({ read })}
+          />
+        </Row>
+        <Row
           label="Anche i riquadri vuoti"
           hint="Se è spento, vedi solo quelli che hanno qualcosa dentro."
           htmlFor="home-empty"
@@ -149,13 +160,40 @@ export function HomeSection() {
             value={String(home.rows)}
             onValueChange={(v) => v && setHome({ rows: Number(v) })}
           >
-            {["5", "10", "15", "20"].map((n) => (
-              <ToggleGroupItem key={n} value={n} className="w-10">
-                {n}
+            {["5", "10", "15", "20", "0"].map((n) => (
+              <ToggleGroupItem key={n} value={n} className={n === "0" ? "px-3" : "w-10"}>
+                {n === "0" ? "Illimitata" : n}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
         </Row>
+      </div>
+
+      <div className="border-t py-3">
+        <Row
+          label="Sfondo in tutta l'app"
+          hint="Si intravede anche dietro posta, calendario e contatti."
+          htmlFor="home-everywhere"
+        >
+          <Switch
+            id="home-everywhere"
+            checked={home.everywhere}
+            onCheckedChange={(everywhere) => setHome({ everywhere })}
+          />
+        </Row>
+        {home.everywhere && (
+          <Row
+            label="Sfoca lo sfondo"
+            hint="Fuori dalla Home le forme restano morbide e non disturbano la lettura."
+            htmlFor="home-blur"
+          >
+            <Switch
+              id="home-blur"
+              checked={home.blur}
+              onCheckedChange={(blur) => setHome({ blur })}
+            />
+          </Row>
+        )}
       </div>
 
       <Backdrops theme="light" title="Sfondo con il tema chiaro" />

@@ -13,7 +13,7 @@ interface CategoryInfo {
 
 /** Smart Inbox categories, in their default order (docs/UI_SPEC.md §4.2). */
 export const CATEGORY_INFO: Record<Category, CategoryInfo> = {
-  people: { label: "Persone", icon: User, tone: "text-primary", pill: "bg-primary/14" },
+  people: { label: "Persone", icon: User, tone: "text-people", pill: "bg-people/14" },
   communications: {
     label: "Comunicazioni",
     icon: Megaphone,

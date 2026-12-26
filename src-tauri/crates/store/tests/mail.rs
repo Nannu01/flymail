@@ -1190,12 +1190,13 @@ async fn new_mail_is_what_came_after() {
             list,
             unnamed,
             message("6", "f", 60, "carla@x.it", &["Label_1", "UNREAD"]),
+            message("7", "g", 70, "spam@x.it", &["SPAM", "UNREAD"]),
         ],
     )
     .await;
     let latest = store.read(notify::latest_received).await.unwrap();
     assert_eq!(latest[&id], 50, "archived mail is not news");
-    let after = |at| store.read(move |c| notify::new_messages(c, id, at));
+    let after = |at| store.read(move |c| notify::new_messages(c, id, at, false));
     let all = after(0).await.unwrap();
     // Not what was read, written by the user or kept out of the inbox.
     let from: Vec<_> = all.iter().map(|m| m.from.as_str()).collect();
@@ -1203,6 +1204,13 @@ async fn new_mail_is_what_came_after() {
     assert_eq!(all[1].category, Category::Newsletters);
     assert_eq!(after(10).await.unwrap().len(), 2);
     assert!(after(50).await.unwrap().is_empty());
+    // "Tutto" also tells about what a filter kept out of the inbox, never about spam.
+    let everywhere = store
+        .read(move |c| notify::new_messages(c, id, 50, true))
+        .await
+        .unwrap();
+    let from: Vec<_> = everywhere.iter().map(|m| m.from.as_str()).collect();
+    assert_eq!(from, ["carla"]);
 }
 
 #[tokio::test]

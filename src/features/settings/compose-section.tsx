@@ -12,7 +12,7 @@ import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { Choice } from "./choice";
 import { Row } from "./row";
 
-const UNDO = [0, 5, 10, 20, 30];
+const UNDO = [0, 5, 10, 20, 30, 45, 60];
 
 export function ComposeSection() {
   const { compose: c } = useSettings();

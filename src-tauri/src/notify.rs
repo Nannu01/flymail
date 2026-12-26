@@ -175,9 +175,10 @@ impl Notifier {
                     ..Mark::default()
                 });
                 let floor = mark.floor;
+                let everything = self.settings().await.everything;
                 let found = self
                     .store
-                    .read(move |c| notify::new_messages(c, account, floor))
+                    .read(move |c| notify::new_messages(c, account, floor, everything))
                     .await;
                 match found {
                     Ok(found) => {
@@ -192,7 +193,7 @@ impl Notifier {
 
     async fn tell_mail(&self, account: i64, mut messages: Vec<NewMessage>) {
         let s = self.settings().await;
-        messages.retain(|m| s.categories.contains(&m.category));
+        messages.retain(|m| s.everything || s.categories.contains(&m.category));
         if messages.is_empty() || !s.mail || s.muted.contains(&account) || quiet(&s) {
             return;
         }

@@ -34,8 +34,11 @@ export const SETTINGS_INDEX: Entry[] = [
   ]),
   ...of("home", [
     ["In «Da leggere»", "persone comunicazioni notifiche newsletter categorie"],
+    ["Anche i già letti", "da leggere messaggi letti"],
     ["Anche i riquadri vuoti", "sezioni nascondi contenuti"],
-    ["Lunghezza delle sezioni", "quanti elementi"],
+    ["Lunghezza delle sezioni", "quanti elementi illimitata"],
+    ["Sfondo in tutta l'app", "posta calendario contatti gmail"],
+    ["Sfoca lo sfondo", "sfocato nitido"],
   ]),
   ...of("inbox", [
     ["Messaggi per sezione", "smart inbox quanti"],
@@ -73,8 +76,10 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Ordina i contatti per", "nome cognome rubrica"],
   ]),
   ...of("notifications", [
-    ["Nuovi messaggi", "avvisi posta"],
-    ["Avvisami per", "categorie persone comunicazioni newsletter"],
+    [
+      "Avvisami per",
+      "avvisi posta nuovi messaggi tutto nessuno categorie persone comunicazioni newsletter",
+    ],
     ["Anteprima del messaggio", "contenuto riservatezza"],
     ["Eventi del calendario", "promemoria appuntamenti"],
     ["Ricorda dopo", "promemoria avvisi"],

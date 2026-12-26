@@ -1,12 +1,16 @@
+import type { LucideIcon } from "lucide-react";
+
 import { Label } from "@/components/ui/label";
 
 /** One setting: label and hint on the left, control on the right. */
 export function Row({
+  icon: Icon,
   label,
   hint,
   htmlFor,
   children,
 }: {
+  icon?: LucideIcon;
   label: string;
   hint?: string;
   htmlFor?: string;
@@ -17,7 +21,10 @@ export function Row({
       data-setting={label}
       className="flex items-center justify-between gap-6 border-b py-3.5 last:border-b-0"
     >
-      <div className="min-w-0">
+      {Icon && (
+        <Icon className="-mr-2.5 size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+      )}
+      <div className="mr-auto min-w-0">
         <Label htmlFor={htmlFor} className="text-sm font-medium">
           {label}
         </Label>
