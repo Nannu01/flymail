@@ -36,6 +36,7 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Avvisi", "notifiche permesso"],
     ["Suoni e tipi di avviso", "notifiche canali vibrazione"],
     ["Senza limiti di batteria", "sfondo risparmio energetico ritardo"],
+    ["Controlla la posta", "ogni quanto minuti frequenza sfondo intervallo"],
     ["Connessione sempre attiva", "push subito istantanea tempo reale"],
   ]),
   ...of("general", [
@@ -124,7 +125,8 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Ore di silenzio", "non disturbare notte"],
   ]),
   ...of("privacy", [
-    ["Immagini remote nei messaggi", "tracciatori blocca carica"],
+    ["Immagini remote nei messaggi", "blocca carica"],
+    ["Blocca i tracciatori", "pixel tracciamento immagini privacy"],
     ["Link senza tracciamento", "utm parametri pulizia"],
     ["Gravatar", "avatar foto mittenti"],
     ["Libravatar", "avatar foto mittenti"],

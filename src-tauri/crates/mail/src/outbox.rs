@@ -307,23 +307,36 @@ async fn received_attachment<R: Remote>(r: &R, id: i64) -> Result<Option<Vec<u8>
 /// Replaces the sanitizer's placeholders in a quoted message with images that will still
 /// be there for who receives it.
 async fn resolve_quote<R: Remote>(r: &R, quote: &str) -> Result<String, SyncError> {
-    const IMG: &str = "src=\"flymail-img:";
-    const CID: &str = "src=\"flymail-cid:";
+    const KINDS: [(&str, &str, char, bool); 4] = [
+        ("src=\"flymail-img:", "src=\"", '"', true),
+        ("src=\"flymail-cid:", "src=\"", '"', false),
+        ("url(flymail-img:", "url(", ')', true),
+        ("url(flymail-cid:", "url(", ')', false),
+    ];
+    let quote = sanitize::without_trackers(quote);
     let mut out = String::with_capacity(quote.len());
-    let mut rest = quote;
+    let mut rest = &*quote;
     loop {
-        let next = [IMG, CID]
+        let next = KINDS
             .into_iter()
-            .filter_map(|p| rest.find(p).map(|i| (i, p)))
-            .min();
-        let Some((i, prefix)) = next else { break };
+            .filter_map(|k| rest.find(k.0).map(|i| (i, k)))
+            .min_by_key(|(i, _)| *i);
+        let Some((i, (prefix, start, last, remote))) = next else {
+            break;
+        };
         let value = &rest[i + prefix.len()..];
-        let Some(end) = value.find('"') else { break };
+        let Some(end) = value.find(last) else { break };
         let url = match value[..end].split_once('/') {
             Some((message, name)) => {
                 let message: i64 = message.parse().unwrap_or(0);
-                if prefix == IMG {
-                    remote_image(r, message, name).await?
+                if remote {
+                    remote_image(r, message, name).await?.map(|u| {
+                        if last == ')' {
+                            sanitize::css_address(&u)
+                        } else {
+                            escape(&u)
+                        }
+                    })
                 } else {
                     inline_image(r, message, name).await?
                 }
@@ -331,7 +344,7 @@ async fn resolve_quote<R: Remote>(r: &R, quote: &str) -> Result<String, SyncErro
             None => None,
         };
         out.push_str(&rest[..i]);
-        out.push_str("src=\"");
+        out.push_str(start);
         out.push_str(url.as_deref().unwrap_or_default());
         rest = &value[end..];
     }
@@ -350,9 +363,7 @@ async fn remote_image<R: Remote>(
         .store
         .read(move |c| repo::get_body(c, message))
         .await?;
-    Ok(body
-        .and_then(|b| b.remote_images.get(index).cloned())
-        .map(|u| escape(&u)))
+    Ok(body.and_then(|b| b.remote_images.get(index).cloned()))
 }
 
 async fn inline_image<R: Remote>(
@@ -391,24 +402,19 @@ pub(crate) fn editable(html: &str) -> String {
     if html.is_empty() {
         return String::new();
     }
-    let clean = sanitize::clean_html(html, 0);
-    let mut out = clean
-        .html
-        .replace(" data-flymail-remote=\"\"", "")
+    sanitize::clean_html(html, 0)
+        .with_addresses(0)
         // The line breaks added when sending (`keep_blank_lines`).
-        .replace("><br></p>", "></p>");
-    for (i, url) in clean.remote_images.iter().enumerate() {
-        out = out.replace(
-            &format!("src=\"flymail-img:0/{i}\""),
-            &format!("src=\"{}\"", escape(url)),
-        );
-    }
-    out
+        .replace("><br></p>", "></p>")
 }
 
-fn placeholder(cid: &str) -> String {
+/// How an inline image appears: as a picture, or behind the text.
+fn placeholders(cid: &str) -> [String; 2] {
     let encoded: String = url::form_urlencoded::byte_serialize(cid.as_bytes()).collect();
-    format!("src=\"flymail-cid:0/{encoded}\"")
+    [
+        format!("src=\"flymail-cid:0/{encoded}\""),
+        format!("url(flymail-cid:0/{encoded})"),
+    ]
 }
 
 /// Whether a text from [`editable`] shows this attachment.
@@ -416,7 +422,7 @@ pub(crate) fn shows(html: &str, a: &AttachmentRecord) -> bool {
     a.is_inline
         && a.content_id
             .as_deref()
-            .is_some_and(|cid| html.contains(&placeholder(cid)))
+            .is_some_and(|cid| placeholders(cid).iter().any(|p| html.contains(p)))
 }
 
 /// Puts an inline image in the text.
@@ -425,10 +431,10 @@ pub(crate) fn embed(html: &str, a: &AttachmentRecord, data: &[u8]) -> String {
     if data.len() > MAX_INLINE {
         return html.to_owned();
     }
-    html.replace(
-        &placeholder(cid),
-        &format!("src=\"{}\"", data_url(&a.mime_type, data)),
-    )
+    let [picture, behind] = placeholders(cid);
+    let url = data_url(&a.mime_type, data);
+    html.replace(&picture, &format!("src=\"{url}\""))
+        .replace(&behind, &format!("url({url})"))
 }
 
 /// The text written by the user and the quoted original of a remote draft.

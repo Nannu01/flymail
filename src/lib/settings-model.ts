@@ -28,6 +28,7 @@ export type Inbox = InboxSettings_Serialize;
 export type AvatarSources = Required<NonNullable<PrivacySettings["avatars"]>>;
 export type Privacy = {
   remoteImages: NonNullable<PrivacySettings["remoteImages"]>;
+  blockTrackers: boolean;
   avatars: AvatarSources;
   cleanLinks: boolean;
 };
@@ -129,6 +130,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   privacy: {
     remoteImages: "ask",
+    blockTrackers: true,
     avatars: { gravatar: true, libravatar: true, bimi: true, favicon: true },
     cleanLinks: true,
   },
@@ -182,6 +184,7 @@ export function normalizeSettings(s: Partial<Settings_Serialize> | undefined): A
     inbox: { ...DEFAULT_SETTINGS.inbox, ...(s?.inbox ?? {}) },
     privacy: {
       remoteImages: s?.privacy?.remoteImages ?? DEFAULT_SETTINGS.privacy.remoteImages,
+      blockTrackers: s?.privacy?.blockTrackers ?? DEFAULT_SETTINGS.privacy.blockTrackers,
       avatars: { ...DEFAULT_SETTINGS.privacy.avatars, ...(s?.privacy?.avatars ?? {}) },
       cleanLinks: s?.privacy?.cleanLinks ?? DEFAULT_SETTINGS.privacy.cleanLinks,
     },

@@ -3,30 +3,52 @@
 //! 1. `ammonia` keeps an allowlist of tags, attributes and URL schemes.
 //! 2. `lol_html` rewrites the clean HTML: remote images become placeholders
 //!    (`flymail-img:<message>/<n>`, loaded only through the backend proxy when the user allows
-//!    it), `cid:` images point to the internal `flymail-cid:` protocol, tracking pixels are
-//!    removed, tracking parameters are stripped from links, `style` attributes keep only an
-//!    allowlist of CSS properties (ammonia cannot filter them while keeping `<style>` blocks).
+//!    it), also those behind the text (`background`, `url()`), `cid:` images point to the
+//!    internal `flymail-cid:` protocol, tracking pixels are marked for [`without_trackers`],
+//!    tracking parameters are stripped from links, `style` attributes keep only an allowlist
+//!    of CSS properties (ammonia cannot filter them while keeping `<style>` blocks).
 //!
 //! The result is shown in an iframe without `allow-scripts` and with its own CSP, so even a
 //! sanitizer bug could not run code or load anything remote.
 
-use std::cell::RefCell;
-use std::collections::HashSet;
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
-use std::rc::Rc;
 
 use lol_html::html_content::{ContentType, Element};
 use lol_html::{RewriteStrSettings, element, rewrite_str, text};
 
 /// Bump when the policy changes: stored bodies with an older version are sanitized again.
-pub const SANITIZER_VERSION: i64 = 1;
+pub const SANITIZER_VERSION: i64 = 2;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Clean {
     pub html: String,
     /// Remote image URLs, indexed by the `<n>` of their placeholder.
     pub remote_images: Vec<String>,
-    pub trackers_blocked: i64,
+    /// Tracking pixels, still in `html`: [`without_trackers`] takes them out.
+    pub trackers: i64,
+}
+
+impl Clean {
+    /// The HTML with the addresses of the remote images instead of their placeholders, and
+    /// without trackers: for a text that leaves Flymail. `message_id` as in [`clean_html`].
+    #[must_use]
+    pub fn with_addresses(&self, message_id: i64) -> String {
+        let mut out = without_trackers(&self.html).replace(" data-flymail-remote=\"\"", "");
+        for (i, url) in self.remote_images.iter().enumerate() {
+            out = out
+                .replace(
+                    &format!("src=\"flymail-img:{message_id}/{i}\""),
+                    &format!("src=\"{}\"", escape(url)),
+                )
+                .replace(
+                    &format!("url(flymail-img:{message_id}/{i})"),
+                    &format!("url({})", css_address(url)),
+                );
+        }
+        out
+    }
 }
 
 const TAGS: &[&str] = &[
@@ -119,10 +141,15 @@ const ATTRIBUTES: &[&str] = &[
     "width",
 ];
 
-/// CSS properties kept in `style` attributes. No `position`, no `background` shorthand or
-/// `background-image` (they carry `url()`), no `content`, `behavior` or bindings.
+/// CSS properties kept in `style` attributes. No `position`, no `content`, `behavior` or
+/// bindings; `url()` only in [`CSS_WITH_IMAGES`], as a placeholder.
 const CSS_PROPERTIES: &[&str] = &[
+    "background",
     "background-color",
+    "background-image",
+    "background-position",
+    "background-repeat",
+    "background-size",
     "border",
     "border-bottom",
     "border-bottom-color",
@@ -194,6 +221,8 @@ const CSS_PROPERTIES: &[&str] = &[
     "overflow-wrap",
 ];
 
+const CSS_WITH_IMAGES: &[&str] = &["background", "background-image"];
+
 /// Hosts (or host suffixes) that only serve open-tracking pixels and click redirects.
 const TRACKER_HOSTS: &[&str] = &[
     "list-manage.com",
@@ -250,33 +279,52 @@ fn is_tracker_host(host: &str) -> bool {
         .any(|t| host == *t || host.ends_with(&format!(".{t}")))
 }
 
-fn tiny(value: Option<String>) -> bool {
-    value
-        .and_then(|v| v.trim().trim_end_matches("px").parse::<f32>().ok())
-        .is_some_and(|n| n <= 2.0)
+/// A length in pixels, from an attribute or from CSS.
+fn pixels(value: &str) -> Option<f32> {
+    value.trim().trim_end_matches("px").trim_end().parse().ok()
 }
 
+/// An image nobody can see, there only to tell the sender that the message was opened. When in
+/// doubt it is a picture: one missing is worse than an address asked for once more.
 fn looks_like_pixel(el: &Element<'_, '_>, src: &str) -> bool {
     let style = el
         .get_attribute("style")
-        .unwrap_or_default()
-        .replace(' ', "")
-        .to_lowercase();
-    let hidden = style.contains("display:none")
-        || style.contains("visibility:hidden")
-        || style.contains("opacity:0;")
-        || style.ends_with("opacity:0");
-    let small = tiny(el.get_attribute("width")) && tiny(el.get_attribute("height"));
+        .map(|s| html_unescape(&s).to_lowercase())
+        .unwrap_or_default();
+    let rule = |name: &str| {
+        declarations(&style)
+            .into_iter()
+            .filter_map(|d| d.split_once(':'))
+            .filter(|(p, _)| p.trim() == name)
+            .map(|(_, v)| v.trim().trim_end_matches("!important").trim().to_owned())
+            .next_back()
+    };
+    // The style wins over the attribute, as on the page.
+    let size = |name: &str| {
+        rule(name)
+            .as_deref()
+            .and_then(pixels)
+            .or_else(|| el.get_attribute(name).as_deref().and_then(pixels))
+    };
+    let (width, height) = (size("width"), size("height"));
+    let small = |n: Option<f32>| n.is_some_and(|n| n <= 2.0);
+    if small(width) && small(height) {
+        return true;
+    }
+    if [width, height].into_iter().flatten().any(|n| n > 2.0) {
+        return false;
+    }
+    // Of unknown size: only what is known to follow who reads.
     let path = src.to_lowercase();
-    let pixel_path = [
+    let counts = [
         "/open", "/track", "pixel", "beacon", "/wf/open", "/o.gif", "/e.gif",
     ]
     .iter()
     .any(|p| path.contains(p));
-    hidden
-        || small
-        || (pixel_path && host_of(src).is_some_and(|h| is_tracker_host(&h)))
-        || host_of(src).is_some_and(|h| is_tracker_host(&h) && pixel_path)
+    let hidden = rule("display").is_some_and(|v| v == "none")
+        || rule("visibility").is_some_and(|v| v == "hidden")
+        || rule("opacity").as_deref().and_then(pixels) == Some(0.0);
+    counts && (hidden || host_of(src).is_some_and(|h| is_tracker_host(&h)))
 }
 
 /// Removes tracking parameters from a link (`utm_*`, `fbclid`, …).
@@ -304,70 +352,222 @@ pub fn strip_tracking_params(href: &str) -> String {
     url.to_string()
 }
 
-/// `<style>` blocks are kept for layout (the iframe CSP stops any remote load anyway), but
-/// `@import`, `expression()`, bindings and remote `url()` are removed.
-fn clean_css(css: &str) -> String {
+/// Rewrites every `url(…)`: `f` gets the address and returns the new one, or `None` for no
+/// image at all.
+fn map_urls(css: &str, mut f: impl FnMut(&str) -> Option<String>) -> String {
+    // ASCII only, so that the positions stay the same.
+    let lower = css.to_ascii_lowercase();
     let mut out = String::with_capacity(css.len());
-    for line in css.split_inclusive(['\n', ';', '}']) {
-        let lower = line.to_lowercase();
-        if lower.contains("@import")
-            || lower.contains("expression(")
-            || lower.contains("behavior:")
-            || lower.contains("-moz-binding")
-            || lower.contains("javascript:")
-        {
-            continue;
-        }
-        if lower.contains("url(") {
-            let mut rest = line;
-            let mut keep = String::new();
-            while let Some(i) = rest.to_lowercase().find("url(") {
-                keep.push_str(&rest[..i]);
-                let after = &rest[i + 4..];
-                let end = after.find(')').map_or(after.len(), |e| e + 1);
-                let inner = after.trim_start_matches(['"', '\'', ' ']).to_lowercase();
-                if inner.starts_with("data:image/") || inner.starts_with("cid:") {
-                    keep.push_str("url(");
-                    keep.push_str(&after[..end]);
-                } else {
-                    keep.push_str("none");
-                }
-                rest = &after[end..];
+    let mut at = 0;
+    while let Some(i) = lower[at..].find("url(") {
+        out.push_str(&css[at..at + i]);
+        let start = at + i + 4;
+        let inner = css[start..].trim_start();
+        let skipped = css.len() - start - inner.len();
+        let quote = inner.chars().next().filter(|c| matches!(c, '"' | '\''));
+        let (address, length) = if let Some(q) = quote {
+            match inner[1..].find(q) {
+                Some(e) => (&inner[1..=e], e + 2),
+                None => ("", inner.len()),
             }
-            keep.push_str(rest);
-            out.push_str(&keep);
         } else {
-            out.push_str(line);
+            let e = inner.find(')').unwrap_or(inner.len());
+            (inner[..e].trim_end(), e)
+        };
+        match f(address) {
+            Some(new) => {
+                out.push_str("url(");
+                out.push_str(&new);
+                out.push(')');
+            }
+            None => out.push_str("none"),
+        }
+        let after = start + skipped + length;
+        at = css[after..].find(')').map_or(css.len(), |e| after + e + 1);
+    }
+    out.push_str(&css[at..]);
+    out
+}
+
+/// An address that can stay in `url(…)` without quotes, inside an attribute too.
+pub(crate) fn css_address(url: &str) -> String {
+    let mut out = String::with_capacity(url.len());
+    for c in url.trim().chars() {
+        if c.is_whitespace() || c.is_control() || matches!(c, '(' | ')' | '"' | '\'' | '\\' | ';') {
+            for b in c.to_string().bytes() {
+                let _ = write!(out, "%{b:02X}");
+            }
+        } else if c == '&' {
+            out.push_str("&amp;");
+        } else {
+            out.push(c);
         }
     }
     out
 }
 
-/// Keeps the allowed declarations of a `style` attribute, without `url()`, `expression()` or
-/// `!important` tricks that would escape the filter.
-fn clean_style_attr(style: &str) -> String {
-    style
-        .split(';')
-        .filter_map(|decl| {
-            let (prop, value) = decl.split_once(':')?;
-            let prop = prop.trim().to_lowercase();
-            let value = value.trim();
-            let lower = value.to_lowercase();
-            let unsafe_value = [
-                "url(",
-                "expression(",
-                "javascript:",
-                "\\",
-                "@import",
-                "behavior",
-            ]
+/// The declarations of a `style`: a `;` inside quotes or parentheses does not end one.
+fn declarations(style: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut start, mut depth, mut quote) = (0, 0_u32, None);
+    for (i, c) in style.char_indices() {
+        match (quote, c) {
+            (Some(q), _) if q == c => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '(') => depth += 1,
+            (None, ')') => depth = depth.saturating_sub(1),
+            (None, ';') if depth == 0 => {
+                out.push(&style[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&style[start..]);
+    out
+}
+
+const DATA_IMAGES: &[&str] = &[
+    "data:image/png",
+    "data:image/jpeg",
+    "data:image/gif",
+    "data:image/webp",
+];
+
+/// The images of a message, each known by a number.
+struct Images {
+    message: i64,
+    remote: RefCell<Vec<String>>,
+}
+
+impl Images {
+    /// The placeholder of a remote image; the same one for the same address.
+    fn placeholder(&self, url: &str) -> String {
+        let mut list = self.remote.borrow_mut();
+        let index = list.iter().position(|u| u == url).unwrap_or_else(|| {
+            list.push(url.to_owned());
+            list.len() - 1
+        });
+        format!("flymail-img:{}/{index}", self.message)
+    }
+
+    /// An image inside the message.
+    fn inline(&self, cid: &str) -> String {
+        let cid = cid.trim_matches(['<', '>']);
+        let encoded: String = url::form_urlencoded::byte_serialize(cid.as_bytes()).collect();
+        format!("flymail-cid:{}/{encoded}", self.message)
+    }
+
+    /// An image behind the text.
+    fn behind(&self, address: &str) -> Option<String> {
+        let address = address.trim();
+        let lower = address.to_ascii_lowercase();
+        if DATA_IMAGES.iter().any(|p| lower.starts_with(p)) {
+            // Base64 has nothing to escape; anything else is not worth the risk.
+            return address
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+/=:;,-".contains(c))
+                .then(|| address.to_owned());
+        }
+        if lower.starts_with("cid:") {
+            return Some(self.inline(&address[4..]));
+        }
+        let url = match lower.strip_prefix("//") {
+            Some(_) => format!("https:{address}"),
+            None => address.to_owned(),
+        };
+        let parsed = url::Url::parse(&url).ok()?;
+        let path = parsed.path().to_ascii_lowercase();
+        let font = [".woff", ".woff2", ".ttf", ".otf", ".eot"]
             .iter()
-            .any(|bad| lower.contains(bad));
-            (CSS_PROPERTIES.contains(&prop.as_str()) && !unsafe_value && !value.is_empty())
-                .then(|| format!("{prop}:{value}"))
-        })
-        .collect::<Vec<_>>()
-        .join(";")
+            .any(|e| path.ends_with(e));
+        (matches!(parsed.scheme(), "http" | "https") && !font).then(|| self.placeholder(&url))
+    }
+
+    /// `<style>` blocks are kept for layout (the iframe CSP stops any remote load anyway), but
+    /// `@import`, `expression()` and bindings are removed, and images become placeholders.
+    fn clean_css(&self, css: &str) -> String {
+        map_urls(css, |u| self.behind(u))
+            .split_inclusive(['\n', ';', '}'])
+            .filter(|line| {
+                let lower = line.to_lowercase();
+                ![
+                    "@import",
+                    "expression(",
+                    "behavior:",
+                    "-moz-binding",
+                    "javascript:",
+                    "image-set(",
+                ]
+                .iter()
+                .any(|bad| lower.contains(bad))
+            })
+            .collect()
+    }
+
+    /// Keeps the allowed declarations of a `style` attribute, without `expression()` or tricks
+    /// that would escape the filter; `url()` only for the image behind the text.
+    fn clean_style_attr(&self, style: &str) -> String {
+        declarations(style)
+            .into_iter()
+            .filter_map(|decl| {
+                let (prop, value) = decl.split_once(':')?;
+                let prop = prop.trim().to_lowercase();
+                let value = value.trim();
+                let lower = value.to_lowercase();
+                let images = CSS_WITH_IMAGES.contains(&prop.as_str());
+                let unsafe_value = [
+                    "expression(",
+                    "javascript:",
+                    "\\",
+                    "@import",
+                    "behavior",
+                    "image-set(",
+                    "src(",
+                ]
+                .iter()
+                .any(|bad| lower.contains(bad))
+                    || (lower.contains("url(") && !images);
+                if unsafe_value || value.is_empty() || !CSS_PROPERTIES.contains(&prop.as_str()) {
+                    return None;
+                }
+                let value = if images {
+                    map_urls(value, |u| self.behind(u))
+                } else {
+                    value.to_owned()
+                };
+                Some(format!("{prop}:{value}"))
+            })
+            .collect::<Vec<_>>()
+            .join(";")
+    }
+}
+
+/// Takes out the tracking pixels that [`clean_html`] marked.
+#[must_use]
+pub fn without_trackers(html: &str) -> Cow<'_, str> {
+    if !html.contains(TRACKER) {
+        return Cow::Borrowed(html);
+    }
+    let kept = rewrite_str(
+        html,
+        RewriteStrSettings {
+            element_content_handlers: vec![element!("img[data-flymail-tracker]", |el| {
+                el.remove();
+                Ok(())
+            })],
+            ..RewriteStrSettings::new()
+        },
+    );
+    // Unreachable in practice, as below: without their address they ask for nothing.
+    Cow::Owned(kept.unwrap_or_else(|_| html.replace("flymail-img:", "")))
+}
+
+const TRACKER: &str = "data-flymail-tracker";
+
+fn with_scheme(url: &str) -> Option<Cow<'_, str>> {
+    url.starts_with("//")
+        .then(|| Cow::Owned(format!("https:{url}")))
 }
 
 fn ammonia_builder() -> ammonia::Builder<'static> {
@@ -379,8 +579,10 @@ fn ammonia_builder() -> ammonia::Builder<'static> {
             "img",
             ["src", "alt", "width", "height", "border", "align", "style"],
         )
-        .add_tag_attributes("td", ["background"])
         .add_tag_attributes("table", ["background"])
+        .add_tag_attributes("tr", ["background"])
+        .add_tag_attributes("td", ["background"])
+        .add_tag_attributes("th", ["background"])
         .add_tag_attributes("ol", ["start", "type"])
         .add_tag_attributes("time", ["datetime"])
         .url_schemes(
@@ -388,6 +590,8 @@ fn ammonia_builder() -> ammonia::Builder<'static> {
                 .into_iter()
                 .collect(),
         )
+        // `//cdn.example.com/a.png` is as good as any other; the rest leads nowhere.
+        .url_relative(ammonia::UrlRelative::Custom(Box::new(with_scheme)))
         .link_rel(Some("noopener noreferrer"))
         .strip_comments(true)
         .clean_content_tags(
@@ -397,21 +601,11 @@ fn ammonia_builder() -> ammonia::Builder<'static> {
         )
         .attribute_filter(|element, attribute, value| {
             match (element, attribute) {
-                // `background=` on tables is a remote image in disguise.
-                (_, "background") => None,
                 // Only image data URIs, never `data:text/html`.
                 (_, "src" | "href") if value.trim_start().to_lowercase().starts_with("data:") => {
                     let v = value.trim_start().to_lowercase();
-                    (attribute == "src"
-                        && [
-                            "data:image/png",
-                            "data:image/jpeg",
-                            "data:image/gif",
-                            "data:image/webp",
-                        ]
-                        .iter()
-                        .any(|p| v.starts_with(p)))
-                    .then(|| value.into())
+                    (attribute == "src" && DATA_IMAGES.iter().any(|p| v.starts_with(p)))
+                        .then(|| value.into())
                 }
                 ("a", "href") if value.trim_start().to_lowercase().starts_with("cid:") => None,
                 _ => Some(value.into()),
@@ -424,45 +618,30 @@ fn ammonia_builder() -> ammonia::Builder<'static> {
 #[must_use]
 pub fn clean_html(html: &str, message_id: i64) -> Clean {
     let safe = ammonia_builder().clean(html).to_string();
-    let remote: Rc<RefCell<Vec<String>>> = Rc::default();
-    let trackers = Rc::new(RefCell::new(0i64));
-    let seen: Rc<RefCell<HashSet<String>>> = Rc::default();
+    let images = Images {
+        message: message_id,
+        remote: RefCell::default(),
+    };
+    let trackers = Cell::new(0_i64);
     let rewritten = rewrite_str(
         &safe,
         RewriteStrSettings {
             element_content_handlers: vec![
-                element!("img[src]", {
-                    let remote = remote.clone();
-                    let trackers = trackers.clone();
-                    let seen = seen.clone();
-                    move |el| {
-                        let src = html_unescape(&el.get_attribute("src").unwrap_or_default());
-                        let lower = src.trim().to_lowercase();
-                        if lower.starts_with("cid:") {
-                            let cid = src.trim()[4..].trim_matches(['<', '>']);
-                            let encoded = url::form_urlencoded::byte_serialize(cid.as_bytes())
-                                .collect::<String>();
-                            el.set_attribute(
-                                "src",
-                                &format!("flymail-cid:{message_id}/{encoded}"),
-                            )?;
-                        } else if lower.starts_with("http://") || lower.starts_with("https://") {
-                            if looks_like_pixel(el, &src) {
-                                *trackers.borrow_mut() += 1;
-                                el.remove();
-                                return Ok(());
-                            }
-                            let mut list = remote.borrow_mut();
-                            let index = list.iter().position(|u| *u == src).unwrap_or_else(|| {
-                                list.push(src.clone());
-                                list.len() - 1
-                            });
-                            seen.borrow_mut().insert(src.clone());
-                            el.set_attribute("src", &format!("flymail-img:{message_id}/{index}"))?;
-                            el.set_attribute("data-flymail-remote", "")?;
+                element!("img[src]", |el| {
+                    let src = html_unescape(&el.get_attribute("src").unwrap_or_default());
+                    let src = src.trim();
+                    let lower = src.to_lowercase();
+                    if lower.starts_with("cid:") {
+                        el.set_attribute("src", &images.inline(&src[4..]))?;
+                    } else if lower.starts_with("http://") || lower.starts_with("https://") {
+                        if looks_like_pixel(el, src) {
+                            trackers.set(trackers.get() + 1);
+                            el.set_attribute(TRACKER, "")?;
                         }
-                        Ok(())
+                        el.set_attribute("src", &images.placeholder(src))?;
+                        el.set_attribute("data-flymail-remote", "")?;
                     }
+                    Ok(())
                 }),
                 element!("a[href]", |el| {
                     let href = html_unescape(&el.get_attribute("href").unwrap_or_default());
@@ -472,19 +651,32 @@ pub fn clean_html(html: &str, message_id: i64) -> Clean {
                     el.set_attribute("target", "_blank")?;
                     Ok(())
                 }),
-                element!("[style]", |el| {
-                    let style = attr_escape(&clean_style_attr(&html_unescape(
-                        &el.get_attribute("style").unwrap_or_default(),
-                    )));
+                element!("[style], [background]", |el| {
+                    let style = html_unescape(&el.get_attribute("style").unwrap_or_default());
+                    let mut style = images.clean_style_attr(&style);
+                    if let Some(address) = el.get_attribute("background") {
+                        el.remove_attribute("background");
+                        // The style wins, as on the page.
+                        if !style.contains("url(")
+                            && let Some(image) = images.behind(&html_unescape(&address))
+                        {
+                            let more = format!("background-image:url({image})");
+                            style = if style.is_empty() {
+                                more
+                            } else {
+                                format!("{style};{more}")
+                            };
+                        }
+                    }
                     if style.is_empty() {
                         el.remove_attribute("style");
                     } else {
-                        el.set_attribute("style", &style)?;
+                        el.set_attribute("style", &attr_escape(&style))?;
                     }
                     Ok(())
                 }),
                 text!("style", |t| {
-                    let cleaned = clean_css(t.as_str());
+                    let cleaned = images.clean_css(t.as_str());
                     t.replace(&cleaned, ContentType::Html);
                     Ok(())
                 }),
@@ -500,12 +692,10 @@ pub fn clean_html(html: &str, message_id: i64) -> Clean {
             .clean(&safe)
             .to_string()
     });
-    let remote_images = remote.borrow().clone();
-    let trackers_blocked = *trackers.borrow();
     Clean {
         html: rewritten,
-        remote_images,
-        trackers_blocked,
+        remote_images: images.remote.into_inner(),
+        trackers: trackers.get(),
     }
 }
 
@@ -642,7 +832,6 @@ mod tests {
             "<object",
             "<meta",
             "position",
-            "background-image",
             "evil.com",
             "@import",
             "data:text/html",
@@ -656,12 +845,95 @@ mod tests {
         assert!(h.contains("cella"));
         assert!(h.contains("https://shop.it/p?id=4"));
         assert!(clean.html.contains("src=\"flymail-cid:42/logo%40x\""));
-        assert!(clean.html.contains("src=\"flymail-img:42/0\""));
+        let banner = clean
+            .remote_images
+            .iter()
+            .position(|u| u == "https://cdn.shop.it/banner.jpg")
+            .unwrap();
+        assert!(
+            clean
+                .html
+                .contains(&format!("src=\"flymail-img:42/{banner}\""))
+        );
         assert!(clean.html.contains("data:image/png;base64"));
         // The banner appears twice but is fetched once.
-        assert_eq!(clean.remote_images, ["https://cdn.shop.it/banner.jpg"]);
-        assert_eq!(clean.trackers_blocked, 2);
+        let copies = clean.remote_images.iter().filter(|u| u.contains("banner"));
+        assert_eq!(copies.count(), 1);
+        assert_eq!(clean.trackers, 2);
+        assert!(!without_trackers(&clean.html).contains("data-flymail-tracker"));
         assert!(h.contains("noopener noreferrer"));
+    }
+
+    #[test]
+    fn images_behind_the_text_are_kept() {
+        let html = r#"<style>@font-face{src:url(https://f.it/a.woff2)}
+.hero{background:#fff url('https://cdn.it/hero.jpg') no-repeat;color:red}</style>
+<table background="//cdn.it/paper.png"><tr>
+<td style="background-image:url(&quot;https://cdn.it/a(1).png?x=1&amp;y=2&quot;);color:#fff">a</td>
+<td style="background:#102030;padding:4px">b</td>
+<td style="background:url(data:image/png;base64,iVBO=) #eee">c</td>
+<td style="background:url(cid:logo@x)">d</td>
+<td style="background:url(javascript:alert(1));list-style:url(https://cdn.it/no.png)">e</td>
+<td style="background:url('https://cdn.it/open">f</td></tr></table>
+<img src="//cdn.it/logo.png">"#;
+        let clean = clean_html(html, 7);
+        let h = &clean.html;
+        assert_eq!(
+            clean.remote_images,
+            [
+                "https://cdn.it/hero.jpg",
+                "https://cdn.it/paper.png",
+                "https://cdn.it/a(1).png?x=1&y=2",
+                "https://cdn.it/logo.png",
+            ],
+            "{h}"
+        );
+        assert!(
+            h.contains("background:#fff url(flymail-img:7/0) no-repeat;color:red"),
+            "{h}"
+        );
+        assert!(
+            h.contains("style=\"background-image:url(flymail-img:7/1)\""),
+            "{h}"
+        );
+        assert!(
+            h.contains("background-image:url(flymail-img:7/2);color:#fff"),
+            "{h}"
+        );
+        assert!(h.contains("background:#102030;padding:4px"), "{h}");
+        assert!(h.contains("url(data:image/png;base64,iVBO=) #eee"), "{h}");
+        assert!(h.contains("url(flymail-cid:7/logo%40x)"), "{h}");
+        assert!(!h.contains("woff") && !h.contains("javascript") && !h.contains("no.png"));
+        let sent = clean.with_addresses(7);
+        assert!(
+            sent.contains("url(https://cdn.it/a%281%29.png?x=1&amp;y=2)"),
+            "{sent}"
+        );
+        assert!(sent.contains("src=\"https://cdn.it/logo.png\""), "{sent}");
+        assert!(!sent.contains("flymail-img"), "{sent}");
+    }
+
+    #[test]
+    fn only_what_nobody_sees_is_a_tracker() {
+        let trackers = |img: &str| clean_html(img, 1).trackers;
+        for pixel in [
+            r#"<img src="https://a.it/x.gif" width="1" height="1">"#,
+            r#"<img src="https://a.it/x.gif" style="width:1px !important;height:1px">"#,
+            r#"<img src="https://u1.ct.sendgrid.net/wf/open?upn=a">"#,
+            r#"<img src="https://a.it/pixel?u=1" style="display:none">"#,
+        ] {
+            assert_eq!(trackers(pixel), 1, "{pixel}");
+        }
+        for picture in [
+            // Shown only on phones, or only on computers.
+            r#"<img src="https://a.it/phone.png" style="display:none">"#,
+            r#"<img src="https://a.it/line.gif" width="600" height="1">"#,
+            r#"<img src="https://img.mailchimp.com/pixel-art/open.png" width="600">"#,
+            r#"<img src="https://a.it/opening/track.jpg">"#,
+            r#"<img src="https://a.it/a.png" width="1" height="1" style="width:100%;height:80px">"#,
+        ] {
+            assert_eq!(trackers(picture), 0, "{picture}");
+        }
     }
 
     #[test]

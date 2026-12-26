@@ -680,29 +680,26 @@ function ImagesBanner({ messageId, body }: { messageId: number; body: MessageBod
   const blocked = body.remoteImages > 0 && !body.imagesShown;
   // "Never load": say so without offering a way around the user's own choice.
   const never = remoteImages === "block";
-  if (!blocked && body.trackersBlocked === 0) return null;
+  // With the images loaded nothing is missing: a tracker less is no news.
+  if (!blocked) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] bg-hover px-3 py-1.5 text-xs text-muted-foreground">
-      {blocked && (
+      <ImageOff className="size-3.5" strokeWidth={1.75} />
+      <span>Immagini remote bloccate</span>
+      {!never && (
         <>
-          <ImageOff className="size-3.5" strokeWidth={1.75} />
-          <span>Immagini remote bloccate</span>
-          {!never && (
-            <>
-              <button
-                className="font-medium text-primary hover:underline"
-                onClick={() => void show("once")}
-              >
-                Carica
-              </button>
-              <button
-                className="font-medium text-primary hover:underline"
-                onClick={() => void show("sender")}
-              >
-                Sempre da questo mittente
-              </button>
-            </>
-          )}
+          <button
+            className="font-medium text-primary hover:underline"
+            onClick={() => void show("once")}
+          >
+            Carica
+          </button>
+          <button
+            className="font-medium text-primary hover:underline"
+            onClick={() => void show("sender")}
+          >
+            Sempre da questo mittente
+          </button>
         </>
       )}
       {body.trackersBlocked > 0 && (

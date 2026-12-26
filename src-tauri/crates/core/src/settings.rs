@@ -382,7 +382,7 @@ pub enum RemoteImages {
     /// Blocked until the user loads them, once or always for a sender.
     #[default]
     Ask,
-    /// Load them in every message (trackers stay blocked).
+    /// Load them in every message.
     Allow,
 }
 
@@ -391,6 +391,9 @@ pub enum RemoteImages {
 #[serde(default, rename_all = "camelCase")]
 pub struct PrivacySettings {
     pub remote_images: RemoteImages,
+    /// Leaves out the invisible images that only tell who opened a message, also when the
+    /// others are loaded.
+    pub block_trackers: bool,
     pub avatars: AvatarSources,
     /// Takes out of the links the parameters that only follow who opens them.
     pub clean_links: bool,
@@ -400,6 +403,7 @@ impl Default for PrivacySettings {
     fn default() -> Self {
         Self {
             remote_images: RemoteImages::default(),
+            block_trackers: true,
             avatars: AvatarSources::default(),
             clean_links: true,
         }
@@ -833,7 +837,7 @@ mod tests {
                 "afterAction": "list", "newestFirst": true
             },
             "privacy": {
-                "remoteImages": "block",
+                "remoteImages": "block", "blockTrackers": false,
                 "avatars": { "gravatar": false, "libravatar": true, "bimi": true, "favicon": false },
                 "cleanLinks": false
             },

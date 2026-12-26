@@ -11,7 +11,12 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::{StatusCode, header};
 use url::{Host, Url};
 
-const MAX_REDIRECTS: usize = 5;
+const MAX_REDIRECTS: usize = 10;
+
+/// The same for everybody, and what every browser sends: many sites that serve pictures refuse
+/// who does not look like one.
+const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+    (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 
 /// What came back from a request.
 #[derive(Debug)]
@@ -30,7 +35,7 @@ pub enum Fetched {
 }
 
 /// Client for untrusted addresses: public hosts only, no cookies, no referrer, a generic
-/// user agent, few redirects, bounded size and time.
+/// user agent, some redirects, bounded size and time.
 #[derive(Debug, Clone)]
 pub struct Untrusted {
     http: reqwest::Client,
@@ -51,10 +56,10 @@ impl Untrusted {
 
     fn build(public_only: bool) -> Self {
         let mut builder = crate::client_builder()
-            .user_agent("Mozilla/5.0")
+            .user_agent(USER_AGENT)
             .referer(false)
             .connect_timeout(Duration::from_secs(8))
-            .timeout(Duration::from_secs(25));
+            .timeout(Duration::from_secs(40));
         if public_only {
             builder = builder.dns_resolver(Arc::new(PublicResolver)).redirect(
                 reqwest::redirect::Policy::custom(|attempt| {

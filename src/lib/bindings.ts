@@ -245,6 +245,8 @@ export const commands = {
 	askPhone: (what: PhoneRequest, options?: InvokeOptions) => __TAURI_INVOKE<null>("ask_phone", { what }, options),
 	/**  Keeps the connection open also with the app closed, with a fixed notification. */
 	setAlwaysOn: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_always_on", { on }, options),
+	/**  How many minutes pass between two looks for new mail with the app closed. */
+	setCheckEvery: (minutes: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_check_every", { minutes }, options),
 	/**  Shows an attachment with another app, or sends it to one (`share`). */
 	handOverAttachment: (id: Id, share: boolean, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SaveOutcome>("hand_over_attachment", { id, share, force }, options),
 	/**  Opens a file saved among the downloads, from the `path` of [`SaveOutcome::Saved`]. */
@@ -1907,6 +1909,8 @@ export type PhoneStatus = {
 	unrestricted: boolean,
 	/**  The connection stays open also with the app closed. */
 	alwaysOn: boolean,
+	/**  Minutes between two looks for new mail with the app closed. */
+	every: number,
 	/**
 	 *  What the clock, the camera and the gesture bar take from the page: top, right, bottom
 	 *  and left, in CSS pixels.
@@ -1949,6 +1953,11 @@ export type PrivacySettings = PrivacySettings_Serialize | PrivacySettings_Deseri
 /**  Settings → Privacy. */
 export type PrivacySettings_Deserialize = {
 	remoteImages?: RemoteImages,
+	/**
+	 *  Leaves out the invisible images that only tell who opened a message, also when the
+	 *  others are loaded.
+	 */
+	blockTrackers?: boolean,
 	avatars?: AvatarSources_Deserialize,
 	/**  Takes out of the links the parameters that only follow who opens them. */
 	cleanLinks?: boolean,
@@ -1957,6 +1966,11 @@ export type PrivacySettings_Deserialize = {
 /**  Settings → Privacy. */
 export type PrivacySettings_Serialize = {
 	remoteImages: RemoteImages,
+	/**
+	 *  Leaves out the invisible images that only tell who opened a message, also when the
+	 *  others are loaded.
+	 */
+	blockTrackers: boolean,
 	avatars: AvatarSources_Serialize,
 	/**  Takes out of the links the parameters that only follow who opens them. */
 	cleanLinks: boolean,
@@ -2027,7 +2041,7 @@ export type RemoteImages =
 "block" | 
 /**  Blocked until the user loads them, once or always for a sender. */
 "ask" | 
-/**  Load them in every message (trackers stay blocked). */
+/**  Load them in every message. */
 "allow";
 
 export type SaveAllOutcome = {

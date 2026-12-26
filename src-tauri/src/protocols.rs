@@ -11,6 +11,7 @@
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use flymail_core::mail::AttachmentKind;
 use flymail_core::settings::RemoteImages;
@@ -23,7 +24,9 @@ use crate::commands::mail::attachment_bytes;
 use crate::state::AppState;
 
 /// Remote images larger than this are not shown.
-const MAX_REMOTE_IMAGE: usize = 15 * 1024 * 1024;
+const MAX_REMOTE_IMAGE: usize = 25 * 1024 * 1024;
+/// A server that did not answer is asked once more, after this.
+const RETRY_AFTER: Duration = Duration::from_millis(700);
 
 type Reply = Response<Cow<'static, [u8]>>;
 
@@ -215,12 +218,17 @@ async fn remote_image<R: Runtime>(app: AppHandle<R>, path: String) -> Reply {
 /// public Internet.
 async fn fetch_remote(url: url::Url) -> Option<(Vec<u8>, &'static str)> {
     static CLIENT: LazyLock<Untrusted> = LazyLock::new(Untrusted::new);
-    let accept = "image/avif,image/webp,image/png,image/*;q=0.8";
+    let accept = "image/avif,image/webp,image/png,image/*;q=0.8,*/*;q=0.5";
+    let mut fetched = CLIENT.get(url.clone(), accept, MAX_REMOTE_IMAGE).await;
+    if matches!(fetched, Fetched::Failed) {
+        tokio::time::sleep(RETRY_AFTER).await;
+        fetched = CLIENT.get(url, accept, MAX_REMOTE_IMAGE).await;
+    }
     let Fetched::Ok {
         bytes,
         content_type,
         ..
-    } = CLIENT.get(url, accept, MAX_REMOTE_IMAGE).await
+    } = fetched
     else {
         return None;
     };

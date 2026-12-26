@@ -50,23 +50,24 @@ export function PrivacySection() {
   const client = useQueryClient();
 
   // Open messages were rewritten for the old choice: load their bodies again once it is saved.
-  const previous = useRef(privacy.remoteImages);
+  const choice = `${privacy.remoteImages}:${privacy.blockTrackers}`;
+  const previous = useRef(choice);
   useEffect(() => {
-    if (previous.current === privacy.remoteImages) return;
-    previous.current = privacy.remoteImages;
+    if (previous.current === choice) return;
+    previous.current = choice;
     const timer = setTimeout(
       () => void client.invalidateQueries({ queryKey: ["mail", "body"] }),
       300,
     );
     return () => clearTimeout(timer);
-  }, [privacy.remoteImages, client]);
+  }, [choice, client]);
 
   return (
     <div className="flex flex-col gap-8">
       <div>
         <Row
           label="Immagini remote nei messaggi"
-          hint="Caricarle fa sapere al mittente che hai aperto il messaggio. I tracciatori restano sempre bloccati."
+          hint="Caricarle fa sapere al mittente che hai aperto il messaggio."
         >
           <Select
             value={privacy.remoteImages}
@@ -82,6 +83,12 @@ export function PrivacySection() {
             </SelectContent>
           </Select>
         </Row>
+        <Toggle
+          label="Blocca i tracciatori"
+          hint="Lascia fuori le immagini invisibili che servono solo a sapere chi legge. Se lo spegni, dove le immagini sono consentite si carica tutto."
+          checked={privacy.blockTrackers}
+          onChange={(blockTrackers) => setPrivacy({ blockTrackers })}
+        />
         <Toggle
           label="Link senza tracciamento"
           hint="Toglie dai link dei messaggi le parti che dicono chi ha cliccato, come utm_source."

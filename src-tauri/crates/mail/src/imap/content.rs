@@ -494,7 +494,7 @@ pub fn build_body(message: i64, html: Option<&str>, plain: Option<&str>) -> Body
     let (html_safe, remote_images, trackers) = match (html, plain) {
         (Some(html), _) => {
             let clean = sanitize::clean_html(html, message);
-            (clean.html, clean.remote_images, clean.trackers_blocked)
+            (clean.html, clean.remote_images, clean.trackers)
         }
         (None, Some(text)) => (sanitize::text_to_html(text), Vec::new(), 0),
         (None, None) => (String::new(), Vec::new(), 0),

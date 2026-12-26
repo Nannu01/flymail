@@ -1,12 +1,14 @@
 //! Reading mail from the local cache (`docs/ARCHITECTURE.md` §4.5): lists come from SQLite
 //! only; bodies and attachments are downloaded on first use.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use flymail_core::mail::{Address, AttachmentKind, Category, CategorySource, Services};
 use flymail_core::settings::RemoteImages;
+use flymail_mail::sanitize::without_trackers;
 use flymail_store::mail::{self as repo, AttachmentRow, MessageRow, ThreadQuery, ThreadRow};
 use flymail_store::search::Search;
 use serde::{Deserialize, Serialize};
@@ -441,12 +443,21 @@ pub async fn stored_body(
     };
     let mut body = store.read(move |c| repo::get_body(c, id)).await?;
     if body.as_ref().is_none_or(outdated) {
-        let provider = state
-            .mail()?
-            .provider(account)
-            .ok_or_else(|| CommandError::new(ErrorKind::AccountUnavailable, "account offline"))?;
-        provider.interactive().load_body(id).await?;
-        body = store.read(move |c| repo::get_body(c, id)).await?;
+        let loaded = match state.mail()?.provider(account) {
+            Some(p) => p.interactive().load_body(id).await.map_err(Into::into),
+            None => Err(CommandError::new(
+                ErrorKind::AccountUnavailable,
+                "account offline",
+            )),
+        };
+        match loaded {
+            Ok(()) => body = store.read(move |c| repo::get_body(c, id)).await?,
+            // Without network the text as it was cleaned before is better than nothing.
+            Err(e) if body.as_ref().is_some_and(|b| b.html_safe.is_some()) => {
+                tracing::debug!(error = %e, "showing the body of an old version");
+            }
+            Err(e) => return Err(e),
+        }
     }
     body.ok_or_else(|| CommandError::new(ErrorKind::NotFound, "body not found"))
 }
@@ -467,24 +478,37 @@ pub async fn get_message_body(state: State<'_, AppState>, id: Id) -> CommandResu
         .lock()
         .map(|s| s.contains(&id.0))
         .unwrap_or(false);
-    let allowed = allowed_once
-        || store
-            .read(move |c| {
-                let always =
-                    flymail_store::settings::load(c)?.privacy.remote_images == RemoteImages::Allow;
-                Ok(always || repo::remote_content_allowed(c, &sender)?)
-            })
-            .await?;
+    let (allowed, block_trackers) = store
+        .read(move |c| {
+            let privacy = flymail_store::settings::load(c)?.privacy;
+            let allowed = allowed_once
+                || privacy.remote_images == RemoteImages::Allow
+                || repo::remote_content_allowed(c, &sender)?;
+            Ok((allowed, privacy.block_trackers))
+        })
+        .await?;
     let plain = body
         .html_safe
         .as_deref()
         .is_some_and(|h| h.starts_with(flymail_mail::sanitize::PLAIN_MARKER));
+    let html = body.html_safe.as_deref().unwrap_or_default();
+    let html = if allowed && !block_trackers {
+        Cow::Borrowed(html)
+    } else {
+        without_trackers(html)
+    };
+    let images = i64::try_from(body.remote_images.len()).unwrap_or(i64::MAX);
     Ok(MessageBody {
-        html: rewrite_sources(body.html_safe.as_deref().unwrap_or_default(), allowed),
+        html: rewrite_sources(&html, allowed),
         plain,
-        remote_images: count(i64::try_from(body.remote_images.len()).unwrap_or(i64::MAX)),
+        // The pictures: a message with only trackers has nothing to load.
+        remote_images: count((images - body.trackers_blocked).max(0)),
         images_shown: allowed,
-        trackers_blocked: count(body.trackers_blocked),
+        trackers_blocked: if block_trackers {
+            count(body.trackers_blocked)
+        } else {
+            0
+        },
     })
 }
 
@@ -988,10 +1012,10 @@ pub async fn attachment_bytes(
     Ok(bytes)
 }
 
-/// URL prefix of one of the app's protocols: `WebView2` (Windows) maps custom schemes to
-/// `http://<scheme>.localhost/`; the other `WebViews` use `<scheme>://localhost/`.
+/// URL prefix of one of the app's protocols: `WebView2` (Windows) and the `WebView` of Android
+/// know custom schemes as `http://<scheme>.localhost/`; the others use `<scheme>://localhost/`.
 pub fn protocol_base(scheme: &str) -> String {
-    if cfg!(windows) {
+    if cfg!(any(windows, target_os = "android")) {
         format!("http://{scheme}.localhost/")
     } else {
         format!("{scheme}://localhost/")
@@ -1004,14 +1028,24 @@ const BLANK: &str =
 
 /// Points the sanitizer's placeholders at the protocols (`docs/SECURITY.md` §4).
 pub fn rewrite_sources(html: &str, remote_allowed: bool) -> String {
-    let remote = if remote_allowed {
-        format!("src=\"{}", protocol_base("flymail-img"))
-    } else {
-        format!("src=\"{BLANK}\" data-flymail-blocked=\"")
-    };
-    html.replace("src=\"flymail-img:", &remote).replace(
-        "src=\"flymail-cid:",
-        &format!("src=\"{}", protocol_base("flymail-cid")),
+    const BEHIND: &str = "url(flymail-img:";
+    let (img, cid) = (protocol_base("flymail-img"), protocol_base("flymail-cid"));
+    let mut out = html
+        .replace("src=\"flymail-cid:", &format!("src=\"{cid}"))
+        .replace("url(flymail-cid:", &format!("url({cid}"));
+    if remote_allowed {
+        return out
+            .replace("src=\"flymail-img:", &format!("src=\"{img}"))
+            .replace(BEHIND, &format!("url({img}"));
+    }
+    // Behind the text there is no place to keep.
+    while let Some(start) = out.find(BEHIND) {
+        let end = out[start..].find(')').map_or(out.len(), |e| start + e + 1);
+        out.replace_range(start..end, "none");
+    }
+    out.replace(
+        "src=\"flymail-img:",
+        &format!("src=\"{BLANK}\" data-flymail-blocked=\""),
     )
 }
 
@@ -1162,6 +1196,16 @@ mod tests {
         assert!(blocked.contains(&format!("{}4/a%40b", protocol_base("flymail-cid"))));
         assert!(
             rewrite_sources(html, true).contains(&format!("{}4/0", protocol_base("flymail-img")))
+        );
+
+        let behind = r#"<td style="background:url(flymail-img:4/1) #fff;color:red">"#;
+        assert_eq!(
+            rewrite_sources(behind, false),
+            r#"<td style="background:none #fff;color:red">"#
+        );
+        assert!(
+            rewrite_sources(behind, true)
+                .contains(&format!("url({}4/1) #fff", protocol_base("flymail-img")))
         );
     }
 }

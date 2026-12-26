@@ -82,15 +82,7 @@ fn body(text: Option<&str>, html: Option<&str>) -> ToolResult<Option<String>> {
 
 /// HTML written elsewhere, as for the messages received: no scripts, no forms, nothing hidden.
 pub(crate) fn safe_html(html: &str) -> String {
-    let clean = clean_html(html, 0);
-    let mut out = clean.html;
-    for (i, url) in clean.remote_images.iter().enumerate() {
-        out = out.replace(
-            &format!("src=\"flymail-img:0/{i}\""),
-            &format!("src=\"{}\"", escape(url)),
-        );
-    }
-    out
+    clean_html(html, 0).with_addresses(0)
 }
 
 fn paragraphs(text: &str) -> String {
