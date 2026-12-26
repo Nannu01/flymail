@@ -1,8 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <!-- macOS-style safe area: 824x824 rounded square centered on a 1024 canvas. -->
   <rect x="100" y="100" width="824" height="824" rx="186" fill="#2F5BE0"/>
-  <g transform="translate(262 272) scale(20.8)" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/>
-    <path d="m21.854 2.147-10.94 10.939"/>
+  <!-- An envelope: the flap and the rest, with the background between them. -->
+  <g transform="translate(188 188) scale(27)" fill="#FFFFFF">
+    <path d="M4.6 4.5h14.8A2.6 2.6 0 0 1 22 7.1v.35l-8.9 5.2a2.2 2.2 0 0 1-2.2 0L2 7.45V7.1A2.6 2.6 0 0 1 4.6 4.5z"/>
+    <path d="M2 9.3l7.9 4.62a4.2 4.2 0 0 0 4.2 0L22 9.3v7.6a2.6 2.6 0 0 1-2.6 2.6H4.6A2.6 2.6 0 0 1 2 16.9z"/>
   </g>
 </svg>
