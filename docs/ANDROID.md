@@ -21,7 +21,7 @@ Il codice porta il codice di sincronizzazione, il client Google e il token degli
 | Sul computer | Sul telefono |
 |---|---|
 | tre isole affiancate | una schermata alla volta, sezioni in basso, cartelle nel menu laterale |
-| passaggio del mouse, clic destro | pressione lunga per selezionare, scorrimento sulle righe |
+| passaggio del mouse, clic destro | pressione lunga per selezionare, scorrimento sulle righe; pressione lunga su un link per vedere dove porta |
 | `Mod K` | lo stesso elenco, dalla lente della ricerca |
 | Portachiavi | Android Keystore |
 | agenti (MCP), scorciatoie, avvio con il sistema | non ci sono |
@@ -36,6 +36,13 @@ Android decide quando un'app può lavorare. Flymail offre tre livelli, in _Impos
 - **Connessione sempre attiva**: un servizio in primo piano tiene aperta la connessione e la posta arriva in pochi secondi. Android pretende una notifica fissa, e la batteria ne risente un poco.
 
 Promemoria degli eventi e «Ricorda dopo» usano sveglie esatte, quindi arrivano puntuali in ogni caso. Un messaggio in attesa di partire (_annulla invio_) parte anche se si esce subito dall'app.
+
+**Aspetto degli avvisi della posta.** I due stili usano due forme diverse di notifica, perché Android decide molto da sé:
+
+- _Linea_: contenuto disegnato da noi (`res/layout/notice_line.xml`). È l'unico modo di avere un colore accanto al nome: Android 16 toglie i colori da tutti i titoli. Con più avvisi l'avatar è a sinistra; con uno solo a sinistra c'è il segno di Flymail e l'avatar è a destra.
+- _Anello_: una «conversazione» (`MessagingStyle` con una scorciatoia per ogni mittente e account). L'avatar è sempre a sinistra. In Android questi avvisi stanno tra le conversazioni.
+
+In entrambi c'è un gruppo per account. Un elenco senza gruppi non è possibile: Android 16 raccoglie da sé gli avvisi della stessa app. A gruppo chiuso le righe sono di Android, quindi la linea si vede aprendolo.
 
 ## 5. Com'è fatta
 

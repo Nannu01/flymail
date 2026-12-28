@@ -275,6 +275,12 @@ Decisa dall'utente il 2026-12-25, avviata con il suo via libera il 26. Telefono 
 - Android: controllo della posta da ogni minuto a ogni ora senza notifica fissa, menu fuori dalla barra di stato, Home a destra.
 - Icona: una busta.
 
+**0.10.0** (2026-12-28), seconda serie di richieste dopo l'uso sul telefono, provata su un emulatore con Android 16
+- Avvisi con l'avatar di chi scrive e il colore dell'account (linea o anello, a scelta), un gruppo per account, *Elimina* prima di *Archivia* ovunque.
+- Copia del testo dai messaggi (il menu di Android spariva perché il fuoco tornava alla pagina), menu dei link con *Apri*, *Copia*, *Condividi*.
+- Nessuna pagina delle impostazioni è più larga dello schermo (misurate tutte a 360 px); barre degli strumenti che scorrono da sole.
+- Novità di ogni versione in Aggiornamenti, da `CHANGELOG.md`, e avviso dopo un aggiornamento.
+
 ### Limiti noti della 0.8.0
 
 - Tra i dispositivi non passano password, token, invii programmati e agenti: ogni account va collegato una volta su ognuno.
@@ -301,3 +307,4 @@ Decisa dall'utente il 2026-12-25, avviata con il suo via libera il 26. Telefono 
 | 2026-12-25 | 7 | 0.7.0: collegamento guidato con Claude, Home fissa, colori delle categorie, notifiche, avvio automatico, `mailto:`, ricerca, esportazione e importazione delle impostazioni, misure e accessibilità. L'app per Mac si compila in locale (4 minuti la prima volta), solo Apple Silicon. |
 | 2026-12-26 | 8 | 0.8.0: Persone come categoria, sfondi in tutta l'app, Home senza limiti; dispositivi uguali attraverso un account dell'utente, cifrati; app per Android. Le prove sull'emulatore hanno trovato tre difetti che la compilazione non segnala: classi tolte da R8 (app chiusa all'avvio), il lettore di codici QR di Google che non partiva (ora è ZXing, incluso nell'app) e il guscio del telefono senza gli ascoltatori degli eventi. |
 | 2026-12-26 | 8 | 0.9.0: correzioni chieste dopo la prova sul telefono vero (immagini, bozze, frequenza dei controlli, menu, icona). |
+| 2026-12-28 | 8 | 0.10.0: avvisi con avatar e colore dell'account, copia e link nei messaggi, impostazioni e barre che non allargano la pagina, novità delle versioni. |

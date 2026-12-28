@@ -223,7 +223,7 @@ Toglie una conversazione dalla posta in arrivo fino al momento scelto: *Tra due 
 
 Come nello sketch, dall'alto in basso:
 
-1. **Barra azioni** (icone con tooltip), in gruppi separati da divisori verticali: Archivia, Cestina, Ricorda dopo | Sposta, Etichetta, Letto/non letto, Speciale | **Rispondi, Rispondi a tutti, Inoltra**; a destra Altro (stampa, mostra originale, blocca mittente, cambia categoria).
+1. **Barra azioni** (icone con tooltip), in gruppi separati da divisori verticali: Cestina, Archivia, Ricorda dopo | Sposta, Etichetta, Letto/non letto, Speciale | **Rispondi, Rispondi a tutti, Inoltra**; a destra Altro (stampa, mostra originale, blocca mittente, cambia categoria).
 2. **Oggetto** in Geist 24 px, sotto: badge account (colore + nome), etichette, categoria.
 3. **Messaggi del thread** impilati: ognuno ha un'intestazione con **avatar** (40 px), nome, indirizzo al passaggio del mouse, destinatari ("a me, Anna e altri 2"), data relativa; i messaggi vecchi sono compressi in una riga, gli ultimi e i non letti espansi.
 4. **Corpo** nell'iframe sicuro, che si adatta all'altezza del contenuto; nel tema scuro sfondi chiari e testi scuri vengono adattati, con un pulsante per vedere i colori originali; avviso "Immagini bloccate · Carica · Sempre da questo mittente".
@@ -353,7 +353,7 @@ Sezione separata (`CalendarDays` nella barra laterale) per **vedere e modificare
 
 Schermata facoltativa sul modello di Spark (richiesta dell'utente): saluto e data su un cielo che cambia con l'ora, il campo dei comandi, *Posta in arrivo*. Sotto, i riquadri: **Da leggere** (i messaggi nuovi delle categorie scelte: di norma solo Persone), **Speciali**, **Ricorda dopo**, **Prossimi impegni** (con quanto manca al prossimo e *Partecipa* se la videochiamata è entro un quarto d'ora) e in fondo i numeri di Comunicazioni, Notifiche, Newsletter e bozze, colorati solo se c'è qualcosa. **La pagina non scorre mai**: i riquadri si dividono l'altezza e ciò che non ci sta scorre al loro interno. Ognuno porta alla sua parte dell'app (*Vai a…*).
 
-*Impostazioni → Home* (anche dal pulsante nella Home): mostrarla nella barra, aprire l'app sulla Home o sulla Posta (predefinita), **disposizione**, sezioni visibili e loro ordine, se mostrare anche i **riquadri vuoti** (di norma no), quali **categorie** in *Da leggere*, e uno **sfondo per il tema chiaro e uno per quello scuro**, disegnati con sfumature in CSS.
+*Impostazioni → Home* (nella Home non c'è un pulsante): mostrarla nella barra, aprire l'app sulla Home o sulla Posta (predefinita), **disposizione**, sezioni visibili e loro ordine, se mostrare anche i **riquadri vuoti** (di norma no), quali **categorie** in *Da leggere*, e uno **sfondo per il tema chiaro e uno per quello scuro**, disegnati con sfumature in CSS.
 
 ## 11. Contatti
 
@@ -379,7 +379,7 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 | **Privacy** | immagini remote (blocca / chiedi / consenti), anti-tracciamento, pulizia dei parametri di tracciamento nei link, **fonti degli avatar** (rubrica, Gravatar, Libravatar, loghi dei domini) |
 | **Scorciatoie** | elenco riassegnabile, ripristina predefinite |
 | **Agenti (MCP)** | profili, permessi, attività; connessione: server HTTP, porta, tempo per approvare, resta attiva quando chiudi la finestra (vedi §13) |
-| **Aggiornamenti** | versione installata; **Cerca aggiornamenti** (stati: aggiornato · disponibile vX.Y.Z con note di rilascio e data · download con barra di avanzamento · pronto, "Riavvia e aggiorna" · errore spiegato); controllo automatico all'avvio e ogni 24 h (sì/no, default sì: avvisa, non installa mai da solo); **token GitHub** (incolla, sostituisci, rimuovi; mostra solo "salvato il …", mai il token; link alle istruzioni per crearlo) |
+| **Aggiornamenti** | versione installata; **Cerca aggiornamenti** (stati: aggiornato · disponibile vX.Y.Z con note di rilascio e data · download con barra di avanzamento · pronto, "Riavvia e aggiorna" · errore spiegato); controllo automatico all'avvio e ogni 24 h (sì/no, default sì: avvisa, non installa mai da solo); **token GitHub** (incolla, sostituisci, rimuovi; mostra solo "salvato il …", mai il token; link alle istruzioni per crearlo); **Novità delle versioni**: le ultime tre e, a richiesta, le precedenti, divise in Novità, Migliorie, Cambiamenti e Correzioni, con un'etichetta per ciò che riguarda solo una piattaforma. Al primo avvio dopo un aggiornamento un avviso le propone |
 | **Avanzate** | livello di log, apri cartella dati, svuota cache, ricostruisci indice di ricerca, esporta/importa impostazioni |
 
 **Previste all'inizio e non fatte** (nessuna funzione dipende da loro): lingua inglese; nome del mittente, cartelle da sincronizzare e cartella archivio per account; ordine e scelta delle categorie, *Speciali in alto*, Smart Inbox solo per alcuni account, posta senza conversazioni; formato testo semplice, carattere predefinito e posizione della citazione; secondo fuso orario; `mailto:` su Windows. I giorni di sincronizzazione iniziale non servono più: si scarica tutto, a partire dai messaggi recenti.
@@ -507,7 +507,9 @@ Stessi token, componenti e testi del computer; cambia la disposizione. Le regole
 - **Indietro** (gesto o tasto) chiude ciò che è aperto sopra: finestra, compositore, lettore, selezione, ricerca; poi torna alla sezione iniziale e infine esce.
 - **Bordi**: si disegna sotto le barre di sistema e si rispettano i margini comunicati da Android, anche per menu ed elenchi a comparsa (`src/lib/insets.ts`). La pagina finisce dove comincia la tastiera.
 - **Misure**: elementi toccabili di almeno 40 px, testo e spazi un po' più grandi, su cui agisce ancora *Dimensione del testo*.
+- **Larghezza**: la pagina non è mai più larga dello schermo. Ciò che non ci sta (barre degli strumenti, disposizioni e sfondi della Home, elenco delle firme) scorre di lato nella sua riga: classe `strip` in `globals.css`.
 - **Gesti**: scorrimento delle righe come in §4.3, pressione lunga per selezionare (poi basta un tocco), tiro verso il basso per aggiornare, scorrimento laterale nel calendario per cambiare periodo.
-- **Lettore**: gestione in alto, *Rispondi* e *Inoltra* in basso. Le mail più larghe dello schermo si rimpiccioliscono per starci. Gli allegati si aprono con un tocco, si condividono o si salvano in Download.
+- **Lettore**: gestione in alto, *Rispondi* e *Inoltra* in basso. Le mail più larghe dello schermo si rimpiccioliscono per starci. Gli allegati si aprono con un tocco, si condividono o si salvano in Download. Il testo si seleziona con il menu di Android; tenendo premuto un **link** si vede l'indirizzo intero, con l'avviso se il testo ne dice un altro, e *Apri*, *Copia*, *Condividi*.
 - **Impostazioni** a due livelli: elenco delle sezioni, poi la sezione. In più c'è **Telefono**: avvisi, suoni, limiti di batteria, ogni quanto controllare la posta, connessione sempre attiva. Mancano Scorciatoie e Agenti.
-- **Notifiche** con *Già letto · Archivia · Elimina*, divise in canali (posta, eventi, promemoria) da regolare in Android.
+- **Notifiche** della posta con l'avatar di chi scrive e il colore dell'account, in uno di due modi a scelta (*Telefono → Colore dell'account negli avvisi*): **linea** accanto al nome (predefinita) o **anello** attorno all'avatar. Il segno di Flymail resta blu. Un gruppo per ogni account, con il suo nome se sono più di uno.
+- **Notifiche** con *Già letto · Elimina · Archivia*, divise in canali (posta, eventi, promemoria) da regolare in Android.
