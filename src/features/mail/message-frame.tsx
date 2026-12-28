@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 
 import { cleanLink } from "./clean-link";
 import { darken, parseRgb } from "./dark-mail";
+import { LinkMenu, type HeldLink } from "./link-menu";
 import { linkTitle } from "./link-title";
 import type { MessageBody } from "./types";
 
@@ -77,6 +78,11 @@ function fit(doc: Document) {
   if (room > 0 && wide > room + 4) style.zoom = String(Math.max(0.55, room / wide));
 }
 
+function openLink(href: string) {
+  if (/^https?:\/\//i.test(href)) openExternal(href);
+  else if (/^mailto:/i.test(href)) void composeMailto(href);
+}
+
 /** The colors found by the last message: the next one shows its text a frame earlier. */
 let lastTheme: Theme | null = null;
 
@@ -97,6 +103,7 @@ export function MessageFrame({
   const frame = useRef<HTMLIFrameElement>(null);
   const probe = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(80);
+  const [held, setHeld] = useState<HeldLink | null>(null);
   const [theme, setTheme] = useState(() => (lastTheme?.dark === dark ? lastTheme : null));
 
   // Colors of the app's theme, resolved (the iframe does not see our CSS variables).
@@ -172,12 +179,19 @@ export function MessageFrame({
         const a = (e.target as Element | null)?.closest?.("a[href]");
         if (!a) return;
         e.preventDefault();
-        const href = a.getAttribute("href") ?? "";
-        if (/^https?:\/\//i.test(href)) openExternal(href);
-        else if (/^mailto:/i.test(href)) void composeMailto(href);
+        openLink(a.getAttribute("href") ?? "");
       };
       doc.addEventListener("click", follow);
       doc.addEventListener("auxclick", follow);
+      if (isPhone)
+        doc.addEventListener("contextmenu", (e) => {
+          const a = (e.target as Element | null)?.closest?.("a[href]");
+          const href = a?.getAttribute("href") ?? "";
+          // The rest of the text is selected as Android does.
+          if (!/^(https?:\/\/|mailto:)/i.test(href)) return;
+          e.preventDefault();
+          setHeld({ text: a?.textContent ?? "", href });
+        });
     };
     iframe.addEventListener("load", onLoad);
     return () => {
@@ -189,7 +203,9 @@ export function MessageFrame({
   useEffect(() => {
     const iframe = frame.current;
     const home = host.current;
-    if (!iframe || !home) return;
+    // On a phone there is no keyboard to give back, and moving the focus would close the menu
+    // of Android with "Copia".
+    if (isPhone || !iframe || !home) return;
     let tabbedAt = -Infinity;
     let timer: number | undefined;
     const selection = () => iframe.contentDocument?.getSelection() ?? null;
@@ -252,6 +268,7 @@ export function MessageFrame({
 
   return (
     <div ref={host} tabIndex={-1} className="outline-none" onKeyDown={selectAll}>
+      {isPhone && <LinkMenu link={held} onOpen={openLink} onClose={() => setHeld(null)} />}
       <div ref={probe} aria-hidden className="hidden">
         <span className="t-text text-foreground/90" />
         <span className="t-link text-primary" />
