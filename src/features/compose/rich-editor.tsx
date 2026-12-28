@@ -320,7 +320,7 @@ function Tools({ editor }: { editor: Editor }) {
     <div
       role="toolbar"
       aria-label="Formattazione"
-      className="flex flex-wrap items-center gap-0.5 phone:flex-nowrap phone:[&>*]:shrink-0"
+      className="strip flex flex-wrap items-center gap-0.5"
     >
       {button("Grassetto", Bold, () => chain().toggleBold().run(), s.bold)}
       {button("Corsivo", Italic, () => chain().toggleItalic().run(), s.italic)}

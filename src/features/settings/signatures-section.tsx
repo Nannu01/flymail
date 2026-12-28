@@ -66,8 +66,8 @@ export function SignaturesSection() {
           <p className="mb-3 text-xs text-muted-foreground">
             Mentre scrivi, cambiando “Da” la firma cambia da sola, se non l'hai modificata.
           </p>
-          <div className="grid grid-cols-[1fr_11rem_11rem] items-center gap-x-3 gap-y-2 text-sm">
-            <span />
+          <div className="grid grid-cols-[1fr_11rem_11rem] items-center gap-x-3 gap-y-2 text-sm phone:grid-cols-2">
+            <span className="phone:hidden" />
             <span className="text-xs text-muted-foreground">Nuovi messaggi</span>
             <span className="text-xs text-muted-foreground">Risposte e inoltri</span>
             {accounts.map((a) => (
@@ -110,7 +110,7 @@ function AccountSignatures({ account, signatures }: { account: Account; signatur
   );
   return (
     <>
-      <span className="flex min-w-0 items-center gap-2">
+      <span className="flex min-w-0 items-center gap-2 phone:col-span-2 phone:mt-2">
         <span
           className="size-2.5 shrink-0 rounded-full"
           style={{ background: accountColorCss(account.color) }}
@@ -185,7 +185,7 @@ function SignatureEditor({
         html={signature.bodyHtml}
         onChange={(bodyHtml) => setValue((v) => ({ ...v, bodyHtml }))}
       />
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center justify-between gap-4 phone:flex-col phone:items-start phone:gap-2">
         <span className="text-sm">Nelle risposte</span>
         <ToggleGroup
           type="single"

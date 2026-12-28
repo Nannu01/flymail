@@ -563,7 +563,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
             <SelectTrigger
               size="sm"
               aria-label="Account da cui scrivere"
-              className="h-7 border-0 bg-transparent px-1 shadow-none dark:bg-transparent"
+              className="h-7 min-w-0 border-0 bg-transparent px-1 shadow-none dark:bg-transparent"
             >
               <SelectValue />
             </SelectTrigger>
@@ -613,7 +613,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
             className="h-full min-w-0 flex-1 bg-transparent text-sm font-medium outline-none"
           />
         </div>
-        <div className="border-b px-3 py-1 phone:overflow-x-auto">
+        <div className="border-b px-3 py-1">
           <EditorToolbar editor={editor} />
         </div>
       </div>

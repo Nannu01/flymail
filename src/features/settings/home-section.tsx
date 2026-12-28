@@ -51,7 +51,11 @@ export function HomeSection() {
     <div className="flex flex-col">
       <div className="pb-5">
         <h3 className="mb-3 text-sm font-medium">Disposizione</h3>
-        <div role="radiogroup" aria-label="Disposizione" className="flex gap-4">
+        <div
+          role="radiogroup"
+          aria-label="Disposizione"
+          className="strip flex gap-4 phone:-mx-4 phone:scroll-px-4 phone:px-4"
+        >
           {LAYOUTS.map(({ id, label, shape }) => (
             <button
               key={id}
@@ -217,7 +221,11 @@ function Backdrops({ theme, title }: { theme: "light" | "dark"; title: string })
           </span>
         )}
       </h3>
-      <div role="radiogroup" aria-label={title} className="grid grid-cols-4 gap-3">
+      <div
+        role="radiogroup"
+        aria-label={title}
+        className="strip grid grid-cols-4 gap-3 phone:-mx-4 phone:scroll-px-4 phone:px-4"
+      >
         {BACKDROPS.filter((b) => !b.only || b.only === theme).map((b) => {
           const chosen = home[theme] === b.id;
           return (
@@ -227,7 +235,7 @@ function Backdrops({ theme, title }: { theme: "light" | "dark"; title: string })
               role="radio"
               aria-checked={chosen}
               onClick={() => setHome({ [theme]: b.id })}
-              className="group flex flex-col gap-1.5 text-left"
+              className="group flex flex-col gap-1.5 text-left phone:w-28"
             >
               <span
                 className={cn(

@@ -31,7 +31,7 @@ export function Library({
   onAdd: () => void;
 }) {
   return (
-    <div className="mb-4 flex flex-wrap gap-1.5">
+    <div className="strip mb-4 flex flex-wrap gap-1.5">
       {items.map((i) => (
         <button
           key={i.id}
