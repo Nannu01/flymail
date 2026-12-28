@@ -20,6 +20,7 @@ mod pim;
 mod protocols;
 mod state;
 mod sync;
+mod tints;
 mod updates;
 mod window;
 
@@ -162,6 +163,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::phone::ask_phone,
         commands::phone::set_always_on,
         commands::phone::set_check_every,
+        commands::phone::set_notice_style,
+        commands::phone::share_text,
         commands::phone::hand_over_attachment,
         commands::phone::view_saved,
         commands::phone::take_shared_file,

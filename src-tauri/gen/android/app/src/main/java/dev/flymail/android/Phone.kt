@@ -28,6 +28,7 @@ object Phone {
             )
             .put("alwaysOn", AlwaysOn.wanted(context))
             .put("every", Work.every(context))
+            .put("noticeStyle", Notices.style(context))
             .put("insets", JSONArray(MainActivity.need().insets()))
 
     // Not on the Play Store: mail that arrives in time is what the user asks for here.

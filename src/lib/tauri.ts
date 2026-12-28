@@ -51,6 +51,7 @@ import {
   type AppInfo,
   type ImportedSettings,
   type SystemStatus_Serialize,
+  type NoticeStyle,
   type PhoneRequest,
   type PhoneStatus,
   type QrCode,
@@ -112,6 +113,7 @@ const mockPhone: PhoneStatus = {
   unrestricted: false,
   alwaysOn: false,
   every: 5,
+  noticeStyle: "line",
   insets: [28, 0, 20, 0],
 };
 const mockSystem: SystemStatus_Serialize = { autostart: false, mailApp: false };
@@ -483,6 +485,13 @@ export const api = {
     async setAlwaysOn(on: boolean): Promise<void> {
       if (isTauri) await commands.setAlwaysOn(on);
       else mockPhone.alwaysOn = on;
+    },
+    async shareText(text: string): Promise<void> {
+      if (isTauri) await commands.shareText(text);
+    },
+    async setNoticeStyle(style: NoticeStyle): Promise<void> {
+      if (isTauri) await commands.setNoticeStyle(style);
+      else mockPhone.noticeStyle = style;
     },
     async setCheckEvery(minutes: number): Promise<void> {
       if (isTauri) await commands.setCheckEvery(minutes);

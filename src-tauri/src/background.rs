@@ -180,7 +180,9 @@ async fn round(store: &Store, account: &AccountRow, what: Round) {
             send(store, &mail.interactive()).await;
         }
         match news(store, id, &mail, what).await {
-            Ok(found) => tell(about_mail(store, id, found).await),
+            Ok(found) => {
+                tell(phone::with_pictures(store, about_mail(store, id, found).await).await);
+            }
             Err(e) if e.needs_reconnect() => {
                 tracing::warn!(account = id, error = %e, "sign-in refused");
                 signed_out(store, account, &e).await;

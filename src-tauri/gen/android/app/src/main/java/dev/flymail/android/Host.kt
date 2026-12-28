@@ -40,6 +40,7 @@ object Host {
                         ask.getBoolean("share"),
                     )
                 }
+            "shareText" -> done { Files.shareText(app, ask.getString("text")) }
             "save" ->
                 Files.save(app, ask.getString("path"), ask.getString("name"), ask.getString("mime"))
             "view" -> done { Files.view(app, ask.getString("uri")) }
@@ -48,6 +49,7 @@ object Host {
             "phone.status" -> Phone.status(app)
             "phone.ask" -> done { Phone.ask(MainActivity.need(), ask.getString("what")) }
             "phone.alwaysOn" -> done { AlwaysOn.set(app, ask.getBoolean("on")) }
+            "phone.noticeStyle" -> done { Notices.setStyle(app, ask.getString("style")) }
             "phone.every" -> done { Work.setEvery(app, ask.getInt("minutes")) }
             else -> throw IllegalArgumentException("unknown request $name")
         }

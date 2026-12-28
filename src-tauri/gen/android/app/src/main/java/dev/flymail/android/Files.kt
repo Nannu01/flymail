@@ -39,6 +39,9 @@ object Files {
         }
     }
 
+    fun shareText(context: Context, text: String) =
+        show(context, Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text))
+
     /** The system asks the user, and wants the same signature as the app installed. */
     fun install(context: Context, path: String) {
         context.startActivity(

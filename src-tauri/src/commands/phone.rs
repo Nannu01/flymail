@@ -20,9 +20,20 @@ pub struct PhoneStatus {
     pub always_on: bool,
     /// Minutes between two looks for new mail with the app closed.
     pub every: u32,
+    pub notice_style: NoticeStyle,
     /// What the clock, the camera and the gesture bar take from the page: top, right, bottom
     /// and left, in CSS pixels.
     pub insets: [i32; 4],
+}
+
+/// Where a notification shows the color of the account.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum NoticeStyle {
+    /// A line next to the name of who wrote.
+    Line,
+    /// A ring around their picture.
+    Ring,
 }
 
 /// Something only the user can allow, in a window of the system.
@@ -103,6 +114,20 @@ pub async fn set_check_every(minutes: u32) -> CommandResult<()> {
     .map_err(refused)
 }
 
+/// Where the notifications of new mail show the color of the account.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_notice_style(style: NoticeStyle) -> CommandResult<()> {
+    #[cfg(desktop)]
+    {
+        let _ = style;
+        Err(no_phone())
+    }
+    #[cfg(mobile)]
+    flymail_android::call("phone.noticeStyle", &serde_json::json!({ "style": style }))
+        .map_err(refused)
+}
+
 /// Reads a QR code with the camera. `null` if the user gave up.
 #[allow(clippy::unused_async, reason = "it waits on a phone")]
 pub(super) async fn scan() -> CommandResult<Option<String>> {
@@ -140,6 +165,19 @@ pub async fn hand_over_attachment(
             path: String::new(),
         })
     }
+}
+
+/// Sends a text, such as an address of a message, to another app.
+#[tauri::command]
+#[specta::specta]
+pub async fn share_text(text: String) -> CommandResult<()> {
+    #[cfg(desktop)]
+    {
+        let _ = text;
+        Err(no_phone())
+    }
+    #[cfg(mobile)]
+    flymail_android::call("shareText", &serde_json::json!({ "text": text })).map_err(refused)
 }
 
 /// Opens a file saved among the downloads, from the `path` of [`SaveOutcome::Saved`].

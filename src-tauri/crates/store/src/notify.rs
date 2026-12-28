@@ -17,6 +17,7 @@ pub struct NewMessage {
     pub received_at: i64,
     /// Name of who wrote, or the address.
     pub from: String,
+    pub address: String,
     pub subject: String,
     pub snippet: String,
     pub category: Category,
@@ -77,15 +78,15 @@ pub fn new_messages(
     ))?;
     let rows = stmt.query_map(params![account, after], |r| {
         let name: Option<String> = r.get(3)?;
-        let address: Option<String> = r.get(4)?;
+        let address = r.get::<_, Option<String>>(4)?.unwrap_or_default();
         Ok(NewMessage {
             id: r.get(0)?,
             thread: r.get(1)?,
             received_at: r.get(2)?,
             from: name
                 .filter(|n| !n.trim().is_empty())
-                .or(address)
-                .unwrap_or_default(),
+                .unwrap_or_else(|| address.clone()),
+            address,
             subject: r.get(5)?,
             snippet: r.get(6)?,
             category: Category::parse(&r.get::<_, String>(7)?).unwrap_or(Category::People),

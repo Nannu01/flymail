@@ -18,6 +18,7 @@ use tokio::sync::Notify;
 use crate::commands::calendar::Reminder;
 #[cfg(desktop)]
 use crate::commands::calendar::reminders_between;
+use crate::tints::{self, Tint};
 
 /// A sync tells about its changes many times in a row: they are looked at together.
 const SETTLE: Duration = Duration::from_secs(2);
@@ -69,6 +70,46 @@ pub struct Notice {
     pub body: String,
     pub sound: bool,
     pub target: Target,
+    /// Where the mail arrived and who wrote it: Android shows them, the computers cannot.
+    pub account: Option<AccountMark>,
+    pub sender: Option<Sender>,
+}
+
+/// An account at a glance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AccountMark {
+    pub id: i64,
+    /// Its name, when there are others to tell it from.
+    pub label: Option<String>,
+    pub color: Tint,
+}
+
+/// Who wrote a message, with what is needed to draw the picture of the message list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Sender {
+    pub name: String,
+    pub address: String,
+    pub at: i64,
+    pub initials: String,
+    pub ink: Tint,
+    pub paper: Tint,
+    /// `WebP`, base64. Looked up only where it is shown ([`crate::phone::notify`]).
+    pub picture: Option<String>,
+}
+
+impl Sender {
+    fn of(m: &NewMessage) -> Self {
+        let (ink, paper) = tints::of_initials(&m.address);
+        Self {
+            name: m.from.clone(),
+            address: m.address.clone(),
+            at: m.received_at,
+            initials: tints::initials(&m.from),
+            ink,
+            paper,
+            picture: None,
+        }
+    }
 }
 
 /// Shows a notification of the system.
@@ -210,7 +251,10 @@ impl Notifier {
                     Ok(found) => {
                         let fresh = mark.take(found, repo::now_ms());
                         if !self.in_front() {
-                            self.show(&about_mail(&self.store, account, fresh).await);
+                            let notices = about_mail(&self.store, account, fresh).await;
+                            #[cfg(mobile)]
+                            let notices = crate::phone::with_pictures(&self.store, notices).await;
+                            self.show(&notices);
                         }
                     }
                     Err(e) => tracing::warn!(account, error = %e, "cannot look for new messages"),
@@ -241,6 +285,8 @@ impl Notifier {
             body: "Flymail ti avviserà così.".into(),
             sound: wishes(&self.store).await.sound,
             target: Target::Reminders,
+            account: None,
+            sender: None,
         }]);
     }
 
@@ -306,11 +352,15 @@ pub async fn about_mail(store: &Store, account: i64, mut messages: Vec<NewMessag
         return Vec::new();
     }
     let accounts = store.read(repo::list_accounts).await.unwrap_or_default();
-    let label = accounts
+    let mark = accounts
         .iter()
         .find(|a| a.id == account)
-        .filter(|_| accounts.len() > 1)
-        .map(|a| a.label.clone());
+        .map(|a| AccountMark {
+            id: a.id,
+            label: (accounts.len() > 1).then(|| a.label.clone()),
+            color: tints::of_account(&a.color),
+        });
+    let label = mark.as_ref().and_then(|m| m.label.clone());
     let notice = |of: &[NewMessage], sound: bool| {
         let (title, body, target) = describe(of, label.as_deref(), s.preview);
         Notice {
@@ -319,11 +369,14 @@ pub async fn about_mail(store: &Store, account: i64, mut messages: Vec<NewMessag
             body,
             sound,
             target,
+            account: mark.clone(),
+            sender: of.first().map(Sender::of),
         }
     };
     if messages.len() > ONE_BY_ONE {
         return vec![Notice {
             target: Target::Inbox { account },
+            sender: None,
             ..notice(&messages, s.sound)
         }];
     }
@@ -364,6 +417,8 @@ pub async fn about_reminders(store: &Store, threads: Vec<i64>) -> Option<Notice>
         body,
         sound: s.sound,
         target,
+        account: None,
+        sender: None,
     })
 }
 
@@ -375,6 +430,8 @@ pub async fn about_sign_in(store: &Store, label: &str) -> Notice {
         body: "L'accesso non è più valido: finché non lo rinnovi la posta non si aggiorna.".into(),
         sound: s.sound && !quiet(&s),
         target: Target::Accounts,
+        account: None,
+        sender: None,
     }
 }
 
@@ -402,6 +459,8 @@ pub async fn about_events(store: &Store, due: &[Reminder]) -> Vec<Notice> {
                 // An appointment matters at night too, but it does not wake anybody up.
                 sound: s.sound && !quiet(&s),
                 target: Target::Day { at: r.start },
+                account: None,
+                sender: None,
             }
         })
         .collect()
@@ -557,6 +616,7 @@ mod tests {
             thread: id * 10,
             received_at: at,
             from: from.into(),
+            address: format!("{from}@example.org"),
             subject: "Esame di Reti".into(),
             snippet: "Ciao,  ti scrivo\nper   l'appello".into(),
             category: Category::People,

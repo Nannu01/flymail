@@ -247,6 +247,10 @@ export const commands = {
 	setAlwaysOn: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_always_on", { on }, options),
 	/**  How many minutes pass between two looks for new mail with the app closed. */
 	setCheckEvery: (minutes: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_check_every", { minutes }, options),
+	/**  Where the notifications of new mail show the color of the account. */
+	setNoticeStyle: (style: NoticeStyle, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_notice_style", { style }, options),
+	/**  Sends a text, such as an address of a message, to another app. */
+	shareText: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("share_text", { text }, options),
 	/**  Shows an attachment with another app, or sends it to one (`share`). */
 	handOverAttachment: (id: Id, share: boolean, force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SaveOutcome>("hand_over_attachment", { id, share, force }, options),
 	/**  Opens a file saved among the downloads, from the `path` of [`SaveOutcome::Saved`]. */
@@ -1779,6 +1783,13 @@ export type Millis = number;
 
 export type NameOrder = "given" | "family";
 
+/**  Where a notification shows the color of the account. */
+export type NoticeStyle = 
+/**  A line next to the name of who wrote. */
+"line" | 
+/**  A ring around their picture. */
+"ring";
+
 /**  Settings → Notifications (`docs/UI_SPEC.md` §18). */
 export type NotificationSettings = NotificationSettings_Serialize | NotificationSettings_Deserialize;
 
@@ -1911,6 +1922,7 @@ export type PhoneStatus = {
 	alwaysOn: boolean,
 	/**  Minutes between two looks for new mail with the app closed. */
 	every: number,
+	noticeStyle: NoticeStyle,
 	/**
 	 *  What the clock, the camera and the gesture bar take from the page: top, right, bottom
 	 *  and left, in CSS pixels.

@@ -4,14 +4,17 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::Duration;
 
 use flymail_android::call;
+use flymail_store::Store;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::{AppHandle, Manager};
 use tokio::sync::oneshot;
 
+use crate::avatars::AvatarService;
 use crate::background::{self, Round};
 use crate::navigation;
 use crate::notify::{Notice, Target};
@@ -22,6 +25,8 @@ flymail_android::entry_points!(crate::phone::handle);
 /// The app with its page, while there is one: without it only `background` works.
 static APP: Mutex<Option<AppHandle>> = Mutex::new(None);
 static IN_FRONT: AtomicBool = AtomicBool::new(false);
+/// How long a notification waits for the picture of who wrote.
+const PICTURE_WAIT: Duration = Duration::from_secs(4);
 /// Who waits for the code in front of the camera.
 static SCAN: Mutex<Option<oneshot::Sender<Option<String>>>> = Mutex::new(None);
 
@@ -168,6 +173,22 @@ fn told(result: Result<(), flymail_android::HostError>, what: &str) {
 
 pub fn notify(notice: &Notice) {
     told(call("notify", notice), "cannot show a notification");
+}
+
+/// Adds the pictures of who wrote. A slow service does not hold back the news: the initials
+/// are always there.
+pub async fn with_pictures(store: &Store, mut notices: Vec<Notice>) -> Vec<Notice> {
+    use base64::Engine;
+    static SERVICE: LazyLock<AvatarService> = LazyLock::new(AvatarService::new);
+    let asked = notices.iter_mut().filter_map(|n| n.sender.as_mut());
+    let looks = asked.map(|sender| async move {
+        let found = tokio::time::timeout(PICTURE_WAIT, SERVICE.get(store, &sender.address)).await;
+        if let Ok(Ok(Some(webp))) = found {
+            sender.picture = Some(base64::engine::general_purpose::STANDARD.encode(webp));
+        }
+    });
+    futures_util::future::join_all(looks).await;
+    notices
 }
 
 /// Wakes the app up at a certain moment, even with the phone asleep. `None` for never.

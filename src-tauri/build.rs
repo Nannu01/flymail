@@ -114,6 +114,8 @@ const COMMANDS: &[&str] = &[
     "ask_phone",
     "set_always_on",
     "set_check_every",
+    "set_notice_style",
+    "share_text",
     "hand_over_attachment",
     "view_saved",
     "take_shared_file",
