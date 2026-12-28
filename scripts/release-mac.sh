@@ -23,6 +23,7 @@ for f in macos-signing.p12 macos-signing.p12.password macos-signing.cert.pem upd
   [ -s "$keys/$f" ] || fail "manca $keys/$f"
 done
 if $push; then
+  scripts/release-notes.sh "$version" > /dev/null || fail "scrivi le novità della $version"
   # What is published must be what is in the history.
   [ "$(git branch --show-current)" = main ] || fail "non sei su main"
   [ -z "$(git status --porcelain --untracked-files=no)" ] || fail "ci sono modifiche non salvate in un commit"

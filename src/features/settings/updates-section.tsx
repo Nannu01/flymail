@@ -4,10 +4,12 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Notes, ReleaseNotes } from "@/features/settings/release-notes";
 import { Row } from "@/features/settings/row";
 import { isPhone } from "@/lib/platform";
 import type { InstallProgress_Serialize } from "@/lib/bindings";
 import { formatSize } from "@/lib/attachments";
+import { parseGroups } from "@/lib/release-notes";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { api, openExternal } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
@@ -60,6 +62,7 @@ export function UpdatesSection() {
           onCheckedChange={(autoCheck) => setUpdates({ autoCheck })}
         />
       </Row>
+      <ReleaseNotes current={info.data?.currentVersion} />
       <TokenBlock
         saved={info.data?.tokenSaved === true}
         expires={formatDate(info.data?.tokenExpires)}
@@ -100,10 +103,12 @@ function CheckRow({ tokenSaved }: { tokenSaved: boolean }) {
 
   const result = check.data;
   const busy = check.isFetching || progress !== null;
+  const notes = result?.status === "available" ? (result.notes ?? "") : "";
+  const groups = parseGroups(notes);
 
   return (
     <div className="border-b py-3.5">
-      <div className="flex items-center justify-between gap-6">
+      <div className="flex items-center justify-between gap-6 phone:flex-wrap phone:gap-y-2.5">
         <div className="min-w-0 text-sm">
           {!result && !check.error && <span className="font-medium">Aggiornamenti</span>}
           {result?.status === "upToDate" && (
@@ -124,7 +129,7 @@ function CheckRow({ tokenSaved }: { tokenSaved: boolean }) {
           )}
           {check.error && !result && <span className="font-medium">Controllo non riuscito</span>}
         </div>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2 phone:shrink">
           <Button
             variant="outline"
             size="sm"
@@ -154,12 +159,17 @@ function CheckRow({ tokenSaved }: { tokenSaved: boolean }) {
         <p className="mt-2 text-xs text-destructive">{updateErrorText(installError)}</p>
       )}
 
-      {result?.status === "available" && result.notes && (
-        <div className="mt-3 max-h-40 overflow-y-auto rounded-lg bg-muted px-3 py-2 text-xs leading-5 whitespace-pre-wrap text-foreground/85">
-          {/* Plain text: release notes are never rendered as HTML. */}
-          {result.notes}
-        </div>
-      )}
+      {/* Read as text, never as HTML: they come from the network. */}
+      {notes &&
+        (groups.length > 0 ? (
+          <div className="mt-3 max-h-80 overflow-y-auto rounded-lg border px-4 py-3">
+            <Notes groups={groups} />
+          </div>
+        ) : (
+          <div className="mt-3 max-h-40 overflow-y-auto rounded-lg bg-muted px-3 py-2 text-xs leading-5 whitespace-pre-wrap text-foreground/85">
+            {notes}
+          </div>
+        ))}
 
       {progress && (
         <div className="mt-3" aria-live="polite">
@@ -211,7 +221,7 @@ function TokenBlock({
 
   return (
     <div className="border-b py-3.5">
-      <div className="flex items-center justify-between gap-6">
+      <div className="flex items-center justify-between gap-6 phone:flex-wrap phone:gap-y-2.5">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-sm font-medium">
             <KeyRound className="size-4 text-muted-foreground" /> Token GitHub
@@ -247,7 +257,7 @@ function TokenBlock({
 
       {showForm && (
         <form onSubmit={submit} className="mt-3 flex flex-col gap-2">
-          <div className="flex gap-2">
+          <div className="flex gap-2 phone:flex-wrap">
             <Input
               type="password"
               autoComplete="off"

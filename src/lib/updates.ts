@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 
 import type { CommandError, UpdateCheck_Serialize, UpdateInfo_Serialize } from "@/lib/bindings";
+import { justUpdated } from "@/lib/release-notes";
 import { useSettings } from "@/lib/settings";
 import { api, isTauri } from "@/lib/tauri";
 
@@ -89,6 +90,18 @@ export function useRemoveToken() {
       client.removeQueries({ queryKey: CHECK });
     },
   });
+}
+
+/** The first time a new version runs, offers to read what changed. */
+export function useWhatsNew(openUpdates: () => void, used: boolean | undefined) {
+  const version = useUpdateInfo().data?.currentVersion;
+  useEffect(() => {
+    if (!version || used === undefined || !justUpdated(version, used)) return;
+    toast.success(`Flymail è aggiornato alla ${version}`, {
+      action: { label: "Vedi le novità", onClick: openUpdates },
+      duration: 12_000,
+    });
+  }, [version, used, openUpdates]);
 }
 
 /**

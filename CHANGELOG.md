@@ -1,0 +1,117 @@
+# Novità di Flymail
+
+<!--
+Ogni versione ha qui la sua sezione, scritta per chi usa l'app: l'app la mostra in
+Impostazioni → Aggiornamenti e GitHub nella pagina della release. Senza, la release non parte.
+Titoli: Novità, Migliorie, Cambiamenti, Correzioni, in quest'ordine e solo quelli che servono.
+Un punto che riguarda solo alcune piattaforme comincia con il loro nome in grassetto e i due
+punti: **Android**, **Mac**, **Windows**, **Mac e Windows**.
+-->
+
+## 0.10.0 — 2026-12-28
+
+### Novità
+
+- **Android**: gli avvisi mostrano l'avatar di chi scrive e il colore dell'account. In Impostazioni → Telefono scegli se vederlo come linea accanto al nome o come anello attorno all'avatar.
+- **Android**: tieni premuto un link in un messaggio per vedere dove porta, aprirlo, copiarlo o condividerlo.
+- Impostazioni → Aggiornamenti raccoglie le novità di ogni versione. Dopo un aggiornamento un avviso le propone.
+
+### Migliorie
+
+- **Android**: gli avvisi della posta sono raggruppati per account.
+- **Android**: nelle impostazioni le scelte che non entrano nello schermo scorrono di lato, per esempio le disposizioni e gli sfondi della Home.
+
+### Cambiamenti
+
+- Elimina viene prima di Archivia nella lista, nel messaggio aperto, nei menu e negli avvisi.
+- La Home non ha più il pulsante per personalizzarla: si fa da Impostazioni → Home.
+
+### Correzioni
+
+- **Android**: il testo di un messaggio si può selezionare e copiare. Il menu di Android spariva subito.
+- **Android**: le barre degli strumenti di messaggi, firme e modelli scorrono da sole. Prima allargavano la pagina e la facevano spostare.
+
+## 0.9.0 — 2026-12-26
+
+### Novità
+
+- **Android**: scegli ogni quanto controllare la posta con l'app chiusa, da un minuto a un'ora, senza notifica fissa.
+- In Impostazioni → Privacy puoi spegnere il blocco dei tracciatori.
+
+### Cambiamenti
+
+- L'icona di Flymail è una busta.
+- **Android**: la Home è l'ultima sezione a destra.
+- Nella barra laterale le Bozze hanno il colore delle altre cartelle.
+
+### Correzioni
+
+- **Android**: le immagini remote dei messaggi si caricano. Prima non comparivano mai.
+- Si vedono anche gli sfondi dei messaggi e le immagini vere scambiate per tracciatori.
+- Il numero delle bozze è uguale su tutti i dispositivi.
+- **Android**: i menu in alto non finiscono più sotto la barra di stato.
+
+## 0.8.0 — 2026-12-26
+
+### Novità
+
+- **Android**: arriva l'app, con avvisi anche ad app chiusa e collegamento dal computer con un codice QR.
+- Preferenze, firme, modelli e promemoria sono uguali su tutti i dispositivi, cifrati in un tuo account.
+
+### Migliorie
+
+- Lo sfondo della Home può stare dietro tutta l'app e le sue sezioni possono essere senza limite.
+
+## 0.7.0 — 2026-12-25
+
+### Novità
+
+- Il collegamento con Claude è guidato passo per passo.
+- Avvisi per posta, eventi e promemoria, avvio con il computer e Flymail come app predefinita per la posta.
+- Le impostazioni si esportano e si importano.
+
+### Cambiamenti
+
+- **Mac**: serve un Mac con Apple Silicon.
+
+## 0.6.0 — 2026-12-25
+
+### Novità
+
+- Gli agenti come Claude possono usare posta, calendario e contatti (MCP), con profili, permessi e approvazioni.
+
+## 0.5.0 — 2026-12-25
+
+### Novità
+
+- Calendario, contatti e risposta agli inviti.
+- La Home e i comandi rapidi con ⌘K o Ctrl+K.
+
+## 0.4.0 — 2026-12-24
+
+### Novità
+
+- Account iCloud e IMAP, anche con server vecchi grazie alla modalità legacy.
+
+## 0.3.1 — 2026-12-24
+
+### Novità
+
+- «Ricorda dopo» riporta una conversazione in arrivo quando vuoi tu.
+
+### Correzioni
+
+- Bozze e messaggi inviati si eliminano davvero.
+
+## 0.3.0 — 2026-12-24
+
+### Novità
+
+- Scrivere, rispondere e inoltrare, con bozze, firme e modelli.
+- Archiviare, eliminare e spostare, anche con gesti e scorciatoie.
+
+## 0.2.0 — 2026-12-24
+
+### Novità
+
+- La posta di Gmail in lettura, con ricerca e anteprima degli allegati.

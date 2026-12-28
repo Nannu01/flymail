@@ -57,7 +57,7 @@ pnpm lint && pnpm typecheck && pnpm format:check && pnpm test
 cd src-tauri && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 ```
 
-**Pubblicare**: `scripts/bump-version.sh X.Y.Z`, commit, poi `scripts/release-mac.sh --push`. Le app per Mac e [Android](docs/ANDROID.md#6-compilare) si compilano e si firmano qui, quella per Windows su GitHub, che poi pubblica tutto. Le chiavi di firma stanno in `~/.flymail-signing` ([dettagli](docs/SECURITY.md#7-aggiornamenti-e-distribuzione)): senza una copia al sicuro non si potrebbero più pubblicare aggiornamenti.
+**Pubblicare**: le novità della versione in [CHANGELOG.md](CHANGELOG.md) (le mostrano l'app e la pagina della release, senza la pubblicazione non parte), `scripts/bump-version.sh X.Y.Z`, commit, poi `scripts/release-mac.sh --push`. Le app per Mac e [Android](docs/ANDROID.md#6-compilare) si compilano e si firmano qui, quella per Windows su GitHub, che poi pubblica tutto. Le chiavi di firma stanno in `~/.flymail-signing` ([dettagli](docs/SECURITY.md#7-aggiornamenti-e-distribuzione)): senza una copia al sicuro non si potrebbero più pubblicare aggiornamenti.
 
 ## Documenti
 

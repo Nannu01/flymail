@@ -1,10 +1,10 @@
 /** What the app does behind either of its shells, on a computer and on a phone. */
 import { useCallback, useEffect } from "react";
 
-import { useMailEvents } from "@/features/mail/data";
+import { useAccounts, useMailEvents } from "@/features/mail/data";
 import { useMail } from "@/features/mail/store";
 import { api } from "@/lib/tauri";
-import { useAutoUpdateCheck } from "@/lib/updates";
+import { useAutoUpdateCheck, useWhatsNew } from "@/lib/updates";
 
 export function useShell() {
   useMailEvents();
@@ -12,6 +12,8 @@ export function useShell() {
   const setSettingsOpen = useMail((s) => s.setSettingsOpen);
   const openUpdates = useCallback(() => setSettingsOpen(true, "updates"), [setSettingsOpen]);
   useAutoUpdateCheck(openUpdates);
+  const { accounts, isLoading } = useAccounts();
+  useWhatsNew(openUpdates, isLoading ? undefined : accounts.length > 0);
 }
 
 /** Opens on the Home for those who asked for it, unless they are already elsewhere. */

@@ -35,6 +35,7 @@ export const SETTINGS_INDEX: Entry[] = [
   ...of("phone", [
     ["Avvisi", "notifiche permesso"],
     ["Suoni e tipi di avviso", "notifiche canali vibrazione"],
+    ["Colore dell'account negli avvisi", "notifiche linea anello avatar mittente stile"],
     ["Senza limiti di batteria", "sfondo risparmio energetico ritardo"],
     ["Controlla la posta", "ogni quanto minuti frequenza sfondo intervallo"],
     ["Connessione sempre attiva", "push subito istantanea tempo reale"],
@@ -136,6 +137,7 @@ export const SETTINGS_INDEX: Entry[] = [
   ...of("updates", [
     ["Versione installata", "aggiorna nuova versione"],
     ["Controlla automaticamente", "aggiornamenti"],
+    ["Novità delle versioni", "note di rilascio cambiamenti correzioni changelog"],
   ]),
   ...of("advanced", [
     ["Esporta le impostazioni", "backup salva file"],
