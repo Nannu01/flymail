@@ -49,16 +49,6 @@ export function BulkBar({ role }: { role: FolderRole }) {
           },
         ]
       : []),
-    ...(can.archive
-      ? [
-          {
-            label: "Archivia",
-            icon: Archive,
-            tone: "success" as const,
-            onClick: run({ kind: "archive" }),
-          },
-        ]
-      : []),
     ...(role === "trash"
       ? []
       : [
@@ -69,6 +59,16 @@ export function BulkBar({ role }: { role: FolderRole }) {
             onClick: run({ kind: "trash" }),
           },
         ]),
+    ...(can.archive
+      ? [
+          {
+            label: "Archivia",
+            icon: Archive,
+            tone: "success" as const,
+            onClick: run({ kind: "archive" }),
+          },
+        ]
+      : []),
     ...(can.snooze
       ? [
           {

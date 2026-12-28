@@ -5,7 +5,6 @@ import {
   CalendarCheck,
   CalendarDays,
   Inbox,
-  Palette,
   PenLine,
   Sparkles,
   Star,
@@ -110,7 +109,6 @@ export function HomeSection() {
   const commandKey = keysFor("commands", shortcuts.custom)[0];
   const setCommander = useMail((s) => s.setCommander);
   const setFolder = useMail((s) => s.setFolder);
-  const openSettings = useMail((s) => s.setSettingsOpen);
   const today = startOfDay(now).getTime();
   const { events } = useEvents(new Date(today), addDays(new Date(today), days - 1));
   const coming = useMemo(() => events.filter((e) => e.allDay || e.end > now), [events, now]);
@@ -175,16 +173,6 @@ export function HomeSection() {
     >
       {!home.everywhere && <Backdrop id={home[theme]} theme={theme} moment={momentOf(now)} />}
       <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-12" />
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="absolute top-3 right-3 z-10 text-muted-foreground phone:top-[calc(var(--inset-top)+0.5rem)]"
-        aria-label="Personalizza la Home"
-        title="Personalizza la Home"
-        onClick={() => openSettings(true, "home")}
-      >
-        <Palette />
-      </Button>
       <MenuButton className="absolute top-[calc(var(--inset-top)+0.5rem)] left-4 z-10" />
       {/* The page never scrolls: what is long scrolls inside its card. Not on a phone, where the
           cards are one under the other. */}

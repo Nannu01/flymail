@@ -417,21 +417,20 @@ function CategoryMenu({
           );
         })}
         <ContextMenuSeparator />
-        {away ? (
+        {away && (
           <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "toInbox" })}>
             <Inbox className="size-4" strokeWidth={1.75} />
             {role === "spam" ? "Non è spam" : "Riporta in arrivo"}
           </ContextMenuItem>
-        ) : (
-          can.archive && (
-            <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "archive" })}>
-              <Archive className="size-4" strokeWidth={1.75} /> Archivia
-            </ContextMenuItem>
-          )
         )}
         {role !== "trash" && (
           <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "trash" })}>
             <Trash2 className="size-4" strokeWidth={1.75} /> Cestina
+          </ContextMenuItem>
+        )}
+        {!away && can.archive && (
+          <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "archive" })}>
+            <Archive className="size-4" strokeWidth={1.75} /> Archivia
           </ContextMenuItem>
         )}
         {can.snooze && (
@@ -498,17 +497,17 @@ function RowActions({
       tone: "primary" as const,
       run: () => void mail.run([t.id], { kind: "toInbox" }),
     },
-    can.archive && {
-      label: "Archivia",
-      icon: Archive,
-      tone: "success" as const,
-      run: () => void mail.run([t.id], { kind: "archive" }),
-    },
     role !== "trash" && {
       label: "Cestina",
       icon: Trash2,
       tone: "destructive" as const,
       run: () => void mail.run([t.id], { kind: "trash" }),
+    },
+    can.archive && {
+      label: "Archivia",
+      icon: Archive,
+      tone: "success" as const,
+      run: () => void mail.run([t.id], { kind: "archive" }),
     },
     can.snooze && {
       label: "Ricorda dopo…",

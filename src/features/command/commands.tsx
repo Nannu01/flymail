@@ -119,8 +119,8 @@ export function useCommands(
           ...(useMail.getState().selectedId !== null && one
             ? [act("reply", Reply), act("replyAll", ReplyAll), act("forward", Forward)]
             : []),
-          act("archive", Archive, { tone: "var(--success)" }),
           act("trash", Trash2, { tone: "var(--destructive)", words: "elimina cancella" }),
+          act("archive", Archive, { tone: "var(--success)" }),
           act("snooze", AlarmClock, { tone: VIOLET, words: "promemoria posticipa rimanda" }),
           act("move", FolderInput, { tone: ORANGE, words: "cartella" }),
           act("label", Tag, { tone: ORANGE }),

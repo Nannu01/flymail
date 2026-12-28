@@ -269,15 +269,14 @@ function Toolbar({
       <div className="flex h-13 shrink-0 items-center border-b px-1.5">
         <ToolButton label="Torna alla lista" icon={ArrowLeft} onClick={onBack} />
         <div className="flex-1" />
-        {away ? (
+        {away && (
           <ToolButton label="Riporta in arrivo" icon={Inbox} onClick={run({ kind: "toInbox" })} />
-        ) : (
-          can.archive && (
-            <ToolButton label="Archivia" icon={Archive} onClick={run({ kind: "archive" })} />
-          )
         )}
         {role !== "trash" && (
           <ToolButton label="Cestina" icon={Trash2} onClick={run({ kind: "trash" })} />
+        )}
+        {!away && can.archive && (
+          <ToolButton label="Archivia" icon={Archive} onClick={run({ kind: "archive" })} />
         )}
         {can.snooze && (
           <ToolButton
@@ -334,17 +333,8 @@ function Toolbar({
       {onBack && (
         <ToolButton label={name("Torna alla lista", "back")} icon={ArrowLeft} onClick={onBack} />
       )}
-      {away ? (
+      {away && (
         <ToolButton label="Riporta in arrivo" icon={Inbox} onClick={run({ kind: "toInbox" })} />
-      ) : (
-        can.archive && (
-          <ToolButton
-            label={name("Archivia", "archive")}
-            icon={Archive}
-            tone="success"
-            onClick={run({ kind: "archive" })}
-          />
-        )
       )}
       {role !== "trash" && (
         <ToolButton
@@ -352,6 +342,14 @@ function Toolbar({
           icon={Trash2}
           tone="destructive"
           onClick={run({ kind: "trash" })}
+        />
+      )}
+      {!away && can.archive && (
+        <ToolButton
+          label={name("Archivia", "archive")}
+          icon={Archive}
+          tone="success"
+          onClick={run({ kind: "archive" })}
         />
       )}
       {can.snooze && (
