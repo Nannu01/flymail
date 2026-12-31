@@ -696,24 +696,25 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
             )}
           </EditorToolbar>
         </div>
-        {writing && (
-          <div className="border-b p-3">
-            <Writer
-              reply={reply}
-              written={editor !== null && textBeforeSignature(editor).trim() !== ""}
-              onAsk={askAi}
-              onUse={useProposal}
-              onClose={() => {
-                setWriting(false);
-                editor?.commands.focus();
-              }}
-            />
-          </div>
-        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className={cn("flex min-h-full flex-col px-4 py-3", wide)}>
+          {/* It scrolls with the text: with the keyboard of a phone there is little room. */}
+          {writing && (
+            <div className="-mx-1 mb-3">
+              <Writer
+                reply={reply}
+                written={editor !== null && textBeforeSignature(editor).trim() !== ""}
+                onAsk={askAi}
+                onUse={useProposal}
+                onClose={() => {
+                  setWriting(false);
+                  editor?.commands.focus();
+                }}
+              />
+            </div>
+          )}
           <RichEditor
             html={w.draft.bodyHtml}
             label="Testo del messaggio"

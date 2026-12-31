@@ -18,6 +18,16 @@ const CHANGES: { task: AiTask; label: string }[] = [
   { task: "friendly", label: "Più cordiale" },
 ];
 
+/** The keyboard of a phone opens after the focus and takes half of the screen. */
+function keepInView(box: HTMLTextAreaElement | null) {
+  if (!box) return;
+  const show = () => {
+    if (document.activeElement === box) box.scrollIntoView({ block: "center" });
+  };
+  window.addEventListener("resize", show);
+  return () => window.removeEventListener("resize", show);
+}
+
 export function Writer({
   reply,
   written,
@@ -97,6 +107,7 @@ export function Writer({
             )}
             <div className="flex items-end gap-2 rounded-lg border bg-island p-1.5 focus-within:border-ring">
               <textarea
+                ref={keepInView}
                 autoFocus
                 rows={2}
                 value={wish}
