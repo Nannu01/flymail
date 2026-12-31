@@ -140,6 +140,7 @@ Immagini remote, loghi e icone passano dal client `Untrusted` (`crates/net/src/u
 - Raggiunge solo **indirizzi IP pubblici**: esclusi loopback, reti private, link-local, CGNAT e gli equivalenti IPv6. Il controllo avviene sugli indirizzi restituiti dal DNS, quindi vale anche per un nome pubblico che punta a `127.0.0.1`.
 - Lo stesso controllo vale per gli IP scritti nell'URL; i nomi locali (`.local`, `localhost`, nomi senza punto) sono rifiutati. Segue al massimo 10 redirect, ognuno ricontrollato.
 - Nessun cookie, nessun `Referer`, user-agent generico, dimensione massima della risposta.
+- **Disiscrizione**: parte solo quando l'utente la conferma e mai dallo spam, dove direbbe a chi scrive che l'indirizzo è letto. La richiesta diretta (RFC 8058) va solo a un indirizzo `https`, solo se il server che ha ricevuto il messaggio conferma il dominio del mittente (`Authentication-Results`), e non segue redirect. In tutti gli altri casi l'utente vede a chi scrive o quale pagina si apre.
 
 ### 4.3 Inviti, calendari e contatti
 

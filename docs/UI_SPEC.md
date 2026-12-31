@@ -181,7 +181,9 @@ La posta in arrivo (unificata o di un account) può essere divisa in **categorie
 - **A schede**: chip in cima alla lista (*Tutte · Persone · Comunicazioni · Notifiche · Newsletter*) che filtrano.
 - **Classica**: lista cronologica unica, con la categoria come piccolo badge.
 
-**Correggere una categoria**: clic destro o trascinamento su una sezione → *Newsletter* → "Questo e i prossimi simili", "Solo questo messaggio" o "Sempre per questo mittente / dominio". *Cambia categoria…*, i gesti e `Mod K` partono da "Questo e i prossimi simili". Regole e correzioni imparate si vedono e si tolgono in *Impostazioni → Posta in arrivo*. Passando sulla categoria di un messaggio aperto si legge perché è lì.
+**Correggere una categoria**: clic destro o trascinamento su una sezione → *Newsletter* → "Questo e i prossimi simili", "Solo questo messaggio" o "Sempre per questo mittente / dominio". *Cambia categoria…*, i gesti e `Mod K` partono da "Questo e i prossimi simili". Regole e correzioni imparate si vedono e si tolgono in *Impostazioni → Posta in arrivo*. Passando sulla categoria di un messaggio aperto si legge perché è lì. Il messaggio di conferma ha *Annulla*, che toglie anche ciò che la correzione ha insegnato.
+
+**Segna tutte come lette** (`CheckCheck`): nell'intestazione di ogni sezione con messaggi da leggere, in quella della lista (per la categoria o la cartella mostrata) e in `Mod K`. Da 20 conversazioni in su chiede conferma, e si può annullare.
 
 ### 4.3 Azioni di scorrimento (swipe)
 
@@ -219,12 +221,14 @@ Toglie una conversazione dalla posta in arrivo fino al momento scelto: *Tra due 
 - Una nuova risposta di qualcun altro la riporta subito. Archiviarla, cestinarla o spostarla toglie il promemoria.
 - Il promemoria vive **solo in questa app**: Gmail e IMAP non offrono un modo per impostarlo, quindi sul telefono e nel sito la conversazione resta nella posta in arrivo.
 
+**Avvisami se non rispondono** (`Hourglass`, nella barra della finestra di scrittura): entro un giorno, 3 giorni, una o due settimane dall'invio. La conversazione resta dov'è, con una clessidra, e compare in *Da ricordare*. Se nessuno risponde torna in cima alla posta in arrivo con *Nessuna risposta* e un avviso; una risposta vera toglie il promemoria, una automatica no.
+
 ## 5. Messaggio aperto (isola destra)
 
 Come nello sketch, dall'alto in basso:
 
 1. **Barra azioni** (icone con tooltip), in gruppi separati da divisori verticali: Cestina, Archivia, Ricorda dopo | Sposta, Etichetta, Letto/non letto, Speciale | **Rispondi, Rispondi a tutti, Inoltra**; a destra Altro (stampa, mostra originale, blocca mittente, cambia categoria).
-2. **Oggetto** in Geist 24 px, sotto: badge account (colore + nome), etichette, categoria.
+2. **Oggetto** in Geist 24 px, sotto: badge account (colore + nome), etichette, categoria e, per le liste, **Disiscriviti** (`MailMinus`; mai nello spam e nel cestino): chiede conferma dicendo che cosa succede, cioè una richiesta al sito, un messaggio alla lista o una pagina che si apre nel browser.
 3. **Messaggi del thread** impilati: ognuno ha un'intestazione con **avatar** (40 px), nome, indirizzo al passaggio del mouse, destinatari ("a me, Anna e altri 2"), data relativa; i messaggi vecchi sono compressi in una riga, gli ultimi e i non letti espansi.
 4. **Corpo** nell'iframe sicuro, che si adatta all'altezza del contenuto; nel tema scuro sfondi chiari e testi scuri vengono adattati, con un pulsante per vedere i colori originali; avviso "Immagini bloccate · Carica · Sempre da questo mittente".
 5. **Allegati** in fondo al messaggio (§6): immagini come miniature, gli altri file come card, con "Salva tutti". Sotto gli allegati non c'è nient'altro: le azioni di risposta stanno solo nella barra in alto (revisione dell'utente, 2026-12-20).
@@ -345,13 +349,14 @@ Sezione separata (`CalendarDays` nella barra laterale) per **vedere e modificare
 - **Isola principale**: viste **Giorno / Settimana / Mese / Agenda** (`ToggleGroup`); nella vista Mese la rotella passa da un mese all'altro, l'Agenda scorre senza pagine nelle due direzioni, linea dell'ora attuale, eventi colorati con il colore del calendario.
 - **Interazioni**: trascina su uno spazio vuoto per creare, trascina un evento per spostarlo, trascina il bordo per cambiarne la durata; clic → popover con dettagli e risposta all'invito; doppio clic o `Invio` → editor completo in un pannello laterale (titolo, inizio/fine con fuso orario, tutto il giorno, ricorrenza, partecipanti con autocompletamento, luogo, videochiamata (Google Meet creato da Google per i suoi calendari, oppure un indirizzo incollato), descrizione, calendario, promemoria).
 - Le modifiche a eventi ricorrenti chiedono "Solo questo · Questo e i successivi · Tutti".
+- *Duplica* nei dettagli di un evento apre l'editor con una copia: una volta sola anche se l'evento si ripete, con gli stessi invitati (senza le loro risposte) solo se l'evento è dell'utente.
 - Gli inviti senza risposta hanno il bordo e nessuno sfondo; quelli rifiutati sono barrati; il passato è attenuato.
 - Il colore di un calendario è quello del server finché non se ne sceglie uno qui.
 - Se Google rifiuta l'accesso (API spenta, permesso mancante) un avviso dice che cosa fare e porta alla pagina giusta.
 
 ### 10.1 Home
 
-Schermata facoltativa sul modello di Spark (richiesta dell'utente): saluto e data su un cielo che cambia con l'ora, il campo dei comandi, *Posta in arrivo*. Sotto, i riquadri: **Da leggere** (i messaggi nuovi delle categorie scelte: di norma solo Persone), **Speciali**, **Ricorda dopo**, **Prossimi impegni** (con quanto manca al prossimo e *Partecipa* se la videochiamata è entro un quarto d'ora) e in fondo i numeri di Comunicazioni, Notifiche, Newsletter e bozze, colorati solo se c'è qualcosa. **La pagina non scorre mai**: i riquadri si dividono l'altezza e ciò che non ci sta scorre al loro interno. Ognuno porta alla sua parte dell'app (*Vai a…*).
+Schermata facoltativa sul modello di Spark (richiesta dell'utente): saluto e data su un cielo che cambia con l'ora, il campo dei comandi, *Posta in arrivo*. Sotto, i riquadri: **Da leggere** (i messaggi nuovi delle categorie scelte: di norma solo Persone), **Speciali**, **Ricorda dopo**, **Prossimi impegni** (con quanto manca al prossimo e *Partecipa* se una videochiamata è in corso o entro un quarto d'ora; un evento di più giorni già cominciato non nasconde il prossimo) e in fondo i numeri di Comunicazioni, Notifiche, Newsletter e bozze, colorati solo se c'è qualcosa. **La pagina non scorre mai**: i riquadri si dividono l'altezza e ciò che non ci sta scorre al loro interno. Ognuno porta alla sua parte dell'app (*Vai a…*).
 
 *Impostazioni → Home* (nella Home non c'è un pulsante): mostrarla nella barra, aprire l'app sulla Home o sulla Posta (predefinita), **disposizione**, sezioni visibili e loro ordine, se mostrare anche i **riquadri vuoti** (di norma no), quali **categorie** in *Da leggere*, e uno **sfondo per il tema chiaro e uno per quello scuro**, disegnati con sfumature in CSS.
 
@@ -495,7 +500,7 @@ Una finestra al centro, come in Spark: si scrive che cosa si vuole fare e `Invio
 
 - Nuova posta: una notifica per messaggio fino a tre, oltre un riepilogo per account ("5 nuovi messaggi"); filtrabili per **categoria** (default: solo *Persone*) e per account, con o senza anteprima; silenziate con l'app in primo piano e nelle **ore di silenzio**. Un clic apre la conversazione.
 - Promemoria degli eventi: anche nelle ore di silenzio, ma senza suono. Con l'app in primo piano compaiono dentro la finestra, perché macOS non mostrerebbe niente.
-- Conversazioni che tornano da *Ricorda dopo*.
+- Conversazioni che tornano da *Ricorda dopo* o a cui nessuno ha risposto.
 - Richieste di approvazione MCP (sempre, anche con le altre notifiche spente).
 - Errori di autenticazione che richiedono un'azione.
 

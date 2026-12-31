@@ -226,6 +226,7 @@ CREATE TABLE messages (
   has_attachments INTEGER NOT NULL DEFAULT 0,
   has_calendar_invite INTEGER NOT NULL DEFAULT 0,
   list_unsubscribe TEXT,
+  one_click_unsubscribe INTEGER NOT NULL DEFAULT 0, -- RFC 8058, e il mittente è autenticato (0010)
   list_id         TEXT,                        -- header List-Id (mailing list)
   is_automated    INTEGER NOT NULL DEFAULT 0,  -- Auto-Submitted, Precedence: bulk/list, noreply…
   category        TEXT NOT NULL DEFAULT 'people'
@@ -372,7 +373,8 @@ CREATE TABLE drafts (
   last_error      TEXT,                         -- perché l'ultimo invio non è riuscito (0003)
   send_at         INTEGER,                      -- invio programmato / finestra annullamento
   updated_at      INTEGER NOT NULL,
-  synced_at       INTEGER                       -- ultima copia caricata sul server
+  synced_at       INTEGER,                      -- ultima copia caricata sul server
+  follow_up_days  INTEGER                       -- "Avvisami se non rispondono", in giorni (0010)
 );
 
 -- File allegati a bozze e modelli, cifrati con il resto del database (0003).
@@ -717,6 +719,8 @@ CREATE TABLE category_rules (
 La categoria è calcolata **all'arrivo** del messaggio (nella stessa transazione dello scrittore) e salvata in `messages.category` con la sua origine (`category_source`): `user` (spostato a mano) > `rule` > `provider` (categorie Gmail) > `heuristic`. Una nuova regola ricategorizza subito i messaggi esistenti di quel mittente, tranne quelli con origine `user`. L'algoritmo è descritto in [ARCHITECTURE.md §4.7](ARCHITECTURE.md#47-classificatore-smart-inbox).
 
 **Ciò che l'app impara** (migrazione 0009): `lessons` (mittente, parole dell'oggetto, categoria, che cosa aveva detto il classificatore) e `spam_lessons` (mittente, spam sì o no). Al massimo 30 lezioni per mittente; una regola «sempre» cancella quelle del suo mittente o dominio. Passano da un dispositivo all'altro come `lesson/<mittente>/<parole>` e `spam/<mittente>`. In `messages` un messaggio classificato da una lezione ha origine `rule` e motivo `learned:subject` o `learned:sender`.
+
+**In attesa di risposta** (migrazione 0010): `follow_ups` (account, `Message-ID`, scadenza) contiene le richieste dei messaggi partiti che non sono ancora fra quelli sincronizzati; poi diventano una riga di `snoozes` con `waiting_reply = 1`. Passano da un dispositivo all'altro come `waiting/<account>/<Message-ID>`, accanto a `snooze/…`.
 
 ### 3.12 Dispositivi (migrazione 0008)
 

@@ -251,6 +251,12 @@ La classificazione usa solo intestazioni e metadati, quindi funziona anche prima
 
 **Spam**: *Segnala come spam* e *Non è spam* valgono anche per i messaggi successivi dello stesso indirizzo, che appena arrivano vengono spostati (`lessons::settle`, con la normale coda di operazioni). Due limiti voluti: chi ha ricevuto messaggi dall'utente non finisce mai nello spam da solo, e dallo spam si esce solo se `Authentication-Results` del server che ha ricevuto il messaggio conferma il dominio del mittente (DMARC, o DKIM allineato), altrimenti basterebbe falsificare un indirizzo fidato. Annullare l'azione cancella la lezione. Su Gmail impara anche Google, perché l'etichetta Spam cambia sul server.
 
+**Annullare un cambio di categoria**: prima di cambiare, `store::category_before` fotografa categorie, regole e lezioni toccate; `undo_category` le rimette com'erano. Le ultime 20 fotografie stanno solo in memoria: dopo un riavvio non c'è più un messaggio con *Annulla* che le chieda.
+
+**Risposta mancante** (`store::snooze`): «Avvisami se non rispondono» è un promemoria (`snoozes.waiting_reply`) che non nasconde la conversazione. La richiesta parte con la bozza e aspetta in `follow_ups` finché il messaggio inviato non compare fra quelli sincronizzati, perché solo allora si sa a quale conversazione appartiene. La toglie una risposta vera, non una automatica (`is_automated`), oppure cestinare la conversazione; archiviarla no. Alla scadenza torna nella posta in arrivo come un «Ricorda dopo».
+
+**Disiscrizione** (`mail::unsubscribe`): dalle intestazioni si sceglie il modo più semplice fra una richiesta diretta (RFC 8058), un messaggio all'indirizzo della lista e la pagina del mittente nel browser. Le regole di sicurezza sono in [SECURITY.md](SECURITY.md#42-richieste-verso-indirizzi-scelti-dal-mittente), §4.2.
+
 ### 4.8 Avatar
 
 Servizio `AvatarService` nel crate `contacts` (dove vivono le foto dei contatti). Il download sta in `contacts::avatar` (`AvatarFetcher`), la cache e la coda in `src/avatars.rs`. Il frontend chiede gli avatar **solo per le righe visibili**; il backend li cerca con deduplica e al massimo 4 richieste in parallelo. Se un servizio non risponde si riprova dopo 10 minuti, senza segnare l'immagine come mancante. Per i mittenti che compaiono **solo in spam o cestino** non parte nessuna richiesta.
@@ -270,7 +276,7 @@ Le immagini vengono decodificate dal crate `image` (sicuro sulla memoria anche c
 
 ### 4.9 Dispositivi uguali
 
-Preferenze, firme, modelli, «Ricorda dopo», regole delle categorie, lezioni e aspetto degli account sono uguali su ogni dispositivo dell'utente, senza un nostro server: passano da una cartella (**«Flymail Sync»**; in Gmail un'etichetta nascosta) di un account scelto da lui. Il provider vede solo dati cifrati ([SECURITY.md](SECURITY.md#2-gestione-dei-segreti), §2.3).
+Preferenze, firme, modelli, «Ricorda dopo», avvisi di mancata risposta, regole delle categorie, lezioni e aspetto degli account sono uguali su ogni dispositivo dell'utente, senza un nostro server: passano da una cartella (**«Flymail Sync»**; in Gmail un'etichetta nascosta) di un account scelto da lui. Il provider vede solo dati cifrati ([SECURITY.md](SECURITY.md#2-gestione-dei-segreti), §2.3).
 
 - **`store::devices`**: ogni cosa condivisa è una riga con chiave, valore JSON, data e dispositivo (`device_records`). Per trovare le modifiche locali si confronta ciò che c'è con ciò che si era visto l'ultima volta, quindi nessun altro punto dell'app deve ricordarsi di segnalarle. Vince la modifica più recente, una chiave alla volta; a parità di data decide l'id del dispositivo.
 - **`mail::devices`**: ogni dispositivo tiene nella cartella **un solo messaggio**, con tutto ciò che sa, e legge quelli degli altri. Nessuno scrive ciò che è di un altro, quindi non servono blocchi. I file dei modelli hanno messaggi propri, riconosciuti dall'impronta.
@@ -462,3 +468,5 @@ Il dataset sintetico è in `crates/store/src/synthetic.rs` (feature `synthetic`:
 - 2026-12-28 — **`CHANGELOG.md` è l'unica fonte delle novità**: l'app la incorpora, `release.yml` ne copia la sezione nella release e `release-mac.sh` si ferma se manca — scritte una volta, uguali ovunque, leggibili anche senza rete.
 - 2026-12-28 — Android: nel lettore il fuoco non torna alla pagina quando si seleziona del testo — serviva a WebKit per la tastiera, ma su Android chiudeva il menu *Copia*.
 - 2026-12-28 — Android: il colore dell'account negli avvisi è una linea in un nostro layout o un anello disegnato nell'avatar, a scelta dell'utente — il titolo colorato non si può: `Notification` ne toglie gli stili. Gruppi per account in entrambi i casi, perché Android 16 raccoglie comunque.
+- 2026-12-31 — «Avvisami se non rispondono» vale per il messaggio inviato, riconosciuto dal suo `Message-ID` — la conversazione di un messaggio nuovo non esiste ancora quando parte, e su IMAP non c'è un altro modo di ritrovarla.
+- 2026-12-31 — Disiscriversi non tocca i messaggi già ricevuti e non blocca il mittente — chi vuole toglierli ha già *Cestina* e *Segnala come spam*, e una richiesta riuscita non prova che il mittente la rispetti.
