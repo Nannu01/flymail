@@ -80,7 +80,7 @@ export function EventLine({
           }
         />
       )}
-      <span className="min-w-0 flex-1 truncate phone:text-clip">{e.summary || "Senza titolo"}</span>
+      <span className="min-w-0 flex-1 truncate">{e.summary || "Senza titolo"}</span>
       {!bar && (
         <span className="shrink-0 text-2xs text-muted-foreground tabular">{timeText(e.start)}</span>
       )}
@@ -140,11 +140,17 @@ export function EventBlock({
       >
         {e.summary || "Senza titolo"}
       </span>
-      <span className="flex min-w-0 items-center gap-1 truncate pr-1.5 phone:@max-[5rem]:hidden text-2xs leading-4 text-muted-foreground tabular">
+      <span
+        className={cn(
+          "flex min-w-0 items-center gap-1 truncate pr-1.5 text-2xs leading-4 text-muted-foreground tabular phone:@max-[5rem]:hidden",
+          // Beside the name there is no room for it.
+          small && "phone:@max-[7rem]:hidden",
+        )}
+      >
         <span className="truncate">
           {small && !goesOn ? timeText(e.start) : dayTimeText(e, day)}
         </span>
-        {e.conferenceUrl && <Video className="size-3 shrink-0" />}
+        {e.conferenceUrl && <Video className="size-3 shrink-0 phone:@max-[7rem]:hidden" />}
       </span>
       {height > 66 && e.location && (
         <span className="truncate pr-1.5 text-2xs text-muted-foreground phone:@max-[5rem]:hidden">

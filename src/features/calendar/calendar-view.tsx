@@ -26,11 +26,12 @@ import { EventEditor } from "./event-editor";
 import { MonthView } from "./month-view";
 import { newEventAt, periodOf } from "./navigate";
 import { useNow } from "./now";
+import { PhoneGrid } from "./phone-grid";
+import { PhoneMonth } from "./phone-month";
 import { Problems } from "./problems";
 import { useCalendar } from "./store";
-import { useSideways } from "./sideways";
 import { TimeGrid } from "./time-grid";
-import { capital, monthName, rangeText } from "./time";
+import { addDays, capital, monthName, monthOnly, rangeText } from "./time";
 import { useCalendarView } from "./view";
 
 const VIEWS: { id: View; label: string }[] = [
@@ -39,11 +40,6 @@ const VIEWS: { id: View; label: string }[] = [
   { id: "month", label: "Mese" },
   { id: "agenda", label: "Agenda" },
 ];
-const SHORT_DAY = new Intl.DateTimeFormat("it-IT", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-});
 const FULL_DAY = new Intl.DateTimeFormat("it-IT", {
   weekday: "long",
   day: "numeric",
@@ -66,7 +62,13 @@ export function CalendarSection() {
   const days = useMemo(() => periodOf(view, day, prefs), [view, day, prefs]);
   const first = days[0]!;
   const last = days.at(-1)!;
-  const { events } = useEvents(first, last);
+  // On a phone the days around are ready for the finger.
+  const hours = isPhone && (view === "day" || view === "week");
+  const week = useMemo(() => periodOf("week", day, prefs), [day, prefs]);
+  const { events } = useEvents(
+    hours ? addDays(week[0]!, -7) : first,
+    hours ? addDays(week.at(-1)!, 9) : last,
+  );
   const { calendars } = useCalendars();
   const byId = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
   const openDay = (d: Date) => {
@@ -84,7 +86,6 @@ export function CalendarSection() {
     return k ? <Kbd>{displayKeys(k)}</Kbd> : null;
   };
 
-  const sideways = useSideways((by) => step(view, by));
   const form = editor && (
     <EventEditor
       key={editor.kind === "new" ? `new${editor.key}` : `${editor.id}:${editor.at}`}
@@ -100,7 +101,9 @@ export function CalendarSection() {
       <TimeGrid days={days} events={events} calendars={byId} now={now} onDay={openDay} />
     );
 
-  if (isPhone)
+  if (isPhone) {
+    const month = view === "agenda" ? (agendaDay ?? day) : day;
+    const year = month.getFullYear();
     return (
       <>
         <section
@@ -109,17 +112,20 @@ export function CalendarSection() {
         >
           <header className="flex shrink-0 items-center gap-1 px-4 pt-2 pb-2">
             <MenuButton />
-            <h1 className="mr-auto min-w-0 truncate font-display text-lg font-semibold tracking-tight">
-              {view === "day"
-                ? capital(SHORT_DAY.format(day))
-                : // The year only when it is not this one.
-                  title.replace(` ${new Date(now).getFullYear()}`, "")}
+            <h1 className="mr-auto min-w-0 font-display text-lg leading-6 font-semibold tracking-tight">
+              <span className="block truncate">{monthOnly(month)}</span>
+              {/* The year only when it is not this one. */}
+              {year !== new Date(now).getFullYear() && (
+                <span className="block text-xs leading-4 font-normal text-muted-foreground tabular">
+                  {year}
+                </span>
+              )}
             </h1>
-            <Button variant="ghost" size="sm" onClick={() => setDay(new Date())}>
+            <Button variant="ghost" size="sm" className="px-2" onClick={() => setDay(new Date())}>
               Oggi
             </Button>
             <Select value={view} onValueChange={(v) => setView(v as View)}>
-              <SelectTrigger size="sm" aria-label="Vista">
+              <SelectTrigger size="sm" className="gap-1 px-2.5" aria-label="Vista">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -132,19 +138,28 @@ export function CalendarSection() {
             </Select>
           </header>
           <Problems what="calendars" />
-          <div
-            className="flex min-h-0 flex-1 flex-col"
-            // The agenda goes on by itself, scrolling.
-            {...(view !== "agenda" && sideways)}
-          >
-            {body}
-          </div>
+          {view === "month" ? (
+            <PhoneMonth day={day} events={events} calendars={byId} now={now} />
+          ) : view === "agenda" ? (
+            body
+          ) : (
+            <PhoneGrid
+              key={view}
+              day={day}
+              week={week}
+              count={view === "day" ? 1 : 3}
+              events={events}
+              calendars={byId}
+              now={now}
+            />
+          )}
         </section>
         <PhonePage open={editor !== null} onBack={() => useCalendar.getState().edit(null)}>
           {form}
         </PhonePage>
       </>
     );
+  }
 
   return (
     <div className="flex h-full gap-2">

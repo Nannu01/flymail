@@ -2,7 +2,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { isPhone } from "@/lib/platform";
 import { useSettings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
@@ -83,7 +82,7 @@ export function MonthView({
         {weeks[0]!.map((d) => (
           <div
             key={d.getDay()}
-            className="flex-1 px-2 pb-1.5 text-right phone:px-0 phone:text-center text-2xs font-medium text-muted-foreground uppercase"
+            className="flex-1 px-2 pb-1.5 text-right text-2xs font-medium text-muted-foreground uppercase"
           >
             {WEEKDAY.format(d)}
           </div>
@@ -103,13 +102,12 @@ export function MonthView({
                   key={d.getTime()}
                   data-day={dateField(d)}
                   {...drag.handlers(null)}
-                  onClick={isPhone ? () => onDay(d) : undefined}
                   onDoubleClick={() => {
                     const start = atMinutes(d, dayStart * 60 + 60);
                     startNew({ start, end: start + duration * MINUTE, allDay: false });
                   }}
                   className={cn(
-                    "min-w-0 flex-1 touch-none border-r p-1.5 text-right last:border-r-0 phone:touch-pan-y phone:p-1 phone:text-center",
+                    "min-w-0 flex-1 touch-none border-r p-1.5 text-right last:border-r-0",
                     d.getMonth() !== day.getMonth() && "bg-canvas/40 text-muted-foreground",
                     drag.isTarget(d) && "bg-selection",
                   )}
@@ -165,7 +163,7 @@ function WeekEvents({
   const at = (
     b: Bar<Occurrence>,
     id: string,
-    [from, to]: [Date, Date] | [],
+    [from, to]: [Date, Date],
     style?: React.CSSProperties,
   ) => (
     <EventPopover key={id} event={b.event} calendar={calendars.get(b.event.calendarId)} id={id}>
@@ -199,17 +197,11 @@ function WeekEvents({
           return b.lane < (crowded ? lines - 1 : lines);
         })
         .map((b) =>
-          at(
-            b,
-            `${keyOfEvent(b.event)}@${days[0]!.getTime()}`,
-            // On a phone there is room for the name only.
-            isPhone ? [] : [days[b.from]!, days[b.to]!],
-            {
-              top: b.lane * LINE,
-              left: `calc(${b.from * width}% + 3px)`,
-              width: `calc(${(b.to - b.from + 1) * width}% - 7px)`,
-            },
-          ),
+          at(b, `${keyOfEvent(b.event)}@${days[0]!.getTime()}`, [days[b.from]!, days[b.to]!], {
+            top: b.lane * LINE,
+            left: `calc(${b.from * width}% + 3px)`,
+            width: `calc(${(b.to - b.from + 1) * width}% - 7px)`,
+          }),
         )}
       {days.map((d, i) => {
         const here = bars.filter((b) => b.from <= i && i <= b.to);

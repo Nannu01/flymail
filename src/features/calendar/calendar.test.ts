@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { agendaDays } from "./agenda";
 import { copyOf } from "./fields";
-import { stepOf } from "./navigate";
+import { shiftDay, stepOf } from "./navigate";
 import { parseRule, ruleText, writeRule } from "./rule";
 import { wheelSteps } from "./wheel";
 import {
@@ -265,6 +265,13 @@ describe("agenda", () => {
     ]);
   });
 
+  it("goes over the weekend for who hides it", () => {
+    const friday = new Date(2027, 0, 1);
+    expect(shiftDay(friday, 1, true)).toEqual(new Date(2027, 0, 2));
+    expect(shiftDay(friday, 1, false)).toEqual(new Date(2027, 0, 4));
+    expect(shiftDay(new Date(2027, 0, 4), -3, false)).toEqual(new Date(2026, 11, 30));
+    expect(shiftDay(friday, 0, false)).toEqual(friday);
+  });
   it("steps by month from the day on top", () => {
     expect(stepOf("agenda", day(2026, 1, 31), 1)).toEqual(day(2026, 2, 1));
     expect(stepOf("month", day(2026, 1, 31), 1)).toEqual(day(2026, 2, 28));

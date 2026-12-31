@@ -33,6 +33,17 @@ export function periodOf(view: CalendarView, day: Date, prefs: Prefs): Date[] {
   }
 }
 
+/** `n` days later, or before: the weekend does not count for who hides it. */
+export function shiftDay(day: Date, n: number, weekends: boolean): Date {
+  if (weekends) return addDays(day, n);
+  let to = day;
+  for (let left = Math.abs(n); left > 0;) {
+    to = addDays(to, Math.sign(n));
+    if (to.getDay() !== 0 && to.getDay() !== 6) left--;
+  }
+  return to;
+}
+
 export function stepOf(view: CalendarView, day: Date, direction: 1 | -1): Date {
   if (view === "day") return addDays(day, direction);
   if (view === "week") return addDays(day, 7 * direction);

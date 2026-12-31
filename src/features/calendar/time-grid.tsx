@@ -1,7 +1,6 @@
 /** One or more days by the hour (docs/UI_SPEC.md §10). */
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { isPhone } from "@/lib/platform";
 import { useSettings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
@@ -163,7 +162,7 @@ export function TimeGrid({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 border-b pr-[var(--scrollbar,0px)]">
-        <div className="flex w-14 shrink-0 phone:w-11 items-end justify-end pr-2 pb-1.5 text-2xs text-muted-foreground tabular">
+        <div className="flex w-14 shrink-0 items-end justify-end pr-2 pb-1.5 text-2xs text-muted-foreground tabular">
           {weekNumbers && `S${weekNumber(days[0]!)}`}
         </div>
         {days.map((d) => (
@@ -171,7 +170,7 @@ export function TimeGrid({
             key={d.getTime()}
             type="button"
             onClick={() => onDay(d)}
-            className="flex min-w-0 flex-1 items-center justify-center gap-1.5 pb-1.5 text-xs text-muted-foreground phone:flex-col phone:gap-0"
+            className="flex min-w-0 flex-1 items-center justify-center gap-1.5 pb-1.5 text-xs text-muted-foreground"
           >
             <span className="capitalize">{WEEKDAY.format(d)}</span>
             <span
@@ -188,7 +187,7 @@ export function TimeGrid({
       <LongEvents days={days} events={long} calendars={calendars} now={now} />
       <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex" style={{ height: 24 * HOUR_PX }}>
-          <div className="relative w-14 shrink-0 phone:w-11">
+          <div className="relative w-14 shrink-0">
             {Array.from({ length: 23 }, (_, i) => (
               <span
                 key={i}
@@ -202,7 +201,7 @@ export function TimeGrid({
           <div
             ref={grid}
             data-time-grid
-            className="relative flex min-w-0 flex-1 touch-none phone:touch-pan-y"
+            className="relative flex min-w-0 flex-1 touch-none"
             style={{
               backgroundImage:
                 "linear-gradient(to bottom, var(--border) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in oklch, var(--border) 45%, transparent) 1px, transparent 1px)",
@@ -215,18 +214,15 @@ export function TimeGrid({
               down.current = null;
               setDrag(null);
             }}
-            {...{
-              // One tap is enough on a phone.
-              [isPhone ? "onClick" : "onDoubleClick"]: (e: React.MouseEvent) => {
-                const target = e.target as Element;
-                // What opens over the grid reaches it through React.
-                if (target.closest("[data-event]") || !e.currentTarget.contains(target)) return;
-                const at = pointAt(e as unknown as React.PointerEvent);
-                const start = atMinutes(days[at.column]!, Math.floor(at.minutes / 30) * 30);
-                useCalendar
-                  .getState()
-                  .startNew({ start, end: start + duration * MINUTE, allDay: false });
-              },
+            onDoubleClick={(e) => {
+              const target = e.target as Element;
+              // What opens over the grid reaches it through React.
+              if (target.closest("[data-event]") || !e.currentTarget.contains(target)) return;
+              const at = pointAt(e as unknown as React.PointerEvent);
+              const start = atMinutes(days[at.column]!, Math.floor(at.minutes / 30) * 30);
+              useCalendar
+                .getState()
+                .startNew({ start, end: start + duration * MINUTE, allDay: false });
             }}
           >
             {days.map((d, column) => (
@@ -354,7 +350,7 @@ function LongEvents({
   const width = 100 / days.length;
   return (
     <div className="flex max-h-32 shrink-0 overflow-y-auto border-b">
-      <div className="w-14 shrink-0 phone:w-11 pt-1.5 pr-2 text-right text-2xs leading-3 text-muted-foreground">
+      <div className="w-14 shrink-0 pt-1.5 pr-2 text-right text-2xs leading-3 text-muted-foreground">
         tutto il giorno
       </div>
       <div className="relative flex min-w-0 flex-1" style={{ height: lanes * LINE + 6 }}>
@@ -363,10 +359,7 @@ function LongEvents({
             key={d.getTime()}
             data-day={dateField(d)}
             {...drag.handlers(null)}
-            className={cn(
-              "flex-1 touch-none border-l phone:touch-auto",
-              drag.isTarget(d) && "bg-selection",
-            )}
+            className={cn("flex-1 touch-none border-l", drag.isTarget(d) && "bg-selection")}
           />
         ))}
         {bars.map((b) => {
