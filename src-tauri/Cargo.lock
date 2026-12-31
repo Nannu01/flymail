@@ -1665,7 +1665,7 @@ checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
 
 [[package]]
 name = "flymail"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1720,7 +1720,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-android"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "jni 0.21.1",
  "serde",
@@ -1729,7 +1729,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-auth"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "base64 0.22.1",
  "flymail-android",
@@ -1751,7 +1751,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-awake"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "objc2-foundation",
  "windows-sys 0.61.2",
@@ -1759,7 +1759,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-calendar"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -1782,7 +1782,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-contacts"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "base64 0.22.1",
  "flymail-auth",
@@ -1809,7 +1809,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-core"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -1820,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-link"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "interprocess",
  "serde",
@@ -1833,7 +1833,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-mail"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "ammonia",
  "base64 0.22.1",
@@ -1868,7 +1868,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-mcp-server"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1891,7 +1891,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-net"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "flymail-android",
  "flymail-core",
@@ -1918,7 +1918,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-store"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "base64 0.22.1",
  "criterion",
@@ -1937,7 +1937,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-tls-legacy"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "flymail-core",
  "openssl",
@@ -1950,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "flymail-trackpad"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "block2",
  "objc2",
