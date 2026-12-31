@@ -107,7 +107,7 @@ function Section({
             className="shrink-0 rounded-full px-2 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-foreground"
           >
             {/* On a phone the name of the section needs the room. */}
-            {isPhone ? "Tutti" : "Mostra tutti"} ({count.toLocaleString("it-IT")})
+            {isPhone ? "Tutti" : `Mostra tutti (${count.toLocaleString("it-IT")})`}
           </button>
         )}
       </SectionHeader>

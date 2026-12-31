@@ -204,17 +204,21 @@ export function ThreadList() {
       >
         <div data-tauri-drag-region className="flex items-baseline gap-2 phone:items-center">
           <MenuButton />
-          <h1 className="truncate font-display text-xl font-semibold tracking-tight">
-            {search !== null ? "Ricerca" : (folder?.name ?? "Posta")}
-          </h1>
-          <span className="shrink-0 text-xs text-muted-foreground tabular">
-            {search !== null
-              ? "in tutti gli account"
-              : unreadCount > 0
-                ? // There the filter just below says what the number is.
-                  `${unreadCount.toLocaleString("it-IT")}${isPhone ? "" : " da leggere"}`
-                : `${total.toLocaleString("it-IT")} ${total === 1 ? "conversazione" : "conversazioni"}`}
-          </span>
+          {/* On a phone one under the other: side by side there is no room for both. */}
+          <div className="flex min-w-0 items-baseline gap-2 phone:flex-1 phone:flex-col phone:items-stretch phone:gap-0">
+            <h1 className="truncate font-display text-xl font-semibold tracking-tight phone:leading-6">
+              {search !== null ? "Ricerca" : (folder?.name ?? "Posta")}
+            </h1>
+            <span className="shrink-0 text-xs text-muted-foreground tabular phone:truncate phone:leading-4">
+              {search !== null
+                ? "in tutti gli account"
+                : unreadCount > 0
+                  ? `${unreadCount.toLocaleString("it-IT")} da leggere${
+                      isPhone ? ` su ${total.toLocaleString("it-IT")}` : ""
+                    }`
+                  : `${total.toLocaleString("it-IT")} ${total === 1 ? "conversazione" : "conversazioni"}`}
+            </span>
+          </div>
           <span className="ml-auto" />
           {/* With the sections each one has its own. */}
           {search === null && !sections && filter !== "attachments" && folder && toRead > 0 && (

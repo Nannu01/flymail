@@ -156,7 +156,11 @@ export function RecipientsField({
             add(valid, invalid.join(", "));
           }}
           onBlur={commit}
-          className="h-7 min-w-32 flex-1 bg-transparent text-sm outline-none aria-invalid:text-destructive"
+          className={cn(
+            "h-7 min-w-32 flex-1 bg-transparent text-sm outline-none aria-invalid:text-destructive",
+            // On a phone it stays beside the names until there is something in it.
+            text === "" && value.length > 0 && "phone:min-w-3",
+          )}
         />
       </div>
       {children}

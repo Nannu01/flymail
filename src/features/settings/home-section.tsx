@@ -54,7 +54,7 @@ export function HomeSection() {
         <div
           role="radiogroup"
           aria-label="Disposizione"
-          className="strip flex gap-4 phone:-mx-4 phone:scroll-px-4 phone:px-4"
+          className="flex gap-4 phone:grid phone:grid-cols-3 phone:gap-2.5"
         >
           {LAYOUTS.map(({ id, label, shape }) => (
             <button
@@ -63,11 +63,11 @@ export function HomeSection() {
               role="radio"
               aria-checked={home.layout === id}
               onClick={() => setHome({ layout: id })}
-              className="group flex flex-col gap-2 text-left"
+              className="group flex min-w-0 flex-col gap-2 text-left"
             >
               <span
                 className={cn(
-                  "grid h-20 w-36 grid-cols-6 grid-rows-6 gap-1 rounded-xl border-2 bg-canvas p-2 transition-colors",
+                  "grid h-20 w-36 phone:w-full grid-cols-6 grid-rows-6 gap-1 rounded-xl border-2 bg-canvas p-2 transition-colors",
                   home.layout === id
                     ? "border-primary"
                     : "border-border group-hover:border-muted-foreground/40",
@@ -224,7 +224,7 @@ function Backdrops({ theme, title }: { theme: "light" | "dark"; title: string })
       <div
         role="radiogroup"
         aria-label={title}
-        className="strip grid grid-cols-4 gap-3 phone:-mx-4 phone:scroll-px-4 phone:px-4"
+        className="grid grid-cols-4 gap-3 phone:grid-cols-3 phone:gap-2.5"
       >
         {BACKDROPS.filter((b) => !b.only || b.only === theme).map((b) => {
           const chosen = home[theme] === b.id;
@@ -235,7 +235,7 @@ function Backdrops({ theme, title }: { theme: "light" | "dark"; title: string })
               role="radio"
               aria-checked={chosen}
               onClick={() => setHome({ [theme]: b.id })}
-              className="group flex flex-col gap-1.5 text-left phone:w-28"
+              className="group flex flex-col gap-1.5 text-left min-w-0"
             >
               <span
                 className={cn(

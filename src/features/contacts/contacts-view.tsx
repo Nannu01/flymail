@@ -49,11 +49,12 @@ export function ContactsSection() {
         <MenuButton />
         <h1
           data-tauri-drag-region
-          className="mr-auto truncate font-display text-xl font-semibold tracking-tight"
+          className="mr-auto min-w-0 truncate font-display text-xl font-semibold tracking-tight phone:leading-6"
         >
           {book === null ? "Contatti" : (books.find((b) => b.id === book)?.name ?? "Contatti")}
-          <span className="ml-2 font-sans text-xs font-normal text-muted-foreground tabular">
+          <span className="ml-2 font-sans text-xs font-normal text-muted-foreground tabular phone:ml-0 phone:block phone:leading-4">
             {shown.length.toLocaleString("it-IT")}
+            {isPhone && (shown.length === 1 ? " contatto" : " contatti")}
           </span>
         </h1>
         <Button
