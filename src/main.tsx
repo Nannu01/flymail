@@ -11,7 +11,8 @@ import { isPhone } from "@/lib/platform";
 if (isPhone) document.documentElement.dataset.phone = "";
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+  // Asked once for all the parts that appear together; what changes is told by the events.
+  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 2_000 } },
 });
 
 createRoot(document.getElementById("root")!).render(

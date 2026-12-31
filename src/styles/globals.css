@@ -54,6 +54,9 @@
   --notifications: oklch(0.6 0.15 155);
   --newsletters: oklch(0.5 0.21 277);
   --drafts: oklch(0.62 0.22 352);
+  /* Sent messages, and all of them: the blue the accent starts from, whatever it is now. */
+  --sent: oklch(0.66 0.14 225);
+  --everything: oklch(0.55 0.19 260);
 
   /* Account palette: strong colors, apart in lightness as well as hue so that no two can be
      mistaken for each other even in a thin stripe (src/lib/colors.test.ts checks it). */
@@ -148,6 +151,8 @@
   --notifications: oklch(0.74 0.15 155);
   --newsletters: oklch(0.7 0.16 280);
   --drafts: oklch(0.76 0.16 352);
+  --sent: oklch(0.8 0.12 220);
+  --everything: oklch(0.7 0.152 260);
   --account-blue: oklch(0.64 0.194 258);
   --account-indigo: oklch(0.5 0.24 280);
   --account-violet: oklch(0.72 0.18 305);
@@ -234,6 +239,8 @@
   --color-notifications: var(--notifications);
   --color-newsletters: var(--newsletters);
   --color-drafts: var(--drafts);
+  --color-sent: var(--sent);
+  --color-everything: var(--everything);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -313,13 +320,10 @@
 
 /*
  * With the backdrop of the Home behind the whole app the islands let it through, faintly
- * (Settings → Home). What sits inside an island keeps the solid color, or the glass below.
+ * (Settings → Home). What sits inside an island keeps the solid color.
  */
 @layer components {
   .surface {
-    background: var(--island);
-  }
-  .surface-glass {
     background: var(--island);
   }
   [data-everywhere] .surface {
@@ -328,10 +332,46 @@
   .dark [data-everywhere] .surface {
     background: color-mix(in oklch, var(--island) 60%, transparent);
   }
-  /* What stays in place while the rest scrolls under it. */
-  [data-everywhere] .surface-glass {
-    background: color-mix(in oklch, var(--island) 70%, transparent);
-    backdrop-filter: blur(18px);
+}
+
+/* A category of the inbox: a card with its color on top, where its name stays while it scrolls.
+   Solid colors: a glass here would be blurred again at each step of the scrolling. */
+@layer components {
+  .category {
+    --edge: color-mix(in oklab, var(--tone) 22%, var(--border));
+    border: 1px solid var(--edge);
+    background: color-mix(in oklab, var(--island) 55%, transparent);
+  }
+  .category-head {
+    background:
+      linear-gradient(
+        100deg,
+        color-mix(in oklab, var(--tone) 15%, transparent),
+        color-mix(in oklab, var(--tone) 5%, transparent) 70%
+      ),
+      var(--island);
+    box-shadow: inset 0 -1px 0 var(--edge);
+  }
+  .dark .category-head {
+    background:
+      linear-gradient(
+        100deg,
+        color-mix(in oklab, var(--tone) 24%, transparent),
+        color-mix(in oklab, var(--tone) 8%, transparent) 70%
+      ),
+      var(--island);
+  }
+  .category-badge {
+    background: var(--tone);
+    color: white;
+    box-shadow: 0 3px 8px -4px var(--tone);
+  }
+  .dark .category-badge {
+    background: color-mix(in oklab, var(--tone) 82%, black);
+  }
+  .category-count {
+    background: color-mix(in oklab, var(--tone) 17%, transparent);
+    color: color-mix(in oklab, var(--tone) 72%, var(--foreground));
   }
 }
 
@@ -463,6 +503,29 @@
     background-size: 220% 100%;
     animation: ai-flow 1.6s linear infinite;
   }
+  /* A step in progress: a light goes round its icon. The ring turns as a layer of its own. */
+  .ai-orbit {
+    position: relative;
+    background: color-mix(in oklab, var(--ai-b) 12%, transparent);
+  }
+  .ai-orbit::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: 9999px;
+    padding: 2px;
+    background: conic-gradient(transparent 20%, var(--ai-c), var(--ai-b), var(--ai-a));
+    mask:
+      linear-gradient(black, black) content-box exclude,
+      linear-gradient(black, black);
+    animation: spin 1.1s linear infinite;
+  }
+  .ai-thread {
+    background: linear-gradient(
+      color-mix(in oklab, var(--ai-a) 55%, transparent),
+      color-mix(in oklab, var(--ai-c) 30%, transparent)
+    );
+  }
   /* The spark breathes while it thinks. */
   .ai-breathe {
     animation: ai-breathe 1.5s ease-in-out infinite;
@@ -528,6 +591,9 @@
   .come-in {
     animation: come-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
+  .fade-in {
+    animation: fade-in 0.24s ease-out;
+  }
   .cards-in > :not(.contents),
   .cards-in > .contents > * {
     animation: card-in 0.5s cubic-bezier(0.2, 0.9, 0.25, 1.1) backwards;
@@ -553,6 +619,7 @@
   }
   .twinkle {
     animation: twinkle 4.5s ease-in-out infinite;
+    will-change: opacity;
   }
 }
 @keyframes ai-turn {
@@ -593,6 +660,11 @@
 @keyframes come-in {
   from {
     transform: translateY(10px) scale(0.994);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
   }
 }
 @keyframes card-in {

@@ -5,7 +5,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { isPhone } from "@/lib/platform";
-import { useSettings, useUpdateSettings } from "@/lib/settings";
+import { useSettings, useSidebarCollapsed, useUpdateSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 
 import { Choice } from "./choice";
@@ -19,6 +19,7 @@ export const DeviceSection = () => (isPhone ? <PhoneSection /> : <ComputerSectio
 
 function ComputerSection() {
   const { general, appearance, compose, gestures } = useSettings();
+  const collapsed = useSidebarCollapsed();
   const { setGeneral, setAppearance, setCompose, setGestures } = useUpdateSettings();
   const client = useQueryClient();
   const { data: system } = useQuery({ queryKey: SYSTEM, queryFn: api.system.status });
@@ -87,7 +88,7 @@ function ComputerSection() {
         <Toggle
           label="Barra laterale compressa"
           hint="Solo icone. Anche con ⌘\ o Ctrl+\."
-          checked={appearance.sidebarCollapsed}
+          checked={collapsed}
           onChange={(sidebarCollapsed) => setAppearance({ sidebarCollapsed })}
         />
         <Toggle

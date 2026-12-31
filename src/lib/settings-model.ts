@@ -21,7 +21,10 @@ import type {
 } from "@/lib/bindings";
 
 export type Accent = { l: number; c: number; h: number };
-export type Appearance = Omit<AppearanceSettings_Serialize, "accent" | "uiScale"> & {
+export type Appearance = Omit<
+  AppearanceSettings_Serialize,
+  "accent" | "uiScale" | "sidebarCollapsed"
+> & {
   accent: Accent;
   uiScale: number;
 };
@@ -45,7 +48,8 @@ export type AppSettings = {
   agents: AgentSettings_Serialize;
   ai: AiSettings_Serialize;
   notifications: NotificationSettings_Serialize;
-  appearance: Appearance;
+  /** The sidebar is apart: see `useSidebarCollapsed`. */
+  appearance: Appearance & { sidebarCollapsed: boolean };
   inbox: Inbox;
   privacy: Privacy;
   updates: { autoCheck: boolean };

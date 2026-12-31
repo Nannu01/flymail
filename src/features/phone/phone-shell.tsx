@@ -77,7 +77,9 @@ export function PhoneShell() {
           id={home[theme]}
           theme={theme}
           moment={momentOf(now)}
-          className={cn("-z-10", home.blur && section !== "home" && "-inset-10 blur-2xl")}
+          alive={section === "home"}
+          soft={home.blur && section !== "home"}
+          className="-z-10"
         />
       )}
       <main className="relative min-h-0 flex-1 pr-[var(--inset-right)] pl-[var(--inset-left)]">

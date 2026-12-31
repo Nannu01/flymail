@@ -1,4 +1,5 @@
 /** Everything a shortcut or the commander can do. */
+import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { newEventAt } from "@/features/calendar/navigate";
@@ -12,7 +13,7 @@ import { listController, readerController } from "@/features/mail/list-controlle
 import { useMail } from "@/features/mail/store";
 import type { FolderRole } from "@/features/mail/types";
 import type { ThreadAction } from "@/lib/bindings";
-import { useSettings, useUpdateSettings } from "@/lib/settings";
+import { currentSettings, useSettings, useUpdateSettings } from "@/lib/settings";
 import type { ShortcutId } from "@/lib/shortcuts";
 
 /** The conversations an action is for: the ticked ones, or the open one. */
@@ -24,7 +25,8 @@ export function targetThreads(): number[] {
 
 /** Runs an action by name. False when there is nothing to act on: the key stays free. */
 export function useAppActions(): (id: ShortcutId) => boolean {
-  const { appearance, calendar } = useSettings();
+  const client = useQueryClient();
+  const { calendar } = useSettings();
   const { setAppearance } = useUpdateSettings();
   const [view, setView] = useCalendarView();
   const actions = useMailActions();
@@ -124,7 +126,9 @@ export function useAppActions(): (id: ShortcutId) => boolean {
           mail.setSettingsOpen(true, "shortcuts");
           return true;
         case "sidebar":
-          setAppearance({ sidebarCollapsed: !appearance.sidebarCollapsed });
+          setAppearance({
+            sidebarCollapsed: !currentSettings(client).appearance.sidebarCollapsed,
+          });
           return true;
         case "undo":
           void actions.undo();
@@ -225,15 +229,5 @@ export function useAppActions(): (id: ShortcutId) => boolean {
       }
     };
     return run;
-  }, [
-    actions,
-    accounts,
-    folders,
-    people,
-    calendar,
-    appearance.sidebarCollapsed,
-    setAppearance,
-    view,
-    setView,
-  ]);
+  }, [actions, accounts, folders, people, calendar, client, setAppearance, view, setView]);
 }

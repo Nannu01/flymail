@@ -33,7 +33,7 @@ import { useMail } from "@/features/mail/store";
 import type { Account, Folder, FolderRole } from "@/features/mail/types";
 import { accountColorCss } from "@/lib/colors";
 import { MOD } from "@/lib/platform";
-import { useSettings, useUpdateSettings } from "@/lib/settings";
+import { useSettings, useSidebarCollapsed, useUpdateSettings } from "@/lib/settings";
 import { displayKeys, keysFor } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
@@ -63,6 +63,20 @@ const ROLE_ICON: Record<FolderRole, LucideIcon> = {
   custom: Tag,
 };
 
+/** In the unified mailbox each folder has its own color; in an account they all have its. */
+const ROLE_COLOR: Partial<Record<FolderRole, string>> = {
+  inbox: "text-primary",
+  snoozed: "text-later",
+  starred: "text-warning",
+  important: "text-warning",
+  drafts: "text-drafts",
+  sent: "text-sent",
+  all: "text-everything",
+  archive: "text-success",
+  spam: "text-destructive",
+  trash: "text-destructive",
+};
+
 function WithTooltip({
   show,
   label,
@@ -81,10 +95,10 @@ function WithTooltip({
   );
 }
 
-export function Sidebar() {
-  const { appearance, general } = useSettings();
+export function Sidebar({ ref }: { ref: React.Ref<HTMLElement> }) {
+  const { general } = useSettings();
   const { setAppearance } = useUpdateSettings();
-  const collapsed = appearance.sidebarCollapsed;
+  const collapsed = useSidebarCollapsed();
   const section = useMail((s) => s.section);
   const setSection = useMail((s) => s.setSection);
   const setSettingsOpen = useMail((s) => s.setSettingsOpen);
@@ -102,144 +116,155 @@ export function Sidebar() {
   };
 
   return (
-    <motion.nav
+    // Its width is moved by `useSidebarSlide`; what is inside has the final one from the start.
+    <nav
+      ref={ref}
       aria-label="Navigazione"
-      className="flex h-full shrink-0 flex-col overflow-hidden rounded-island border surface shadow-island"
-      initial={false}
-      animate={{ width: collapsed ? SIDEBAR_NARROW : SIDEBAR_WIDE }}
-      transition={{ type: "spring", stiffness: 420, damping: 38 }}
+      className="absolute inset-y-0 left-0 z-10 w-full overflow-hidden rounded-island border surface shadow-island"
     >
-      {/* Drag region: on macOS the traffic lights sit here. */}
-      <div data-tauri-drag-region className="flex h-12 shrink-0 items-start justify-end px-2 pt-2">
-        {!collapsed && (
-          <Tooltip>
-            <TooltipTrigger asChild>
+      <div
+        key={collapsed ? "narrow" : "wide"}
+        className="fade-in flex h-full flex-col"
+        style={{ width: (collapsed ? SIDEBAR_NARROW : SIDEBAR_WIDE) - 2 }}
+      >
+        {/* Drag region: on macOS the traffic lights sit here. */}
+        <div
+          data-tauri-drag-region
+          className="flex h-12 shrink-0 items-start justify-end px-2 pt-2"
+        >
+          {!collapsed && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Comprimi barra laterale"
+                  onClick={() => setAppearance({ sidebarCollapsed: true })}
+                  className="text-muted-foreground"
+                >
+                  <PanelLeftClose />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                Comprimi <Kbd>{MOD} \</Kbd>
+              </TooltipContent>
+            </Tooltip>
+          )}
+        </div>
+
+        {collapsed && (
+          <div className="flex justify-center pb-1">
+            <WithTooltip show label="Espandi barra laterale">
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label="Comprimi barra laterale"
-                onClick={() => setAppearance({ sidebarCollapsed: true })}
+                aria-label="Espandi barra laterale"
+                onClick={() => setAppearance({ sidebarCollapsed: false })}
                 className="text-muted-foreground"
               >
-                <PanelLeftClose />
+                <PanelLeftOpen />
               </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              Comprimi <Kbd>{MOD} \</Kbd>
-            </TooltipContent>
-          </Tooltip>
+            </WithTooltip>
+          </div>
         )}
-      </div>
 
-      {collapsed && (
-        <div className="flex justify-center pb-1">
-          <WithTooltip show label="Espandi barra laterale">
+        {/* Sections */}
+        <div
+          role="tablist"
+          aria-label="Sezioni"
+          className={cn("flex gap-1 px-3", collapsed ? "flex-col items-center px-0" : "")}
+        >
+          {SECTIONS.filter((s) => s.id !== "home" || general.showHome).map(
+            ({ id, label, icon: Icon }) => (
+              <WithTooltip key={id} show label={label}>
+                <button
+                  role="tab"
+                  aria-selected={section === id}
+                  aria-label={label}
+                  onClick={() => setSection(id)}
+                  className={cn(
+                    "relative flex h-9 flex-1 items-center justify-center gap-2 rounded-lg text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+                    collapsed && "w-10 flex-none",
+                    section === id && "text-foreground",
+                  )}
+                >
+                  {section === id && (
+                    <motion.span
+                      layoutId={collapsed ? "section-narrow" : "section"}
+                      transition={{ type: "spring", duration: 0.4, bounce: 0.18 }}
+                      className="absolute inset-0 rounded-lg bg-selection"
+                    />
+                  )}
+                  <Icon
+                    className={cn("relative size-[18px]", section === id && "pop")}
+                    strokeWidth={1.75}
+                  />
+                </button>
+              </WithTooltip>
+            ),
+          )}
+        </div>
+
+        <div className={cn("px-3 pt-3 pb-2", collapsed && "flex justify-center px-0")}>
+          <WithTooltip show={collapsed} label="Scrivi">
             <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Espandi barra laterale"
-              onClick={() => setAppearance({ sidebarCollapsed: false })}
-              className="text-muted-foreground"
+              className={cn(
+                "w-full justify-start gap-2",
+                collapsed && "size-10 w-10 justify-center",
+              )}
+              onClick={write}
+              aria-label="Scrivi"
             >
-              <PanelLeftOpen />
+              <SquarePen />
+              {!collapsed && (
+                <>
+                  <span>Scrivi</span>
+                  {composeKey && (
+                    <Kbd className="ml-auto bg-primary-foreground/15 text-primary-foreground">
+                      {displayKeys(composeKey)}
+                    </Kbd>
+                  )}
+                </>
+              )}
             </Button>
           </WithTooltip>
         </div>
-      )}
 
-      {/* Sections */}
-      <div
-        role="tablist"
-        aria-label="Sezioni"
-        className={cn("flex gap-1 px-3", collapsed ? "flex-col items-center px-0" : "")}
-      >
-        {SECTIONS.filter((s) => s.id !== "home" || general.showHome).map(
-          ({ id, label, icon: Icon }) => (
-            <WithTooltip key={id} show label={label}>
-              <button
-                role="tab"
-                aria-selected={section === id}
-                aria-label={label}
-                onClick={() => setSection(id)}
-                className={cn(
-                  "relative flex h-9 flex-1 items-center justify-center gap-2 rounded-lg text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
-                  collapsed && "w-10 flex-none",
-                  section === id && "text-foreground",
-                )}
-              >
-                {section === id && (
-                  <motion.span
-                    layoutId="section"
-                    transition={{ type: "spring", duration: 0.4, bounce: 0.18 }}
-                    className="absolute inset-0 rounded-lg bg-selection"
-                  />
-                )}
-                <Icon
-                  className={cn("relative size-[18px]", section === id && "pop")}
-                  strokeWidth={1.75}
-                />
-              </button>
-            </WithTooltip>
-          ),
-        )}
-      </div>
-
-      <div className={cn("px-3 pt-3 pb-2", collapsed && "flex justify-center px-0")}>
-        <WithTooltip show={collapsed} label="Scrivi">
-          <Button
-            className={cn("w-full justify-start gap-2", collapsed && "size-10 w-10 justify-center")}
-            onClick={write}
-            aria-label="Scrivi"
-          >
-            <SquarePen />
-            {!collapsed && (
-              <>
-                <span>Scrivi</span>
-                {composeKey && (
-                  <Kbd className="ml-auto bg-primary-foreground/15 text-primary-foreground">
-                    {displayKeys(composeKey)}
-                  </Kbd>
-                )}
-              </>
-            )}
-          </Button>
-        </WithTooltip>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        {section === "mail" || section === "home" ? (
-          collapsed ? (
-            <CollapsedMailNav />
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          {section === "mail" || section === "home" ? (
+            collapsed ? (
+              <CollapsedMailNav />
+            ) : (
+              <MailNav />
+            )
           ) : (
-            <MailNav />
-          )
-        ) : (
-          !collapsed && (section === "calendar" ? <CalendarSidebar /> : <ContactsSidebar />)
-        )}
-      </div>
+            !collapsed && (section === "calendar" ? <CalendarSidebar /> : <ContactsSidebar />)
+          )}
+        </div>
 
-      <AgentIndicator collapsed={collapsed} />
+        <AgentIndicator collapsed={collapsed} />
 
-      <div
-        className={cn(
-          "flex shrink-0 items-center gap-2 border-t px-3 py-2",
-          collapsed && "flex-col px-0",
-        )}
-      >
-        {!collapsed && <SyncStatus />}
-        <WithTooltip show label="Impostazioni">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Impostazioni"
-            onClick={() => setSettingsOpen(true)}
-            className="text-muted-foreground"
-          >
-            <Settings />
-          </Button>
-        </WithTooltip>
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-2 border-t px-3 py-2",
+            collapsed && "flex-col px-0",
+          )}
+        >
+          {!collapsed && <SyncStatus />}
+          <WithTooltip show label="Impostazioni">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Impostazioni"
+              onClick={() => setSettingsOpen(true)}
+              className="text-muted-foreground"
+            >
+              <Settings />
+            </Button>
+          </WithTooltip>
+        </div>
       </div>
-    </motion.nav>
+    </nav>
   );
 }
 
@@ -284,7 +309,6 @@ export function SyncStatus() {
   );
 }
 
-/** The open folder takes the accent color in the unified mailbox, the account's in its own. */
 function FolderItem({ folder, account }: { folder: Folder; account?: Account }) {
   const active = useMail((s) => s.folderId === folder.key && s.section === "mail");
   const setFolder = useMail((s) => s.setFolder);
@@ -307,7 +331,7 @@ function FolderItem({ folder, account }: { folder: Folder; account?: Account }) 
       <Icon
         className={cn(
           "size-4 shrink-0 transition-colors",
-          active && !account ? "text-primary" : "text-muted-foreground",
+          (!account && ROLE_COLOR[folder.role]) || "text-muted-foreground",
         )}
         strokeWidth={active ? 2.25 : 1.75}
         style={
@@ -402,8 +426,8 @@ function CollapsedMailNav() {
           aria-label="Posta in arrivo unificata"
           onClick={() => setFolder("all:inbox")}
           className={cn(
-            "relative flex size-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-hover hover:text-foreground",
-            folderId === "all:inbox" && "bg-selection text-primary hover:text-primary",
+            "relative flex size-10 items-center justify-center rounded-lg text-primary hover:bg-hover",
+            folderId === "all:inbox" && "bg-selection",
           )}
         >
           <Inbox className="size-[18px]" strokeWidth={1.75} />

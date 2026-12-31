@@ -20,11 +20,11 @@ import { ThreadList } from "@/features/mail/thread-list";
 import { SettingsDialog } from "@/features/settings/settings-dialog";
 import { useSettings } from "@/lib/settings";
 import { useEffectiveTheme } from "@/lib/theme";
-import { cn } from "@/lib/utils";
 
 import { Sidebar } from "./sidebar";
 import { useGlobalShortcuts } from "./shortcuts";
 import { useShell } from "./use-shell";
+import { useSidebarSlide } from "./use-sidebar-slide";
 
 /** Island layout (docs/UI_SPEC.md §1, §3): islands on a darker canvas, 8 px apart. */
 export function AppShell() {
@@ -39,19 +39,19 @@ export function AppShell() {
   return (
     <div
       data-everywhere={home.everywhere ? "" : undefined}
-      className="relative isolate flex h-full gap-2 bg-canvas p-2"
+      className="relative isolate flex h-full gap-2 overflow-clip bg-canvas p-2"
     >
       {home.everywhere && (
         <Backdrop
           id={home[theme]}
           theme={theme}
           moment={momentOf(now)}
-          // Larger than the window: out of focus, the edges would fade.
-          className={cn("-z-10", home.blur && section !== "home" && "-inset-10 blur-2xl")}
+          alive={section === "home"}
+          soft={home.blur && section !== "home"}
+          className="-z-10"
         />
       )}
-      <Sidebar />
-      <main className="relative min-w-0 flex-1">
+      <BesideSidebar>
         <div key={section} className="come-in h-full">
           {section === "mail" && <MailSection />}
           {section === "home" && <HomeSection />}
@@ -59,7 +59,7 @@ export function AppShell() {
           {section === "contacts" && <ContactsSection />}
         </div>
         <ComposeLayer />
-      </main>
+      </BesideSidebar>
       <PickerDialog />
       <ConfirmBulk />
       <UnsubscribeDialog />
@@ -69,6 +69,21 @@ export function AppShell() {
       <AccountWizard />
       <ApprovalDialog />
     </div>
+  );
+}
+
+/** Apart from the shell, so that moving the sidebar does not draw the sections again. */
+function BesideSidebar({ children }: { children: React.ReactNode }) {
+  const { width, nav, main } = useSidebarSlide();
+  return (
+    <>
+      <div className="relative shrink-0" style={{ width }}>
+        <Sidebar ref={nav} />
+      </div>
+      <main ref={main} className="relative min-w-0 flex-1">
+        {children}
+      </main>
+    </>
   );
 }
 

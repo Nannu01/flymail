@@ -6,10 +6,29 @@ import { api } from "@/lib/tauri";
 
 const KEY = ["settings"] as const;
 
+type Shown = Omit<AppSettings, "appearance"> & { appearance: Appearance };
+
+const QUERY = { queryKey: KEY, queryFn: api.getSettings, staleTime: Infinity } as const;
+/** Always the same value for the sidebar: whoever reads the settings does not see it move. */
+const withoutSidebar = (s: AppSettings): Shown => ({
+  ...s,
+  appearance: { ...s.appearance, sidebarCollapsed: false } as Appearance,
+});
+const sidebar = (s: AppSettings) => s.appearance.sidebarCollapsed;
+
 /** Current settings; defaults until the first load completes (or if the database is down). */
-export function useSettings(): AppSettings {
-  const { data } = useQuery({ queryKey: KEY, queryFn: api.getSettings, staleTime: Infinity });
+export function useSettings(): Shown {
+  const { data } = useQuery({ ...QUERY, select: withoutSidebar });
   return data ?? DEFAULT_SETTINGS;
+}
+
+/**
+ * Apart from the others: it changes often, and with the rest it would draw again every message
+ * on screen just when the sidebar has to move.
+ */
+export function useSidebarCollapsed(): boolean {
+  const { data } = useQuery({ ...QUERY, select: sidebar });
+  return data ?? false;
 }
 
 /** The same, outside of components. */
@@ -37,7 +56,7 @@ export function useUpdateSettings() {
 
   const current = () => currentSettings(client);
   return {
-    setAppearance: (patch: Partial<Appearance>) =>
+    setAppearance: (patch: Partial<AppSettings["appearance"]>) =>
       mutation.mutate({ ...current(), appearance: { ...current().appearance, ...patch } }),
     setGeneral: (patch: Partial<AppSettings["general"]>) =>
       mutation.mutate({ ...current(), general: { ...current().general, ...patch } }),

@@ -1,5 +1,5 @@
 /** What is behind the Home: soft light and simple shapes, drawn here (docs/UI_SPEC.md §10.1). */
-import type { CSSProperties } from "react";
+import { useId, type CSSProperties } from "react";
 
 import type { Backdrop as BackdropId } from "@/lib/bindings";
 import { cn } from "@/lib/utils";
@@ -247,7 +247,17 @@ const LAYERS: Partial<Record<BackdropId, { paths: string[]; light: string[]; dar
   },
 };
 
-function Shapes({ id, theme }: { id: BackdropId; theme: Theme }) {
+/** Every seventh shines: in a few groups, each a layer that only fades. */
+const SHINING = [0, 1, 2].map((group) => STARS.filter((_, i) => i % 7 === 0 && i % 3 === group));
+
+const Star = ({ x, y, r, o }: (typeof STARS)[number]) => (
+  <circle cx={x} cy={y} r={r} fill="white" opacity={o} />
+);
+
+const starry = (id: BackdropId, theme: Theme) =>
+  id === "stars" || (id === "nebula" && theme === "dark");
+
+function Shapes({ id, theme, alive }: { id: BackdropId; theme: Theme; alive: boolean }) {
   const dark = theme === "dark";
   const layers = LAYERS[id];
   if (layers) return layers.paths.map((d, i) => <path key={d} d={d} fill={layers[theme][i]} />);
@@ -262,20 +272,8 @@ function Shapes({ id, theme }: { id: BackdropId; theme: Theme }) {
         opacity={id === "waves" ? (dark ? 0.2 : 0.18) + i * 0.02 : dark ? 0.32 : 0.28}
       />
     ));
-  if (id === "stars" || (id === "nebula" && dark))
-    return STARS.map((s, i) => (
-      <circle
-        key={i}
-        cx={s.x}
-        cy={s.y}
-        r={s.r}
-        fill="white"
-        opacity={s.o}
-        // A few of them shine.
-        className={i % 7 === 0 ? "twinkle" : undefined}
-        style={i % 7 === 0 ? { animationDelay: `${(i % 11) * -0.9}s` } : undefined}
-      />
-    ));
+  if (starry(id, theme))
+    return STARS.map((s, i) => (alive && i % 7 === 0 ? null : <Star key={i} {...s} />));
   return null;
 }
 
@@ -285,20 +283,33 @@ const DOTS: CSSProperties = {
   maskImage: "radial-gradient(120% 100% at 50% 0%, black, transparent 90%)",
 };
 
+const PAGE = {
+  viewBox: "0 0 1200 800",
+  preserveAspectRatio: "xMidYMax slice",
+} as const;
+
 export function Backdrop({
   id,
   theme,
   moment,
   alive = false,
+  soft = false,
   className,
 }: {
   id: BackdropId;
   theme: Theme;
   moment: Moment;
-  /** Its lights drift slowly. Not under a blur, which would be drawn again at each step. */
+  /** Its lights drift slowly and some stars shine. */
   alive?: boolean;
+  /**
+   * Out of focus, behind the windows. The blur is part of the drawing, made once: as a filter of
+   * the page it would be made again at each frame of whatever moves in the app. The lights are
+   * soft already, and dots would only become a flat color.
+   */
+  soft?: boolean;
   className?: string;
 }) {
+  const blur = useId();
   const lights = light(id, theme, moment);
   return (
     <div
@@ -322,19 +333,38 @@ export function Backdrop({
         />
       ))}
       {id === "dots" ? (
-        <div
-          className={cn("absolute inset-0", theme === "dark" ? "text-white/20" : "text-black/22")}
-          style={DOTS}
-        />
+        !soft && (
+          <div
+            className={cn("absolute inset-0", theme === "dark" ? "text-white/20" : "text-black/22")}
+            style={DOTS}
+          />
+        )
       ) : (
-        <svg
-          viewBox="0 0 1200 800"
-          preserveAspectRatio="xMidYMax slice"
-          className="absolute inset-0 size-full"
-        >
-          <Shapes id={id} theme={theme} />
+        <svg {...PAGE} className="absolute inset-0 size-full">
+          {soft && (
+            <filter id={blur} x="-10%" y="-10%" width="120%" height="120%">
+              <feGaussianBlur stdDeviation="32" />
+            </filter>
+          )}
+          <g filter={soft ? `url(#${blur})` : undefined}>
+            <Shapes id={id} theme={theme} alive={alive} />
+          </g>
         </svg>
       )}
+      {alive &&
+        starry(id, theme) &&
+        SHINING.map((stars, i) => (
+          <svg
+            key={i}
+            {...PAGE}
+            className="twinkle absolute inset-0 size-full"
+            style={{ animationDelay: `${i * -1.7}s` }}
+          >
+            {stars.map((s, n) => (
+              <Star key={n} {...s} />
+            ))}
+          </svg>
+        ))}
     </div>
   );
 }
