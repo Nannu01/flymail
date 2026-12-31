@@ -250,6 +250,13 @@ impl Notifier {
                 match found {
                     Ok(found) => {
                         let fresh = mark.take(found, repo::now_ms());
+                        #[cfg(desktop)]
+                        if !fresh.is_empty() {
+                            let (app, new) = (self.app.clone(), fresh.clone());
+                            tauri::async_runtime::spawn(async move {
+                                crate::ai::finder::arrived(&app, new).await;
+                            });
+                        }
                         if !self.in_front() {
                             let notices = about_mail(&self.store, account, fresh).await;
                             #[cfg(mobile)]
@@ -268,6 +275,24 @@ impl Notifier {
         if !self.in_front() {
             self.show(about_reminders(&self.store, threads).await.as_slice());
         }
+    }
+
+    /// Events of a message were written in the calendar by themselves.
+    #[cfg(desktop)]
+    pub async fn written(&self, titles: &[String], thread: i64) {
+        let s = wishes(&self.store).await;
+        if self.in_front() || !s.events || quiet(&s) {
+            return;
+        }
+        self.show(&[Notice {
+            topic: Topic::Events,
+            title: "Aggiunto al calendario".into(),
+            body: titles.join(", "),
+            sound: false,
+            target: Target::Thread { id: thread },
+            account: None,
+            sender: None,
+        }]);
     }
 
     /// An account needs the user to sign in again.

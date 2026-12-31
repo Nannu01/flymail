@@ -40,6 +40,8 @@ pub struct AppState {
     pub attachments: Mutex<AttachmentCache>,
     pub avatars: crate::avatars::AvatarService,
     pub category_undo: Mutex<CategoryUndo>,
+    /// The last command given to the AI, until the user leaves it.
+    pub assistant: Mutex<Option<Arc<crate::ai::assistant::Session>>>,
 }
 
 /// The last changes of category, to take them back.

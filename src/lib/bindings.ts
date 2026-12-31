@@ -260,6 +260,30 @@ export const commands = {
 	 *  signs when there is no signature. Nothing is saved: the user decides what to keep.
 	 */
 	writeWithAi: (draft: Id, task: AiTask, wish: string, text: string, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiDraft_Serialize>("write_with_ai", { draft, task, wish, text, name }, options),
+	/**  Tries it from beginning to end, for the settings. */
+	checkAi: (options?: InvokeOptions) => __TAURI_INVOKE<AiCheck_Serialize>("check_ai", undefined, options),
+	/**  The text of a message in Italian. */
+	translateMessage: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<string>("translate_message", { id }, options),
+	/**  Three short answers to choose from. `name`: who signs when there is no signature. */
+	quickReplies: (id: Id, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<QuickReply[]>("quick_replies", { id, name }, options),
+	/**  The events already found in a message, and whether it is worth looking for them. */
+	messageEvents: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<MailFindings_Serialize>("message_events", { id }, options),
+	/**  Looks for events in a message; with the automatic calendar they are also written there. */
+	findEvents: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<MailFindings_Serialize>("find_events", { id }, options),
+	/**  Writes one of the events of a message in the calendar. */
+	addFoundEvent: (id: Id, which: number, calendar: Id | null, options?: InvokeOptions) => __TAURI_INVOKE<Found_Serialize>("add_found_event", { id, which, calendar }, options),
+	/**  Puts one of them away, or takes it back. */
+	dismissFoundEvent: (id: Id, which: number, away: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("dismiss_found_event", { id, which, away }, options),
+	/**  One of them as the event editor wants it, to change it before saving. */
+	foundEventFields: (id: Id, which: number, options?: InvokeOptions) => __TAURI_INVOKE<EventFields_Serialize>("found_event_fields", { id, which }, options),
+	/**  What matters today; `None` if there is nothing to talk about. */
+	dayBrief: (options?: InvokeOptions) => __TAURI_INVOKE<Brief_Serialize | null>("day_brief", undefined, options),
+	/**  Runs a command in the user's words. The one before it, if it is still going, stops. */
+	askAssistant: (command: Command, options?: InvokeOptions) => __TAURI_INVOKE<Report_Serialize>("ask_assistant", { command }, options),
+	/**  Does what the last command prepared, but for the steps the user took away. */
+	startAssistant: (steps: Id[], options?: InvokeOptions) => __TAURI_INVOKE<Step_Serialize[]>("start_assistant", { steps }, options),
+	/**  The user closed the window, or changed their mind. */
+	stopAssistant: (options?: InvokeOptions) => __TAURI_INVOKE<void>("stop_assistant", undefined, options),
 	/**  `null` on a computer. */
 	phoneStatus: (options?: InvokeOptions) => __TAURI_INVOKE<PhoneStatus | null>("phone_status", undefined, options),
 	/**  Asks the user for a permission; the answer is in [`phone_status`] when they come back. */
@@ -565,6 +589,33 @@ export type AgentSettings_Serialize = {
 	keepRunning: boolean,
 };
 
+/**  How a try from beginning to end went, for the settings. */
+export type AiCheck = AiCheck_Serialize | AiCheck_Deserialize;
+
+/**  How a try from beginning to end went, for the settings. */
+export type AiCheck_Deserialize = {
+	/**  Where Claude Code is, and its version. */
+	program?: string | null,
+	version?: string | null,
+	answers: boolean,
+	seconds: number,
+	problem?: ErrorKind | null,
+	/**  What it said, when it did not work. */
+	detail?: string | null,
+};
+
+/**  How a try from beginning to end went, for the settings. */
+export type AiCheck_Serialize = {
+	/**  Where Claude Code is, and its version. */
+	program: string | null,
+	version: string | null,
+	answers: boolean,
+	seconds: number,
+	problem: ErrorKind | null,
+	/**  What it said, when it did not work. */
+	detail: string | null,
+};
+
 /**  A text the model wrote, and the subject if the message had none. */
 export type AiDraft = AiDraft_Serialize | AiDraft_Deserialize;
 
@@ -587,23 +638,29 @@ export type AiEngine =
 /**  The model of the phone: the text stays there. */
 "nano";
 
-/**  Settings → Generale → "Aiuto dell'AI" (`src/ai` of the app). */
+/**  Settings → Intelligenza artificiale (`src/ai` of the app). */
 export type AiSettings = AiSettings_Serialize | AiSettings_Deserialize;
 
-/**  Settings → Generale → "Aiuto dell'AI" (`src/ai` of the app). */
+/**  Settings → Intelligenza artificiale (`src/ai` of the app). */
 export type AiSettings_Deserialize = {
-	/**  "Riassumi" and "Scrivi con AI" are in the mail. */
+	/**  What the AI can do is offered in the app. */
 	buttons?: boolean,
 	/**  The user agreed to send messages to Claude, from their computers. */
 	claude?: boolean,
+	/**  The one commands start with; each can have another. */
+	autonomy?: Autonomy,
+	events?: MailEvents,
 };
 
-/**  Settings → Generale → "Aiuto dell'AI" (`src/ai` of the app). */
+/**  Settings → Intelligenza artificiale (`src/ai` of the app). */
 export type AiSettings_Serialize = {
-	/**  "Riassumi" and "Scrivi con AI" are in the mail. */
+	/**  What the AI can do is offered in the app. */
 	buttons: boolean,
 	/**  The user agreed to send messages to Claude, from their computers. */
 	claude: boolean,
+	/**  The one commands start with; each can have another. */
+	autonomy: Autonomy,
+	events: MailEvents,
 };
 
 export type AiState = "ready" | 
@@ -633,6 +690,9 @@ export type AiTask =
 /**  Write it from what the user asks for. */
 "write" | "improve" | "shorten" | "formal" | "friendly" | "correct";
 
+/**  The colors of whatever the AI does (`src/styles/globals.css`). */
+export type AiTone = "aurora" | "nebula" | "night";
+
 /**  The answer of a guest to an invitation. */
 export type Answer = "needsAction" | "accepted" | "tentative" | "declined";
 
@@ -660,6 +720,10 @@ export type AppearanceSettings_Deserialize = {
 	reduceMotion?: boolean,
 	/**  Messages made for a white page change their colors in the dark theme. */
 	darkMail?: boolean,
+	/**  The colors of the AI in the two themes. */
+	aiLight?: AiTone,
+	aiDark?: AiTone,
+	windowTone?: WindowTone,
 };
 
 export type AppearanceSettings_Serialize = {
@@ -678,6 +742,10 @@ export type AppearanceSettings_Serialize = {
 	reduceMotion: boolean,
 	/**  Messages made for a white page change their colors in the dark theme. */
 	darkMail: boolean,
+	/**  The colors of the AI in the two themes. */
+	aiLight: AiTone,
+	aiDark: AiTone,
+	windowTone: WindowTone,
 };
 
 /**  An agent waits for the user's answer. */
@@ -781,6 +849,15 @@ export type AuthMethod =
 /**  The best the server offers among PLAIN and LOGIN; CRAM-MD5 only if there is nothing else. */
 "auto" | "plain" | "login" | "cram_md5";
 
+/**  What a command given to the AI does without asking (`docs/SECURITY.md` §5.8). */
+export type Autonomy = 
+/**  Nothing: every change is shown first, and starts with one click. */
+"review" | 
+/**  What is easy to take back; it asks before writing to people and deleting. */
+"careful" | 
+/**  Everything but deleting for good. */
+"free";
+
 /**
  *  Services asked for sender pictures (`docs/SECURITY.md` §4.1). Each one can be turned off:
  *  from then on it receives no request at all.
@@ -812,7 +889,19 @@ export type AvatarSources_Serialize = {
 /**  What is behind the Home (`src/features/home/backdrop.tsx`). */
 export type Backdrop = 
 /**  It changes with the hour. */
-"sky" | "dawn" | "lavender" | "mint" | "dunes" | "peaks" | "waves" | "dots" | "stars" | "plain";
+"sky" | "dawn" | "lavender" | "mint" | "dunes" | "peaks" | "waves" | "dots" | "stars" | "aurora" | "sunset" | "ocean" | "forest" | "rose" | "nebula" | "prism" | "contours" | "plain";
+
+export type Brief = Brief_Serialize | Brief_Deserialize;
+
+export type Brief_Deserialize = {
+	text: string,
+	points?: Point_Deserialize[],
+};
+
+export type Brief_Serialize = {
+	text: string,
+	points: Point_Serialize[],
+};
 
 export type Calendar = Calendar_Serialize | Calendar_Deserialize;
 
@@ -970,6 +1059,15 @@ export type ClientStatus_Serialize = {
 	linked: boolean,
 	/**  The profile it uses; none if its token no longer works. */
 	profile: Id | null,
+};
+
+export type Command = {
+	text: string,
+	autonomy: Autonomy,
+	before: Turn[],
+	/**  What is on screen: the section, and the conversations open or selected. */
+	section: string,
+	threads: Id[],
 };
 
 export type CommandError = {
@@ -1348,6 +1446,8 @@ export type ErrorKind =
 "aiNotAllowed" | 
 /**  Claude Code is not signed in. */
 "aiSignIn" | 
+/**  Claude Code is too old to be kept without tools. */
+"aiOutdated" | 
 /**  Too many requests: the limits of the plan, or of the phone. */
 "aiBusy" | "aiFailed" | 
 /**  Another of the user's devices made a new code. */
@@ -1466,6 +1566,85 @@ export type Folder_Serialize = {
 	unread: number,
 };
 
+export type Found = Found_Serialize | Found_Deserialize;
+
+/**  As the model tells it: times are on the clock of the place. */
+export type FoundEvent = FoundEvent_Serialize | FoundEvent_Deserialize;
+
+/**  As the model tells it: times are on the clock of the place. */
+export type FoundEvent_Deserialize = {
+	kind?: FoundKind_Deserialize,
+	title?: string | null,
+	/**  `2027-02-15T09:00`, or a date alone. */
+	start?: string | null,
+	end?: string | null,
+	place?: string | null,
+	/**  Where a journey starts, and where it goes. */
+	from?: string | null,
+	to?: string | null,
+	/**  Of the train, the flight, the order. */
+	number?: string | null,
+	/**  Of the booking. */
+	code?: string | null,
+	seat?: string | null,
+	/**  Who carries, sells or organizes. */
+	company?: string | null,
+	price?: string | null,
+	note?: string | null,
+};
+
+/**  As the model tells it: times are on the clock of the place. */
+export type FoundEvent_Serialize = {
+	kind: FoundKind_Serialize,
+	title: string | null,
+	/**  `2027-02-15T09:00`, or a date alone. */
+	start: string | null,
+	end: string | null,
+	place: string | null,
+	/**  Where a journey starts, and where it goes. */
+	from: string | null,
+	to: string | null,
+	/**  Of the train, the flight, the order. */
+	number: string | null,
+	/**  Of the booking. */
+	code: string | null,
+	seat: string | null,
+	/**  Who carries, sells or organizes. */
+	company: string | null,
+	price: string | null,
+	note: string | null,
+};
+
+/**  What it is about: each has its icon and its way of being shown. */
+export type FoundKind = FoundKind_Serialize | FoundKind_Deserialize;
+
+/**  What it is about: each has its icon and its way of being shown. */
+export type FoundKind_Deserialize = "train" | "flight" | "bus" | "ferry" | "car" | "hotel" | "restaurant" | "parcel" | "show" | "cinema" | "sport" | "health" | "meeting" | "exam" | "lesson" | "deadline" | "payment" | string;
+
+/**  What it is about: each has its icon and its way of being shown. */
+export type FoundKind_Serialize = "train" | "flight" | "bus" | "ferry" | "car" | "hotel" | "restaurant" | "parcel" | "show" | "cinema" | "sport" | "health" | "meeting" | "exam" | "lesson" | "deadline" | "payment" | "other";
+
+/**  What became of it. */
+export type FoundState = "proposed" | 
+/**  It is in the calendar: put there from here, or by the user before. */
+"added" | "dismissed";
+
+export type Found_Deserialize = {
+	what: FoundEvent_Deserialize,
+	when: When_Deserialize,
+	state: FoundState,
+	/**  The one in the calendar. */
+	event?: Id | null,
+};
+
+export type Found_Serialize = {
+	what: FoundEvent_Serialize,
+	when: When_Serialize,
+	state: FoundState,
+	/**  The one in the calendar. */
+	event: Id | null,
+};
+
 /**  A token just made. It is not kept: this is the only time it is seen. */
 export type FreshToken = {
 	profile: Id,
@@ -1551,7 +1730,9 @@ export type Grant = {
 	level: Level,
 };
 
-export type HomeCard = "mail" | "calendar" | "starred" | "reminders" | 
+export type HomeCard = 
+/**  What matters today, told by the AI when asked. */
+"brief" | "mail" | "calendar" | "starred" | "reminders" | 
 /**  The other categories of the inbox and the drafts, as numbers. */
 "counters";
 
@@ -1801,6 +1982,36 @@ export type LinkCheck = {
 	tools: number,
 	/**  Accounts the profile can see. */
 	accounts: number,
+};
+
+/**  Events found in the mail: tickets, deliveries, appointments. */
+export type MailEvents = 
+/**  Only when the user asks. */
+"ask" | 
+/**  Looked for by itself, and proposed. */
+"suggest" | 
+/**  And written in the calendar. */
+"add";
+
+/**  What a message holds. */
+export type MailFindings = MailFindings_Serialize | MailFindings_Deserialize;
+
+/**  What a message holds. */
+export type MailFindings_Deserialize = {
+	/**  Somebody looked. */
+	looked: boolean,
+	/**  It is worth looking. */
+	likely: boolean,
+	items: Found_Deserialize[],
+};
+
+/**  What a message holds. */
+export type MailFindings_Serialize = {
+	/**  Somebody looked. */
+	looked: boolean,
+	/**  It is worth looking. */
+	likely: boolean,
+	items: Found_Serialize[],
 };
 
 /**  What the wizard, or the settings, ask to connect. No `Debug`: it holds passwords. */
@@ -2084,6 +2295,32 @@ export type PimStatus_Serialize = {
 	contacts: PimProblem | null,
 };
 
+export type Point = Point_Serialize | Point_Deserialize;
+
+export type PointKind = PointKind_Serialize | PointKind_Deserialize;
+
+export type PointKind_Deserialize = 
+/**  Somebody waits for an answer. */
+"reply" | "deadline" | "event" | string;
+
+export type PointKind_Serialize = 
+/**  Somebody waits for an answer. */
+"reply" | "deadline" | "event" | "mail";
+
+export type Point_Deserialize = {
+	kind?: PointKind_Deserialize,
+	text: string,
+	/**  `thr_12` or `evt_5`, to open it. */
+	ref?: string | null,
+};
+
+export type Point_Serialize = {
+	kind: PointKind_Serialize,
+	text: string,
+	/**  `thr_12` or `evt_5`, to open it. */
+	ref: string | null,
+};
+
 /**  Settings → Privacy. */
 export type PrivacySettings = PrivacySettings_Serialize | PrivacySettings_Deserialize;
 
@@ -2170,6 +2407,13 @@ export type QrCode = {
 
 export type QuickFilter = "all" | "unread" | "read" | "attachments";
 
+/**  An answer the user can send with a click. */
+export type QuickReply = {
+	/**  Two or three words, for the button. */
+	label: string,
+	text: string,
+};
+
 export type ReadingPane = "right" | "bottom" | "off";
 
 /**  What to do with the remote images of messages (`docs/SECURITY.md` §4). */
@@ -2180,6 +2424,20 @@ export type RemoteImages =
 "ask" | 
 /**  Load them in every message. */
 "allow";
+
+export type Report = Report_Serialize | Report_Deserialize;
+
+export type Report_Deserialize = {
+	/**  Conversations and events are links to their ids: `[titolo](thr_12)`. */
+	text: string,
+	steps: Step_Deserialize[],
+};
+
+export type Report_Serialize = {
+	/**  Conversations and events are links to their ids: `[titolo](thr_12)`. */
+	text: string,
+	steps: Step_Serialize[],
+};
 
 export type SaveAllOutcome = {
 	cancelled: boolean,
@@ -2434,6 +2692,53 @@ export type StartView = "inbox" |
 /**  The page that sums up the day. */
 "home";
 
+/**  Something the command changes. */
+export type Step = Step_Serialize | Step_Deserialize;
+
+export type StepState = 
+/**  It waits for the user. */
+"waiting" | "done" | "failed";
+
+/**  Something the command changes. */
+export type Step_Deserialize = {
+	id: number,
+	tool: string,
+	area: Area,
+	/**  "Inviare «Riunione» a mario@example.com". */
+	summary: string,
+	details: Details_Deserialize,
+	state: StepState,
+	error?: string | null,
+	/**  It reaches other people, or deletes. */
+	delicate: boolean,
+	/**  What it made or touched (`thr_12`, `evt_5`), to open it. */
+	target?: string | null,
+	/**  The link of the call it created. */
+	link?: string | null,
+	/**  In the activity, if it can be taken back. */
+	undo?: Id | null,
+};
+
+/**  Something the command changes. */
+export type Step_Serialize = {
+	id: number,
+	tool: string,
+	area: Area,
+	/**  "Inviare «Riunione» a mario@example.com". */
+	summary: string,
+	details: Details_Serialize,
+	state: StepState,
+	error: string | null,
+	/**  It reaches other people, or deletes. */
+	delicate: boolean,
+	/**  What it made or touched (`thr_12`, `evt_5`), to open it. */
+	target: string | null,
+	/**  The link of the call it created. */
+	link: string | null,
+	/**  In the activity, if it can be taken back. */
+	undo: Id | null,
+};
+
 /**  What a swipe on a message does (`docs/UI_SPEC.md` §4.3). */
 export type SwipeAction = "none" | "toggleRead" | "archive" | "trash" | "toggleStar" | "move" | "label" | "spam" | "category" | "snooze";
 
@@ -2621,6 +2926,12 @@ export type TlsReport_Serialize = {
 
 export type TlsVersion = "tls10" | "tls11" | "tls12" | "tls13";
 
+/**  What the user has asked before, in the same window. */
+export type Turn = {
+	asked: string,
+	answered: string,
+};
+
 /**  How to leave the mailing list of a message. */
 export type Unsubscribe = {
 	way: UnsubscribeWay,
@@ -2743,3 +3054,6 @@ export type When_Serialize = {
 	/**  IANA name of the time zone the event was made in; `None` for UTC and all-day events. */
 	timeZone: string | null,
 };
+
+/**  How much the windows take the color of the backdrop. */
+export type WindowTone = "neutral" | "soft" | "strong";

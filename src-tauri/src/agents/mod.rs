@@ -9,7 +9,7 @@ mod ctx;
 mod mail;
 pub mod pdf;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(desktop)]
 mod tray;
 
@@ -30,7 +30,7 @@ use specta::Type;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio_util::sync::DropGuard;
 
-use self::ctx::{AppRef, Ctx};
+pub(crate) use self::ctx::{AppRef, Ctx};
 
 /// The app started with this stays in the tray, without a window.
 pub const BACKGROUND: &str = "--background";
@@ -50,7 +50,7 @@ struct AppHost {
 }
 
 /// Works out what a call would do: each tool has a function for it.
-async fn plan(ctx: Ctx, args: Map<String, Value>) -> ToolResult<Plan> {
+pub(crate) async fn plan(ctx: Ctx, args: Map<String, Value>) -> ToolResult<Plan> {
     match ctx.tool.name {
         "list_accounts" => mail::list_accounts(ctx).await,
         "list_folders" => mail::list_folders(ctx, args).await,

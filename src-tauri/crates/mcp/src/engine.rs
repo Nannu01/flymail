@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use flymail_core::agents::{Details, Level};
+use flymail_core::agents::{Details, Level, ProfileSettings};
 use flymail_store::agents::{self, AuditRow, ProfileRow};
 use flymail_store::mail::now_ms;
 use flymail_store::{Store, StoreError};
@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use crate::catalog::{Kind, ToolSpec};
 use crate::error::{Code, ToolError, ToolResult};
 use crate::plan::{Plan, Reply};
-use crate::token::hash_token;
+use crate::token::{NewToken, hash_token};
 
 const MINUTE: Duration = Duration::from_secs(60);
 /// Name of the client with which the app tries its own server.
@@ -124,6 +124,38 @@ pub trait Host: Send + Sync + 'static {
     fn on_event(&self, event: Event);
 }
 
+/// The app itself, at work on a command of the user's: it lets a model use the tools for that
+/// command alone, and decides by itself what each call does.
+pub trait Guest: Send + Sync + 'static {
+    fn call(
+        self: Arc<Self>,
+        tool: &'static ToolSpec,
+        args: Map<String, Value>,
+    ) -> BoxFuture<'static, ToolResult<Reply>>;
+}
+
+/// The token of a [`Guest`]: it works until this is dropped, and is never written anywhere.
+pub struct Invitation {
+    engine: Arc<Engine>,
+    hash: String,
+    pub token: String,
+}
+
+impl std::fmt::Debug for Invitation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Invitation")
+    }
+}
+
+impl Drop for Invitation {
+    fn drop(&mut self) {
+        self.engine.lock_guests().remove(&self.hash);
+    }
+}
+
+/// Stands for a guest where a profile is expected; no profile has this id.
+const GUEST: i64 = 0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
     Approved,
@@ -138,6 +170,8 @@ pub struct Engine {
     /// Who waits for the user.
     waiting: Mutex<HashMap<i64, oneshot::Sender<Decision>>>,
     seen: Mutex<HashMap<i64, Seen>>,
+    /// By the hash of their token.
+    guests: Mutex<HashMap<String, Arc<dyn Guest>>>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -176,10 +210,41 @@ impl Engine {
             host,
             waiting: Mutex::default(),
             seen: Mutex::default(),
+            guests: Mutex::default(),
         })
     }
 
+    /// Lets a command of the user's in.
+    pub fn invite(self: &Arc<Self>, guest: Arc<dyn Guest>) -> Invitation {
+        let token = NewToken::random();
+        self.lock_guests().insert(token.hash.clone(), guest);
+        Invitation {
+            engine: self.clone(),
+            hash: token.hash.clone(),
+            token: token.text,
+        }
+    }
+
+    fn lock_guests(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<dyn Guest>>> {
+        self.guests.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn guest(&self, caller: &Caller) -> Option<Arc<dyn Guest>> {
+        self.lock_guests().get(&caller.hash).cloned()
+    }
+
     pub async fn profile(&self, caller: &Caller) -> Result<Option<ProfileRow>, StoreError> {
+        if self.guest(caller).is_some() {
+            return Ok(Some(ProfileRow {
+                id: GUEST,
+                settings: ProfileSettings::default(),
+                token_prefix: String::new(),
+                suspended: false,
+                created_at: 0,
+                last_used_at: None,
+                rotated_at: None,
+            }));
+        }
         let hash = caller.hash.clone();
         self.store
             .read(move |c| agents::profile_by_token(c, &hash))
@@ -203,6 +268,9 @@ impl Engine {
         let Ok(Some(profile)) = self.profile(caller).await else {
             return;
         };
+        if profile.id == GUEST {
+            return;
+        }
         {
             let mut all = self.lock_seen();
             let seen = all.entry(profile.id).or_default();
@@ -214,6 +282,9 @@ impl Engine {
 
     /// A connection through stdio opened (or closed).
     pub(crate) fn connection(&self, profile: i64, open: bool) {
+        if profile == GUEST {
+            return;
+        }
         {
             let mut all = self.lock_seen();
             let seen = all.entry(profile).or_default();
@@ -234,6 +305,9 @@ impl Engine {
         args: Map<String, Value>,
         cancel: CancellationToken,
     ) -> ToolResult<Reply> {
+        if let Some(guest) = self.guest(caller) {
+            return guest.call(tool, args).await;
+        }
         let started = Instant::now();
         let Some(profile) = self.profile(caller).await? else {
             return Err(ToolError::new(
@@ -452,7 +526,7 @@ fn suspended() -> ToolError {
 
 /// A misspelled argument is an error: ignoring it would do something else, such as sending a
 /// message without its text.
-fn known(tool: &ToolSpec, args: &Map<String, Value>) -> ToolResult<()> {
+pub fn known(tool: &ToolSpec, args: &Map<String, Value>) -> ToolResult<()> {
     let Some(Value::Object(properties)) = tool.schema.get("properties") else {
         return Ok(());
     };

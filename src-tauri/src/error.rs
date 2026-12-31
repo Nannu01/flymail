@@ -68,6 +68,8 @@ pub enum ErrorKind {
     AiNotAllowed,
     /// Claude Code is not signed in.
     AiSignIn,
+    /// Claude Code is too old to be kept without tools.
+    AiOutdated,
     /// Too many requests: the limits of the plan, or of the phone.
     AiBusy,
     AiFailed,

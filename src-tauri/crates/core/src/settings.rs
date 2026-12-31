@@ -184,14 +184,43 @@ impl Default for AgentSettings {
     }
 }
 
-/// Settings → Generale → "Aiuto dell'AI" (`src/ai` of the app).
+/// What a command given to the AI does without asking (`docs/SECURITY.md` §5.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Autonomy {
+    /// Nothing: every change is shown first, and starts with one click.
+    #[default]
+    Review,
+    /// What is easy to take back; it asks before writing to people and deleting.
+    Careful,
+    /// Everything but deleting for good.
+    Free,
+}
+
+/// Events found in the mail: tickets, deliveries, appointments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum MailEvents {
+    /// Only when the user asks.
+    #[default]
+    Ask,
+    /// Looked for by itself, and proposed.
+    Suggest,
+    /// And written in the calendar.
+    Add,
+}
+
+/// Settings → Intelligenza artificiale (`src/ai` of the app).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AiSettings {
-    /// "Riassumi" and "Scrivi con AI" are in the mail.
+    /// What the AI can do is offered in the app.
     pub buttons: bool,
     /// The user agreed to send messages to Claude, from their computers.
     pub claude: bool,
+    /// The one commands start with; each can have another.
+    pub autonomy: Autonomy,
+    pub events: MailEvents,
 }
 
 impl Default for AiSettings {
@@ -199,6 +228,8 @@ impl Default for AiSettings {
         Self {
             buttons: true,
             claude: false,
+            autonomy: Autonomy::Review,
+            events: MailEvents::Ask,
         }
     }
 }
@@ -219,6 +250,8 @@ pub enum HomeLayout {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum HomeCard {
+    /// What matters today, told by the AI when asked.
+    Brief,
     Mail,
     Calendar,
     Starred,
@@ -250,6 +283,14 @@ pub enum Backdrop {
     Waves,
     Dots,
     Stars,
+    Aurora,
+    Sunset,
+    Ocean,
+    Forest,
+    Rose,
+    Nebula,
+    Prism,
+    Contours,
     Plain,
 }
 
@@ -278,7 +319,8 @@ pub struct HomeSettings {
     pub blur: bool,
 }
 
-const HOME_CARDS: [HomeCard; 5] = [
+const HOME_CARDS: [HomeCard; 6] = [
+    HomeCard::Brief,
     HomeCard::Mail,
     HomeCard::Calendar,
     HomeCard::Starred,
@@ -304,7 +346,8 @@ impl Default for HomeSettings {
 }
 
 impl HomeSettings {
-    /// Every section exactly once: the ones added by a later version go last.
+    /// Every section exactly once: the ones added by a later version go last, but for the one
+    /// that sums up the day.
     fn complete(&mut self) {
         let mut seen = Vec::new();
         self.cards.retain(|s| {
@@ -314,7 +357,12 @@ impl HomeSettings {
         });
         for card in HOME_CARDS {
             if !seen.contains(&card) {
-                self.cards.push(HomeSlot { card, shown: true });
+                let at = if card == HomeCard::Brief {
+                    0
+                } else {
+                    self.cards.len()
+                };
+                self.cards.insert(at, HomeSlot { card, shown: true });
             }
         }
         if self.rows != 0 {
@@ -626,6 +674,26 @@ pub enum ReadingPane {
     Off,
 }
 
+/// The colors of whatever the AI does (`src/styles/globals.css`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum AiTone {
+    #[default]
+    Aurora,
+    Nebula,
+    Night,
+}
+
+/// How much the windows take the color of the backdrop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum WindowTone {
+    #[default]
+    Neutral,
+    Soft,
+    Strong,
+}
+
 /// Accent color as OKLCH components.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -684,6 +752,10 @@ pub struct AppearanceSettings {
     pub reduce_motion: bool,
     /// Messages made for a white page change their colors in the dark theme.
     pub dark_mail: bool,
+    /// The colors of the AI in the two themes.
+    pub ai_light: AiTone,
+    pub ai_dark: AiTone,
+    pub window_tone: WindowTone,
 }
 
 impl Default for AppearanceSettings {
@@ -701,6 +773,9 @@ impl Default for AppearanceSettings {
             sidebar_collapsed: false,
             reduce_motion: false,
             dark_mail: true,
+            ai_light: AiTone::Aurora,
+            ai_dark: AiTone::Nebula,
+            window_tone: WindowTone::Neutral,
         }
     }
 }
@@ -850,7 +925,10 @@ mod tests {
                 "readingPane": "bottom",
                 "sidebarCollapsed": true,
                 "reduceMotion": true,
-                "darkMail": false
+                "darkMail": false,
+                "aiLight": "night",
+                "aiDark": "aurora",
+                "windowTone": "soft"
             },
             "inbox": {
                 "layout": "tabs", "perSection": 8, "readGroup": false, "readAfter": null,
@@ -890,7 +968,7 @@ mod tests {
                 "cards": [
                     { "card": "calendar", "shown": true }, { "card": "mail", "shown": true },
                     { "card": "counters", "shown": false }, { "card": "starred", "shown": true },
-                    { "card": "reminders", "shown": true }
+                    { "card": "reminders", "shown": true }, { "card": "brief", "shown": true }
                 ],
                 "rows": 0, "empty": true, "unread": ["people", "communications"], "read": false,
                 "light": "dunes", "dark": "stars", "everywhere": true, "blur": false
@@ -898,7 +976,9 @@ mod tests {
             "agents": {
                 "http": false, "port": 50000, "approvalMinutes": 10, "keepRunning": true
             },
-            "ai": { "buttons": false, "claude": true },
+            "ai": {
+                "buttons": false, "claude": true, "autonomy": "careful", "events": "suggest"
+            },
             "shortcuts": { "custom": [{ "action": "archive", "keys": "y" }] }
         });
         let parsed: Settings = serde_json::from_value(from_frontend.clone()).unwrap();
@@ -956,8 +1036,9 @@ mod tests {
         )]);
         let cards = &s.home.cards;
         assert_eq!(cards.len(), HOME_CARDS.len());
-        assert_eq!((cards[0].card, cards[0].shown), (HomeCard::Calendar, false));
-        assert_eq!(cards[1].card, HomeCard::Mail);
+        assert_eq!(cards[0].card, HomeCard::Brief, "new, and on top");
+        assert_eq!((cards[1].card, cards[1].shown), (HomeCard::Calendar, false));
+        assert_eq!(cards[2].card, HomeCard::Mail);
     }
 
     #[test]

@@ -98,6 +98,12 @@ fn config_path(client: AgentClient) -> PathBuf {
 
 /// The `claude` command: an app opened from the Finder does not know the user's `PATH`.
 pub fn claude_code() -> Option<PathBuf> {
+    claude_codes(None).into_iter().next()
+}
+
+/// Every copy of it, the most likely first: an old one may have been left behind. `path` is
+/// the user's own `PATH`, when it is known.
+pub fn claude_codes(path: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
     let names: &[&str] = if cfg!(windows) {
         &["claude.exe", "claude.cmd"]
     } else {
@@ -115,12 +121,29 @@ pub fn claude_code() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("APPDATA") {
         dirs.push(PathBuf::from(dir).join("npm"));
     }
-    if let Some(path) = std::env::var_os("PATH") {
+    if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
+        dirs.push(PathBuf::from(dir).join("Microsoft/WinGet/Links"));
+    }
+    for path in [path.map(ToOwned::to_owned), std::env::var_os("PATH")]
+        .into_iter()
+        .flatten()
+    {
         dirs.extend(std::env::split_paths(&path));
     }
-    dirs.iter()
+    let mut found: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for program in dirs
+        .iter()
         .flat_map(|d| names.iter().map(move |n| d.join(n)))
-        .find(|p| p.is_file())
+    {
+        // Links to the same program count once.
+        if let Ok(real) = program.canonicalize()
+            && real.is_file()
+            && !found.iter().any(|(_, r)| *r == real)
+        {
+            found.push((program, real));
+        }
+    }
+    found.into_iter().map(|(p, _)| p).collect()
 }
 
 pub fn installed(client: AgentClient) -> bool {

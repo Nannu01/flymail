@@ -16,9 +16,9 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use crate::state::AppState;
 
-struct Test {
+pub(crate) struct Test {
     _dir: tempfile::TempDir,
-    state: Arc<AppState>,
+    pub(crate) state: Arc<AppState>,
     engine: Arc<Engine>,
     token: String,
 }
@@ -144,7 +144,7 @@ fn fill(tx: &flymail_store::rusqlite::Transaction<'_>) -> Result<(), StoreError>
 }
 
 impl Test {
-    async fn new(settings: ProfileSettings) -> Self {
+    pub(crate) async fn new(settings: ProfileSettings) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let key = DbKey::from_bytes([3; 32]);
         let store = Store::open(&dir.path().join("flymail.db"), &key).unwrap();
@@ -163,6 +163,7 @@ impl Test {
             waiting: Mutex::default(),
             images_once: Mutex::default(),
             category_undo: Mutex::default(),
+            assistant: Mutex::default(),
             attachments: Mutex::default(),
             avatars: crate::avatars::AvatarService::new(),
         });

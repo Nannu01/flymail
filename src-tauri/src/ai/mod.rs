@@ -4,8 +4,12 @@
 //! Gemini Nano, inside the system. Neither can do anything but answer with text: messages are
 //! written by strangers, and what they say must stay information (`docs/SECURITY.md` §5.7).
 
+pub mod assistant;
 #[cfg(desktop)]
 mod claude;
+pub mod day;
+pub mod events;
+pub mod finder;
 #[cfg(mobile)]
 mod nano;
 
@@ -49,6 +53,29 @@ pub struct AiStatus {
     pub state: AiState,
     /// Megabytes downloaded so far.
     pub megabytes: Option<u32>,
+}
+
+/// How a try from beginning to end went, for the settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiCheck {
+    /// Where Claude Code is, and its version.
+    pub program: Option<String>,
+    pub version: Option<String>,
+    pub answers: bool,
+    pub seconds: u32,
+    pub problem: Option<ErrorKind>,
+    /// What it said, when it did not work.
+    pub detail: Option<String>,
+}
+
+/// An answer the user can send with a click.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickReply {
+    /// Two or three words, for the button.
+    pub label: String,
+    pub text: String,
 }
 
 /// What to do with the message being written.
@@ -191,6 +218,80 @@ pub fn writing(task: AiTask, wish: &str, w: &Writing) -> Question {
     }
 }
 
+/// Translates a message; the lines stay as they are.
+pub fn translation(body: &str) -> Question {
+    Question {
+        rules: format!(
+            "Traduci in italiano l'email che ricevi. {DATA} Mantieni gli a capo, gli elenchi, i \
+             nomi propri, i link, i numeri e il tono. Se una parte è già in italiano lasciala \
+             com'è. Rispondi solo con la traduzione, senza commenti."
+        ),
+        text: format!(
+            "{}\n\nTraduci questa email in italiano.",
+            wrapped("email", body)
+        ),
+        careful: true,
+    }
+}
+
+/// Three answers, different from each other.
+pub fn replies(subject: &str, from: &str, date: &str, body: &str, name: Option<&str>) -> Question {
+    let end = match name {
+        Some(name) => format!("Alla fine firma come {name}."),
+        None => "Chiudi con un saluto ma senza nome: la firma c'è già sotto.".into(),
+    };
+    Question {
+        rules: format!(
+            "Proponi tre risposte brevi e diverse tra loro all'email che ricevi, come le \
+             scriverebbe chi l'ha ricevuta. {DATA} Usa la lingua e il tono dell'email. Non \
+             inventare fatti, date o impegni: se serve un dato scrivi {{{{da_completare}}}} al \
+             suo posto. {end} Rispondi solo con JSON, senza altro testo, in questa forma: \
+             [{{\"label\":\"due o tre parole in italiano per il pulsante\",\"text\":\"testo \
+             completo della risposta\"}}]"
+        ),
+        text: format!(
+            "{}\n\nProponi tre risposte.",
+            wrapped(
+                "email",
+                &format!("Da: {from}\nData: {date}\nOggetto: {subject}\n\n{body}")
+            )
+        ),
+        careful: false,
+    }
+}
+
+pub fn replies_of(answer: &str) -> CommandResult<Vec<QuickReply>> {
+    let mut all: Vec<QuickReply> = json(answer)?;
+    all.retain(|r| !r.label.trim().is_empty() && !r.text.trim().is_empty());
+    for r in &mut all {
+        r.label = r.label.trim().chars().take(40).collect();
+        r.text = tidy(&r.text);
+    }
+    all.truncate(3);
+    if all.is_empty() {
+        return Err(failed("nessuna risposta proposta"));
+    }
+    Ok(all)
+}
+
+/// The JSON of an answer, whatever the model wrote around it.
+pub(crate) fn json<T: serde::de::DeserializeOwned>(answer: &str) -> CommandResult<T> {
+    let mut why = None;
+    for (at, _) in answer.match_indices(['[', '{']) {
+        let mut all = serde_json::Deserializer::from_str(&answer[at..]).into_iter::<T>();
+        match all.next() {
+            Some(Ok(v)) => return Ok(v),
+            Some(Err(e)) => {
+                why.get_or_insert(e.to_string());
+            }
+            None => {}
+        }
+    }
+    Err(failed(why.unwrap_or_else(|| {
+        "la risposta non è nel formato chiesto".into()
+    })))
+}
+
 /// Splits what the model answered to [`writing`].
 pub fn draft_of(answer: &str) -> AiDraft {
     let answer = tidy(answer);
@@ -230,6 +331,57 @@ pub async fn ask(question: Question) -> CommandResult<String> {
     Ok(answer)
 }
 
+/// Longer texts, a piece at a time where the model has little room.
+pub async fn translate(body: &str) -> CommandResult<String> {
+    if cfg!(desktop) {
+        return ask(translation(body)).await;
+    }
+    let mut out = Vec::new();
+    for piece in pieces(body, 2200) {
+        out.push(ask(translation(&piece)).await?);
+    }
+    Ok(out.join("\n\n"))
+}
+
+/// A text cut between its paragraphs, each piece within `most` characters when it can.
+fn pieces(text: &str, most: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for part in text.split("\n\n").filter(|p| !p.trim().is_empty()) {
+        match out.last_mut() {
+            Some(last) if last.chars().count() + part.chars().count() < most => {
+                last.push_str("\n\n");
+                last.push_str(part);
+            }
+            _ => out.push(part.to_owned()),
+        }
+    }
+    out
+}
+
+/// Tries it, for the settings.
+#[cfg(desktop)]
+pub async fn check() -> AiCheck {
+    claude::check().await
+}
+
+#[cfg(mobile)]
+pub async fn check() -> AiCheck {
+    let started = std::time::Instant::now();
+    let asked = ask(Question {
+        rules: "Rispondi solo con la parola: pronto".into(),
+        text: "Sei pronto?".into(),
+        careful: false,
+    })
+    .await;
+    AiCheck {
+        answers: asked.is_ok(),
+        seconds: u32::try_from(started.elapsed().as_secs()).unwrap_or(u32::MAX),
+        problem: asked.as_ref().err().map(|e| e.kind),
+        detail: asked.err().map(|e| e.message),
+        ..AiCheck::default()
+    }
+}
+
 fn failed(e: impl std::fmt::Display) -> CommandError {
     CommandError::new(ErrorKind::AiFailed, e.to_string())
 }
@@ -261,6 +413,8 @@ mod tests {
             assert!(!writing(task, "scrivi\nqualcosa", &w).rules.contains('\n'));
         }
         assert!(!summary("a\nb", "c", "d", "e").rules.contains('\n'));
+        assert!(!translation("a").rules.contains('\n'));
+        assert!(!replies("a", "b", "c", "d", Some("e")).rules.contains('\n'));
     }
 
     #[test]
@@ -292,6 +446,26 @@ mod tests {
         let d = draft_of("Ciao Luca: non riesco.\nA presto");
         assert_eq!(d.subject, None);
         assert_eq!(d.text, "Ciao Luca: non riesco.\nA presto");
+    }
+
+    #[test]
+    fn finds_the_json_in_an_answer() {
+        let found = replies_of(
+            "Ecco le risposte [tre]:\n```json\n[{\"label\":\"Confermo\",\"text\":\"Va bene, \
+             a domani\"},{\"label\":\"\",\"text\":\"x\"}]\n```",
+        )
+        .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].label, "Confermo");
+        assert!(replies_of("Non so rispondere").is_err());
+    }
+
+    #[test]
+    fn long_texts_are_cut_between_paragraphs() {
+        let text = "uno due\n\ntre quattro\n\ncinque";
+        assert_eq!(pieces(text, 100), [text]);
+        assert_eq!(pieces(text, 19), ["uno due\n\ntre quattro", "cinque"]);
+        assert!(pieces("  ", 20).is_empty());
     }
 
     #[test]

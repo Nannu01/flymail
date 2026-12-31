@@ -10,6 +10,7 @@ pub mod compose;
 pub mod contacts;
 pub mod devices;
 mod error;
+pub mod found;
 pub mod imap;
 mod key;
 pub mod lessons;
