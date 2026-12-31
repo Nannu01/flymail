@@ -396,56 +396,56 @@ function CategoryMenu({
         <ContextMenuSeparator />
         {away && (
           <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "toInbox" })}>
-            <Inbox className="size-4" strokeWidth={1.75} />
+            <Inbox className="size-4 text-primary" strokeWidth={1.75} />
             {role === "spam" ? "Non è spam" : "Riporta in arrivo"}
           </ContextMenuItem>
         )}
         {role !== "trash" && (
           <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "trash" })}>
-            <Trash2 className="size-4" strokeWidth={1.75} /> Cestina
+            <Trash2 className="size-4 text-destructive" strokeWidth={1.75} /> Cestina
           </ContextMenuItem>
         )}
         {!away && can.archive && (
           <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "archive" })}>
-            <Archive className="size-4" strokeWidth={1.75} /> Archivia
+            <Archive className="size-4 text-success" strokeWidth={1.75} /> Archivia
           </ContextMenuItem>
         )}
         {can.snooze && (
           <ContextMenuItem onSelect={() => setPicker({ kind: "snooze", threads: targets() })}>
-            <AlarmClock className="size-4" strokeWidth={1.75} /> Ricorda dopo…
+            <AlarmClock className="size-4 text-later" strokeWidth={1.75} /> Ricorda dopo…
           </ContextMenuItem>
         )}
         {thread.snoozedUntil !== null && (
           <ContextMenuItem onSelect={() => void actions.unsnooze([thread.id])}>
-            <AlarmClockOff className="size-4" strokeWidth={1.75} /> Togli il promemoria
+            <AlarmClockOff className="size-4 text-later" strokeWidth={1.75} /> Togli il promemoria
           </ContextMenuItem>
         )}
         <ContextMenuItem
           onSelect={() => void actions.run(targets(), { kind: thread.unread ? "read" : "unread" })}
         >
           {thread.unread ? (
-            <MailOpen className="size-4" strokeWidth={1.75} />
+            <MailOpen className="size-4 text-primary" strokeWidth={1.75} />
           ) : (
-            <Mail className="size-4" strokeWidth={1.75} />
+            <Mail className="size-4 text-primary" strokeWidth={1.75} />
           )}
           {thread.unread ? "Segna come letto" : "Segna come non letto"}
         </ContextMenuItem>
         <ContextMenuItem
           onSelect={() => void actions.run(targets(), { kind: thread.starred ? "unstar" : "star" })}
         >
-          <Star className="size-4" strokeWidth={1.75} />
+          <Star className="size-4 text-warning" strokeWidth={1.75} />
           {thread.starred ? "Togli speciale" : "Speciale"}
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={() => setPicker({ kind: "move", threads: targets() })}>
-          <FolderInput className="size-4" strokeWidth={1.75} /> Sposta in…
+          <FolderInput className="size-4 text-organize" strokeWidth={1.75} /> Sposta in…
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => setPicker({ kind: "label", threads: targets() })}>
-          <Tag className="size-4" strokeWidth={1.75} /> Etichetta…
+          <Tag className="size-4 text-organize" strokeWidth={1.75} /> Etichetta…
         </ContextMenuItem>
         {can.spam && (
           <ContextMenuItem onSelect={() => void actions.run(targets(), { kind: "spam" })}>
-            <OctagonAlert className="size-4" strokeWidth={1.75} /> Segnala come spam
+            <OctagonAlert className="size-4 text-spam" strokeWidth={1.75} /> Segnala come spam
           </ContextMenuItem>
         )}
       </ContextMenuContent>

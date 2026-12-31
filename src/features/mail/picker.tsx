@@ -219,16 +219,16 @@ function Choices({ picker, close }: { picker: Picker; close: () => void }) {
         {kind === "move" && (
           <CommandGroup>
             <CommandItem value="Posta in arrivo" onSelect={() => run({ kind: "toInbox" })}>
-              <Inbox strokeWidth={1.75} /> Posta in arrivo
+              <Inbox className="text-primary" strokeWidth={1.75} /> Posta in arrivo
             </CommandItem>
             <CommandItem value="Archivio" onSelect={() => run({ kind: "archive" })}>
-              <Archive strokeWidth={1.75} /> Archivio
+              <Archive className="text-success" strokeWidth={1.75} /> Archivio
             </CommandItem>
             <CommandItem value="Spam" onSelect={() => run({ kind: "spam" })}>
-              <OctagonAlert strokeWidth={1.75} /> Spam
+              <OctagonAlert className="text-spam" strokeWidth={1.75} /> Spam
             </CommandItem>
             <CommandItem value="Cestino" onSelect={() => run({ kind: "trash" })}>
-              <Trash2 strokeWidth={1.75} /> Cestino
+              <Trash2 className="text-destructive" strokeWidth={1.75} /> Cestino
             </CommandItem>
           </CommandGroup>
         )}

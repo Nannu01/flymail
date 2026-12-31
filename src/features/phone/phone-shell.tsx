@@ -6,13 +6,8 @@ import { motion } from "motion/react";
 import { useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogOverlay,
-  DialogPortal,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogDescription, DialogPortal, DialogTitle } from "@/components/ui/dialog";
+import { Veil } from "@/components/ui/veil";
 import { AccountWizard } from "@/features/accounts/account-wizard";
 import { AssistantButton } from "@/features/ai/assistant";
 import { CalendarSidebar } from "@/features/calendar/calendar-sidebar";
@@ -263,18 +258,25 @@ function NewButton() {
   );
 }
 
+/** How long the settings take to cover the screen (`sheet-in` in globals.css). */
+const COVERED_MS = 260;
+
+/** Not modal: see `Veil`. */
 function SideMenu() {
   const open = usePhoneUi((s) => s.menu);
   const setOpen = usePhoneUi((s) => s.setMenu);
   const section = useMail((s) => s.section);
   const setSettingsOpen = useMail((s) => s.setSettingsOpen);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog modal={false} open={open} onOpenChange={setOpen}>
+      <Veil open={open} />
       <DialogPortal>
-        <DialogOverlay />
         <DialogPrimitive.Content
           className="fixed inset-y-0 left-0 z-50 flex w-[min(20rem,86vw)] flex-col rounded-r-2xl bg-island pt-[var(--inset-top)] pb-[var(--inset-bottom)] pl-[var(--inset-left)] shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left data-[state=open]:animate-in data-[state=open]:slide-in-from-left"
+          aria-modal
           onOpenAutoFocus={(e) => e.preventDefault()}
+          // The settings, on their way over it.
+          onFocusOutside={(e) => e.preventDefault()}
         >
           <DialogTitle className="px-5 pt-4 pb-3 font-display text-xl font-semibold tracking-tight">
             Flymail
@@ -302,8 +304,9 @@ function SideMenu() {
               size="sm"
               className="text-muted-foreground"
               onClick={() => {
-                setOpen(false);
                 setSettingsOpen(true);
+                // Not before: the list would light up for a moment between the two.
+                setTimeout(() => setOpen(false), COVERED_MS);
               }}
             >
               <Settings /> Impostazioni

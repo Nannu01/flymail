@@ -210,7 +210,7 @@ function Lessons() {
       detail: "",
       label: l.spam ? "Spam" : "Non è spam",
       icon: l.spam ? OctagonAlert : InboxIcon,
-      tone: l.spam ? "text-destructive" : "text-success",
+      tone: l.spam ? "text-spam" : "text-success",
       forget: () => api.mail.forgetSpamLesson(l.sender),
     })),
     ...(data?.categories ?? []).map((l) => ({

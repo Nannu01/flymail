@@ -55,6 +55,8 @@
   --newsletters: oklch(0.5 0.21 277);
   --drafts: oklch(0.62 0.22 352);
   /* Sent messages, and all of them: the blue the accent starts from, whatever it is now. */
+  /* Spam: next to the red of the trash, and never taken for it. */
+  --spam: oklch(0.47 0.085 45);
   --sent: oklch(0.66 0.14 225);
   --everything: oklch(0.55 0.19 260);
 
@@ -151,6 +153,7 @@
   --notifications: oklch(0.74 0.15 155);
   --newsletters: oklch(0.7 0.16 280);
   --drafts: oklch(0.76 0.16 352);
+  --spam: oklch(0.7 0.08 55);
   --sent: oklch(0.8 0.12 220);
   --everything: oklch(0.7 0.152 260);
   --account-blue: oklch(0.64 0.194 258);
@@ -239,6 +242,7 @@
   --color-notifications: var(--notifications);
   --color-newsletters: var(--newsletters);
   --color-drafts: var(--drafts);
+  --color-spam: var(--spam);
   --color-sent: var(--sent);
   --color-everything: var(--everything);
 
@@ -546,6 +550,23 @@
       oklch(0.52 0.18 calc(var(--kind) + 14))
     );
   }
+  /* Yellow is such only when it is light, and then what is on it is dark. */
+  .found-badge[data-bright] {
+    background: linear-gradient(
+      135deg,
+      oklch(0.9 0.17 var(--kind)),
+      oklch(0.8 0.17 calc(var(--kind) - 10))
+    );
+    color: oklch(0.27 0.05 var(--kind));
+  }
+  .found-card[data-bright] {
+    background: linear-gradient(
+      150deg,
+      color-mix(in oklab, oklch(0.88 0.17 var(--kind)) 26%, var(--island)),
+      color-mix(in oklab, oklch(0.88 0.17 var(--kind)) 8%, var(--island)) 60%
+    );
+    border-color: color-mix(in oklab, oklch(0.8 0.17 var(--kind)) 55%, var(--border));
+  }
   .found-line,
   .found-foot {
     border-color: color-mix(in oklab, oklch(0.65 0.14 var(--kind)) 45%, var(--border));
@@ -660,6 +681,16 @@
 @keyframes come-in {
   from {
     transform: translateY(10px) scale(0.994);
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes sheet-out {
+  to {
+    transform: translateX(100%);
   }
 }
 @keyframes fade-in {
@@ -844,6 +875,13 @@ html[data-reduce-motion="true"] *::after {
     padding: var(--inset-top) var(--inset-right) var(--inset-bottom) var(--inset-left);
     border-width: 0;
     border-radius: 0;
+  }
+  /* It slides over what is there, never see-through: what is behind does not flash. */
+  [data-phone] [data-whole-screen][data-state="open"] {
+    animation: sheet-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  [data-phone] [data-whole-screen][data-state="closed"] {
+    animation: sheet-out 0.18s ease-in forwards;
   }
   [data-phone] [data-whole-screen] > [data-slot="dialog-close"] {
     top: calc(var(--inset-top) + 1rem);

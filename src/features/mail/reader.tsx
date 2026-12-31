@@ -307,7 +307,7 @@ function Toolbar({
       <DropdownMenuContent align="end">
         {can.spam && (
           <DropdownMenuItem onSelect={run({ kind: "spam" })}>
-            <OctagonAlert className="text-destructive" /> Segnala come spam
+            <OctagonAlert className="text-spam" /> Segnala come spam
           </DropdownMenuItem>
         )}
         <DropdownMenuItem onSelect={() => setPicker({ kind: "category", threads: ids })}>
@@ -784,7 +784,7 @@ function MessageView({
 }
 
 /** The panel of the AI, already on this conversation. */
-const askAbout = () => useMail.getState().setCommander(true, "", true);
+const askAbout = () => useMail.getState().setCommander(true, "", "ai");
 
 /** "Remote images blocked · Load · Always from this sender" (docs/UI_SPEC.md §5). */
 function ImagesBanner({ messageId, body }: { messageId: number; body: MessageBody }) {

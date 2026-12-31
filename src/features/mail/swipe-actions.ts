@@ -29,8 +29,8 @@ export const SWIPE_INFO: Record<
   move: { label: "Sposta in…", icon: FolderInput, color: "var(--organize)" },
   label: { label: "Etichetta…", icon: Tag, color: "var(--organize)" },
   snooze: { label: "Ricorda dopo…", icon: AlarmClock, color: "var(--later)" },
-  spam: { label: "Spam", icon: OctagonAlert, color: "var(--destructive)" },
-  category: { label: "Cambia categoria…", icon: Layers, color: "var(--primary)" },
+  spam: { label: "Spam", icon: OctagonAlert, color: "var(--spam)" },
+  category: { label: "Cambia categoria…", icon: Layers, color: "var(--organize)" },
 };
 
 /** The action of a side; a slot set to "none" leaves the row where it is. */

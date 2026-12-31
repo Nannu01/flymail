@@ -1,5 +1,5 @@
 /** Colors of the action icons under the pointer (docs/UI_SPEC.md §4.1): green to archive, red
- * for the trash and spam, yellow for the star, violet for "Ricorda dopo", orange to put in a
+ * for the trash, brown for the spam, yellow for the star, violet for "Ricorda dopo", orange to put in a
  * folder or label, the accent for everything else. Fingers have no pointer: on a phone they always have it. */
 export type Tone = "success" | "destructive" | "warning" | "later" | "organize" | "primary";
 

@@ -73,7 +73,7 @@ const ROLE_COLOR: Partial<Record<FolderRole, string>> = {
   sent: "text-sent",
   all: "text-everything",
   archive: "text-success",
-  spam: "text-destructive",
+  spam: "text-spam",
   trash: "text-destructive",
 };
 

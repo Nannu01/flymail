@@ -109,7 +109,7 @@ export function BulkBar({ role }: { role: FolderRole }) {
           {
             label: "Cambia categoria…",
             icon: Layers,
-            tone: "primary" as const,
+            tone: "organize" as const,
             onClick: () => setPicker({ kind: "category", threads: ids }),
           },
         ]

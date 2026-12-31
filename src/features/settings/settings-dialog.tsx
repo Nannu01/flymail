@@ -96,6 +96,8 @@ export function SettingsDialog() {
 
   return (
     <Dialog
+      // On a phone it covers everything: see SideMenu in phone-shell.tsx.
+      modal={!isPhone}
       open={open}
       onOpenChange={(o) => {
         if (!o) setListing(true);
@@ -105,6 +107,8 @@ export function SettingsDialog() {
       <DialogContent
         data-whole-screen={isPhone ? "" : undefined}
         className="flex h-[min(720px,88vh)] w-[min(1020px,92vw)] max-w-none gap-0 overflow-hidden rounded-island p-0 sm:max-w-none"
+        // There is nothing outside of it on a phone but what it opened.
+        onInteractOutside={(e) => isPhone && e.preventDefault()}
         // The keyboard of a phone would cover the list.
         onOpenAutoFocus={(e) => isPhone && e.preventDefault()}
         onKeyDown={(e) => {
