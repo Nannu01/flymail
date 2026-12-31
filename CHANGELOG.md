@@ -8,6 +8,28 @@ Un punto che riguarda solo alcune piattaforme comincia con il loro nome in grass
 punti: **Android**, **Mac**, **Windows**, **Mac e Windows**.
 -->
 
+## 0.13.1 — 2026-12-31
+
+### Migliorie
+
+- L'AI legge le mail appena arrivano, prima che tu le apra: biglietti, pacchi, prenotazioni e appuntamenti sono già pronti sopra il messaggio, o già nel calendario. L'opzione è in Impostazioni → AI → Dalle mail al calendario.
+- **Android**: per leggere le mail da sola, l'AI ha bisogno che Flymail sia aperto.
+- Mentre l'AI lavora vedi i passaggi uno per uno, con la loro icona, fino a «Fatto tutto».
+- Le proposte di Chiedi all'AI partono dai tuoi dati: chi aspetta una risposta, il prossimo impegno, la mail aperta e le richieste che fai più spesso. Spariscono appena cominci a scrivere.
+- Le categorie della posta in arrivo sono riquadri con il loro colore.
+- Le cartelle della posta unificata hanno ognuna il suo colore. Quelle dei singoli account tengono il colore dell'account.
+- Il punto della giornata è un pulsante nella Home: la risposta compare solo se la chiedi.
+- **Android**: aperto un messaggio, le icone delle azioni sono già colorate.
+
+### Correzioni
+
+- Chiedi all'AI, Risposte pronte, Traduci, Il punto della giornata e la ricerca di eventi non rispondevano mai.
+- **Mac e Windows**: anche Prova il collegamento dava sempre errore.
+- **Mac e Windows**: con uno sfondo in tutta l'app le animazioni andavano a scatti, e la barra laterale si apriva e chiudeva in modo poco fluido.
+- Il riquadro di Chiedi all'AI e quello di Scrivi con AI crescono con il testo, così leggi tutta la richiesta.
+- Avvisami se nessuno risponde ha lo stesso aspetto di Allegati, Modelli e Firme.
+- Nelle impostazioni l'icona dell'AI ha lo stesso colore delle altre.
+
 ## 0.13.0 — 2026-12-31
 
 ### Novità
