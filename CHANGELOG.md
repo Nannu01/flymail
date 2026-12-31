@@ -8,6 +8,29 @@ Un punto che riguarda solo alcune piattaforme comincia con il loro nome in grass
 punti: **Android**, **Mac**, **Windows**, **Mac e Windows**.
 -->
 
+## 0.11.0 — 2026-12-31
+
+### Novità
+
+- Flymail impara dalle tue correzioni. Se sposti un messaggio in un'altra categoria, i prossimi simili ci vanno da soli. Vale anche per lo spam e per i falsi allarmi.
+- Disiscriviti: il pulsante è sotto l'oggetto delle newsletter. Prima di procedere ti dice che cosa succede.
+- Avvisami se non rispondono: lo scegli mentre scrivi, con la clessidra in basso. Se entro quel termine non risponde nessuno, la conversazione torna in cima alla posta in arrivo.
+- Segna tutte come lette, per una categoria o per un'intera cartella. Si può annullare.
+- Duplica un evento dai suoi dettagli, invitati compresi.
+
+### Migliorie
+
+- In Impostazioni → Posta in arrivo vedi ciò che Flymail ha imparato e puoi toglierlo.
+- Il cambio di categoria si può annullare.
+- Nella Home «Partecipa» compare per ogni videochiamata vicina, anche se nel frattempo è in corso un altro evento.
+
+### Correzioni
+
+- Gli eventi su più giorni o che superano la mezzanotte mostrano l'ora di inizio solo nel giorno in cui cominciano. Nei giorni successivi vedi solo quando finiscono. Nella vista Mese l'orario non è più sul giorno di fine.
+- Un evento di più giorni già cominciato non nasconde più il prossimo impegno nella Home.
+- Negli inviti, un impegno cominciato nei giorni prima mostra fino a quando ti occupa.
+- Negli eventi di un'ora il titolo lungo non copre più l'orario.
+
 ## 0.10.0 — 2026-12-28
 
 ### Novità
