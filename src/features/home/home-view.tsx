@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CalendarCheck,
   CalendarDays,
+  Command,
   Inbox,
   PenLine,
   Sparkles,
@@ -17,6 +18,9 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { AgendaRow } from "@/features/calendar/agenda-view";
 import { useCalendars, useEvents, type Occurrence } from "@/features/calendar/data";
+import { Brief } from "@/features/ai/brief";
+import { useAi } from "@/features/ai/data";
+import { AiButton } from "@/features/ai/spark";
 import { useNow } from "@/features/calendar/now";
 import { keyOfEvent, useCalendar } from "@/features/calendar/store";
 import {
@@ -108,6 +112,7 @@ export function HomeSection() {
     counts.size > 0
       ? home.unread.reduce((n, c) => n + (counts.get(c)?.unread ?? 0), 0)
       : people.length;
+  const ai = useAi();
   const commandKey = keysFor("commands", shortcuts.custom)[0];
   const setCommander = useMail((s) => s.setCommander);
   const setFolder = useMail((s) => s.setFolder);
@@ -118,6 +123,7 @@ export function HomeSection() {
 
   // What has something inside.
   const full: Record<HomeCard, boolean> = {
+    brief: false,
     mail: people.length + read.length > 0,
     calendar: coming.length > 0,
     starred: starred.length > 0,
@@ -154,6 +160,7 @@ export function HomeSection() {
         return <Starred key={c} threads={starred} onEnd={more(c, starred.length)} />;
       case "reminders":
         return <Reminders key={c} threads={reminders} />;
+      case "brief":
       case "counters":
         return null;
     }
@@ -161,7 +168,7 @@ export function HomeSection() {
   const chosen = home.cards.filter((c) => c.shown);
   const shown = chosen
     .map((c) => c.card)
-    .filter((c) => c !== "counters" && (home.empty || full[c]));
+    .filter((c) => c !== "counters" && c !== "brief" && (home.empty || full[c]));
   const side = home.layout === "side" && shown.length > 1;
 
   return (
@@ -173,7 +180,7 @@ export function HomeSection() {
         !home.everywhere && "border shadow-island phone:border-0 phone:shadow-none",
       )}
     >
-      {!home.everywhere && <Backdrop id={home[theme]} theme={theme} moment={momentOf(now)} />}
+      {!home.everywhere && <Backdrop alive id={home[theme]} theme={theme} moment={momentOf(now)} />}
       <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-12" />
       <MenuButton className="absolute top-[calc(var(--inset-top)+0.5rem)] left-4 z-10" />
       {/* The page never scrolls: what is long scrolls inside its card. Not on a phone, where the
@@ -198,10 +205,15 @@ export function HomeSection() {
               onClick={() => setCommander(true)}
               className="flex h-9 w-80 items-center phone:h-11 phone:w-full gap-2 rounded-full border bg-island px-4 text-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
             >
-              <Sparkles className="size-4" strokeWidth={1.75} />
+              <Command className="size-4" strokeWidth={1.75} />
               Che cosa vuoi fare?
               {commandKey && <Kbd className="ml-auto">{displayKeys(commandKey)}</Kbd>}
             </button>
+            {ai.shown && !isPhone && (
+              <AiButton className="px-4" onClick={() => setCommander(true, "", true)}>
+                <Sparkles /> Chiedi all'AI
+              </AiButton>
+            )}
             <Button
               className="rounded-full px-5 phone:hidden"
               onClick={() => setFolder("all:inbox")}
@@ -210,6 +222,8 @@ export function HomeSection() {
             </Button>
           </div>
         </header>
+
+        {chosen.some((c) => c.card === "brief") && <Brief day={today} />}
 
         {shown.length === 0 ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-center text-muted-foreground">
@@ -221,7 +235,7 @@ export function HomeSection() {
             data-home-layout={home.layout}
             className={cn(
               // Each row is as tall as what it holds, until together they fill the page.
-              "grid min-h-0 flex-1 auto-rows-[minmax(0,max-content)] gap-4 phone:flex-none",
+              "cards-in grid min-h-0 flex-1 auto-rows-[minmax(0,max-content)] gap-4 phone:flex-none",
               home.layout === "columns" && shown.length > 1 && "@2xl:grid-cols-2",
               // An odd one would leave a hole: the first is as tall as two.
               home.layout === "columns" &&

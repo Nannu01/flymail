@@ -31,7 +31,20 @@
   /* Words in that color: darker on a light background. */
   --warning-text: oklch(0.5 0.11 65);
   --success: oklch(0.62 0.15 155);
-  --agent: oklch(0.57 0.18 300);
+  /* Whatever the AI does, and nothing else: a gradient (the user chooses which, per theme) and
+     one color for words and thin lines. */
+  --ai-a: #8b3dff;
+  --ai-b: #5b5bff;
+  --ai-c: #2f7bff;
+  --ai: oklch(0.52 0.25 288);
+  --ai-lines: linear-gradient(100deg, var(--ai-a), var(--ai-b) 55%, var(--ai-c));
+  /* Under white words: a little darker where it would be too light. */
+  --ai-fill: linear-gradient(
+    100deg,
+    color-mix(in oklab, var(--ai-a) 92%, black),
+    var(--ai-b) 55%,
+    color-mix(in oklab, var(--ai-c) 86%, black)
+  );
   /* "Ricorda dopo", and putting in a folder or label. */
   --later: oklch(0.55 0.22 300);
   --organize: oklch(0.66 0.19 48);
@@ -121,7 +134,13 @@
   --warning: oklch(0.8 0.13 75);
   --warning-text: oklch(0.8 0.13 75);
   --success: oklch(0.72 0.13 155);
-  --agent: oklch(0.72 0.14 300);
+  --ai: oklch(0.78 0.14 296);
+  --ai-lines: linear-gradient(
+    100deg,
+    color-mix(in oklab, var(--ai-a) 78%, white),
+    color-mix(in oklab, var(--ai-b) 76%, white) 55%,
+    color-mix(in oklab, var(--ai-c) 80%, white)
+  );
   --later: oklch(0.73 0.16 302);
   --organize: oklch(0.76 0.16 55);
   --people: oklch(0.7 0.16 252);
@@ -146,6 +165,54 @@
   --float-shadow: 0 12px 32px -12px oklch(0 0 0 / 0.6);
 }
 
+[data-ai="aurora"] {
+  --ai-a: #8b3dff;
+  --ai-b: #5b5bff;
+  --ai-c: #2f7bff;
+}
+[data-ai="nebula"] {
+  --ai-a: #b13cff;
+  --ai-b: #7a4dff;
+  --ai-c: #3d8bff;
+}
+[data-ai="night"] {
+  --ai-a: #6a2be8;
+  --ai-b: #4a43e6;
+  --ai-c: #2563eb;
+}
+
+/*
+ * The windows can take the color of the backdrop (Settings → Home): only hue and chroma move,
+ * so that every word stays as easy to read as before.
+ */
+[data-tone] {
+  --tint: 0;
+}
+[data-tone="soft"] {
+  --tint: 1;
+}
+[data-tone="strong"] {
+  --tint: 2.4;
+}
+[data-tone="soft"]:root,
+[data-tone="strong"]:root {
+  --canvas: oklch(0.955 calc(0.014 * var(--tint)) var(--tint-h));
+  --island: oklch(0.99 calc(0.006 * var(--tint)) var(--tint-h));
+  --island-raised: oklch(0.995 calc(0.004 * var(--tint)) var(--tint-h));
+  --hover: oklch(0.96 calc(0.012 * var(--tint)) var(--tint-h));
+  --border: oklch(0.91 calc(0.016 * var(--tint)) var(--tint-h));
+  --muted-foreground: oklch(0.51 calc(0.014 * var(--tint)) var(--tint-h));
+}
+[data-tone="soft"].dark,
+[data-tone="strong"].dark {
+  --canvas: oklch(0.14 calc(0.012 * var(--tint)) var(--tint-h));
+  --island: oklch(0.195 calc(0.014 * var(--tint)) var(--tint-h));
+  --island-raised: oklch(0.225 calc(0.016 * var(--tint)) var(--tint-h));
+  --hover: oklch(0.245 calc(0.018 * var(--tint)) var(--tint-h));
+  --border: oklch(0.285 calc(0.02 * var(--tint)) var(--tint-h));
+  --muted-foreground: oklch(0.7 calc(0.014 * var(--tint)) var(--tint-h));
+}
+
 @theme inline {
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Geist Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
@@ -159,7 +226,7 @@
   --color-warning: var(--warning);
   --color-warning-text: var(--warning-text);
   --color-success: var(--success);
-  --color-agent: var(--agent);
+  --color-ai: var(--ai);
   --color-later: var(--later);
   --color-organize: var(--organize);
   --color-people: var(--people);
@@ -268,11 +335,297 @@
   }
 }
 
+/* What the AI does shines a little. The light moves only while it works, or under the pointer. */
+@property --ai-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 100deg;
+}
+@layer components {
+  .ai-text {
+    background: var(--ai-lines);
+    background-clip: text;
+    color: transparent;
+  }
+  .ai-fill {
+    background: var(--ai-fill);
+    color: white;
+  }
+  /* One of the gradients to choose from, on the element that names it. */
+  .ai-swatch {
+    background: linear-gradient(100deg, var(--ai-a), var(--ai-b) 55%, var(--ai-c));
+  }
+  /* A window as it would be with another tone. */
+  .tone-sample {
+    --sample: 0;
+    background: oklch(0.99 calc(0.006 * var(--sample)) var(--tint-h));
+    box-shadow: 0 2px 8px -3px rgb(0 0 0 / 0.3);
+  }
+  .tone-sample[data-tone-of="soft"] {
+    --sample: 1;
+  }
+  .tone-sample[data-tone-of="strong"] {
+    --sample: 2.4;
+  }
+  .dark .tone-sample {
+    background: oklch(0.195 calc(0.014 * var(--sample)) var(--tint-h));
+  }
+  /* A window of the AI: glass with a border of light. */
+  .ai-box {
+    position: relative;
+    border: 1.5px solid transparent;
+    background:
+      linear-gradient(
+          100deg,
+          color-mix(in oklab, var(--ai-a) 9%, var(--island)),
+          color-mix(in oklab, var(--ai-b) 5%, var(--island)) 55%,
+          color-mix(in oklab, var(--ai-c) 9%, var(--island))
+        )
+        padding-box,
+      linear-gradient(
+          var(--ai-turn),
+          color-mix(in oklab, var(--ai-a) 75%, transparent),
+          color-mix(in oklab, var(--ai-b) 45%, transparent) 55%,
+          color-mix(in oklab, var(--ai-c) 75%, transparent)
+        )
+        border-box;
+    box-shadow:
+      0 0 0 4px color-mix(in oklab, var(--ai-b) 7%, transparent),
+      0 14px 34px -18px color-mix(in oklab, var(--ai-a) 55%, transparent);
+  }
+  .dark .ai-box {
+    background:
+      linear-gradient(
+          100deg,
+          color-mix(in oklab, var(--ai-a) 17%, var(--island)),
+          color-mix(in oklab, var(--ai-b) 11%, var(--island)) 55%,
+          color-mix(in oklab, var(--ai-c) 16%, var(--island))
+        )
+        padding-box,
+      linear-gradient(
+          var(--ai-turn),
+          color-mix(in oklab, var(--ai-a) 85%, white 5%),
+          color-mix(in oklab, var(--ai-b) 50%, transparent) 55%,
+          color-mix(in oklab, var(--ai-c) 85%, white 5%)
+        )
+        border-box;
+  }
+  .ai-box[data-busy="true"] {
+    animation: ai-turn 2.6s linear infinite;
+  }
+  /* A pill or a row that leads to the AI. */
+  .ai-soft {
+    background: linear-gradient(
+      100deg,
+      color-mix(in oklab, var(--ai-a) 14%, transparent),
+      color-mix(in oklab, var(--ai-c) 14%, transparent)
+    );
+  }
+  .dark .ai-soft {
+    background: linear-gradient(
+      100deg,
+      color-mix(in oklab, var(--ai-a) 26%, transparent),
+      color-mix(in oklab, var(--ai-c) 26%, transparent)
+    );
+  }
+  /* A light passes over it. */
+  .ai-shine {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+  .ai-shine::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.42), transparent 65%);
+    translate: -110%;
+  }
+  .ai-shine:hover::after,
+  .ai-shine:focus-visible::after,
+  .ai-shine[data-busy="true"]::after {
+    animation: ai-shine 0.9s ease-out;
+  }
+  .ai-shine[data-busy="true"]::after {
+    animation-iteration-count: infinite;
+    animation-duration: 1.5s;
+  }
+  .ai-line {
+    background: linear-gradient(
+      100deg,
+      color-mix(in oklab, var(--ai-a) 18%, transparent),
+      color-mix(in oklab, var(--ai-a) 60%, transparent) 30%,
+      color-mix(in oklab, var(--ai-c) 60%, transparent) 50%,
+      color-mix(in oklab, var(--ai-c) 18%, transparent) 75%
+    );
+    background-size: 220% 100%;
+    animation: ai-flow 1.6s linear infinite;
+  }
+  /* The spark breathes while it thinks. */
+  .ai-breathe {
+    animation: ai-breathe 1.5s ease-in-out infinite;
+  }
+  /* An event found in a message: the color of its kind (`--kind` is a hue). */
+  .found-card {
+    background: linear-gradient(
+      135deg,
+      color-mix(in oklab, oklch(0.75 0.14 var(--kind)) 17%, var(--island)),
+      color-mix(in oklab, oklch(0.75 0.14 var(--kind)) 5%, var(--island)) 60%
+    );
+    border-color: color-mix(in oklab, oklch(0.65 0.14 var(--kind)) 32%, var(--border));
+  }
+  .found-badge {
+    background: linear-gradient(
+      135deg,
+      oklch(0.66 0.17 var(--kind)),
+      oklch(0.52 0.18 calc(var(--kind) + 14))
+    );
+  }
+  .found-line,
+  .found-foot {
+    border-color: color-mix(in oklab, oklch(0.65 0.14 var(--kind)) 45%, var(--border));
+  }
+  /* Leaving a list: red, as whatever takes something away. */
+  .leave {
+    background:
+      radial-gradient(
+        120% 90% at 50% 0%,
+        color-mix(in oklab, var(--destructive) 24%, transparent),
+        transparent 75%
+      ),
+      radial-gradient(
+        60% 60% at 95% 10%,
+        color-mix(in oklab, oklch(0.7 0.19 350) 18%, transparent),
+        transparent
+      );
+  }
+  .leave-done {
+    background: radial-gradient(
+      120% 90% at 50% 0%,
+      color-mix(in oklab, var(--success) 24%, transparent),
+      transparent 75%
+    );
+  }
+  .leave-button {
+    background: linear-gradient(100deg, oklch(0.6 0.22 20), oklch(0.53 0.21 30));
+    color: white;
+    box-shadow: 0 8px 20px -10px var(--destructive);
+  }
+  .leave-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    border: 1.5px solid color-mix(in oklab, var(--destructive) 60%, transparent);
+    opacity: 0;
+    animation: leave-ring 3.3s ease-out infinite;
+  }
+  .leave-ring-fast {
+    animation-duration: 1.2s;
+  }
+  /* Only moved, never faded: under a transparent parent the blur of the panels would blink. */
+  .come-in {
+    animation: come-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .cards-in > :not(.contents),
+  .cards-in > .contents > * {
+    animation: card-in 0.5s cubic-bezier(0.2, 0.9, 0.25, 1.1) backwards;
+  }
+  .cards-in > :nth-child(2),
+  .cards-in > .contents > :nth-child(1) {
+    animation-delay: 0.06s;
+  }
+  .cards-in > :nth-child(3),
+  .cards-in > .contents > :nth-child(2) {
+    animation-delay: 0.12s;
+  }
+  .cards-in > :nth-child(n + 4),
+  .cards-in > .contents > :nth-child(n + 3) {
+    animation-delay: 0.18s;
+  }
+  .pop {
+    animation: pop 0.38s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+  .drift {
+    animation: drift 30s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+  .twinkle {
+    animation: twinkle 4.5s ease-in-out infinite;
+  }
+}
+@keyframes ai-turn {
+  to {
+    --ai-turn: 460deg;
+  }
+}
+@keyframes ai-shine {
+  to {
+    translate: 110%;
+  }
+}
+@keyframes ai-flow {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@keyframes ai-breathe {
+  50% {
+    scale: 1.22;
+    rotate: 14deg;
+    filter: drop-shadow(0 0 6px color-mix(in oklab, var(--ai-b) 70%, transparent));
+  }
+}
+@keyframes leave-ring {
+  from {
+    scale: 1;
+    opacity: 0.8;
+  }
+  to {
+    scale: 1.75;
+    opacity: 0;
+  }
+}
+@keyframes come-in {
+  from {
+    transform: translateY(10px) scale(0.994);
+  }
+}
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.98);
+  }
+}
+@keyframes pop {
+  from {
+    scale: 0.72;
+  }
+}
+@keyframes drift {
+  from {
+    transform: translate3d(-3%, -2%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(3%, 3%, 0) scale(1.06);
+  }
+}
+@keyframes twinkle {
+  50% {
+    opacity: 0.15;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }
@@ -281,6 +634,7 @@ html[data-reduce-motion="true"] *,
 html[data-reduce-motion="true"] *::before,
 html[data-reduce-motion="true"] *::after {
   animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
 }
 

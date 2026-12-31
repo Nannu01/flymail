@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Check, Search } from "lucide-react";
+import { ArrowLeft, Check, Moon, Search, SearchX, Sun, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DevicesSection } from "@/features/devices/devices-section";
 import { AgentsSection } from "@/features/agents/agents-section";
+import { AiIcon } from "@/features/ai/spark";
 import { useMail } from "@/features/mail/store";
 import { AdvancedSection } from "@/features/settings/advanced-section";
 import { AccountsSection } from "@/features/settings/accounts-section";
@@ -26,11 +27,13 @@ import { GeneralSection } from "@/features/settings/general-section";
 import { GesturesSection } from "@/features/settings/gestures-section";
 import { InboxSection } from "@/features/settings/inbox-section";
 import { NotificationsSection } from "@/features/settings/notifications-section";
-import { PhoneSection } from "@/features/settings/phone-section";
+import { AiSection } from "@/features/settings/ai-section";
+import { DeviceSection } from "@/features/settings/device-section";
+import { NotHere } from "@/features/settings/not-here";
 import { PrivacySection } from "@/features/settings/privacy-section";
 import { Row } from "@/features/settings/row";
 import { HomeSection } from "@/features/settings/home-section";
-import { SECTIONS, type SectionId } from "@/features/settings/sections";
+import { GROUPS, NOT_HERE, SECTIONS, type SectionId } from "@/features/settings/sections";
 import { searchSettings } from "@/features/settings/settings-index";
 import { ShortcutsSection } from "@/features/settings/shortcuts-section";
 import { SignaturesSection } from "@/features/settings/signatures-section";
@@ -39,6 +42,8 @@ import { UpdatesSection } from "@/features/settings/updates-section";
 import { ACCENT_CHOICES } from "@/lib/accent";
 import { isPhone } from "@/lib/platform";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
+import { keyOf } from "@/lib/shortcuts";
+import type { AiTone } from "@/lib/bindings";
 import type { Appearance } from "@/lib/settings-model";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
@@ -66,6 +71,12 @@ export function SettingsDialog() {
   const current = SECTIONS.find((s) => s.id === section)!;
   const [query, setQuery] = useState("");
   const results = query.trim() ? searchSettings(query) : null;
+  const field = useRef<HTMLInputElement>(null);
+  /** A result: the name of a section alone opens it from the top. */
+  const show = (id: SectionId, label: string) =>
+    label === SECTIONS.find((s) => s.id === id)?.label
+      ? setOpen(true, id)
+      : setOpen(true, id, label);
   const page = useRef<HTMLDivElement>(null);
   const setting = useMail((s) => s.setting);
   useEffect(() => {
@@ -94,9 +105,14 @@ export function SettingsDialog() {
     >
       <DialogContent
         data-whole-screen={isPhone ? "" : undefined}
-        className="flex h-[min(720px,88vh)] w-[min(960px,92vw)] max-w-none gap-0 overflow-hidden rounded-island p-0 sm:max-w-none"
+        className="flex h-[min(720px,88vh)] w-[min(1020px,92vw)] max-w-none gap-0 overflow-hidden rounded-island p-0 sm:max-w-none"
         // The keyboard of a phone would cover the list.
         onOpenAutoFocus={(e) => isPhone && e.preventDefault()}
+        onKeyDown={(e) => {
+          if (keyOf(e.nativeEvent) !== "mod+f") return;
+          e.preventDefault();
+          field.current?.select();
+        }}
         onEscapeKeyDown={(e) => {
           if (!isPhone || !paged) return;
           e.preventDefault();
@@ -106,69 +122,115 @@ export function SettingsDialog() {
         <nav
           aria-label="Sezioni delle impostazioni"
           className={cn(
-            "flex w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-canvas/50 p-3 phone:w-full phone:border-0 phone:bg-transparent phone:px-4",
+            "flex w-64 shrink-0 flex-col border-r bg-canvas/50 phone:w-full phone:border-0 phone:bg-transparent",
             isPhone && paged && "hidden",
           )}
         >
-          <DialogTitle className="px-2 pt-1 pb-3 font-display text-lg font-semibold">
-            Impostazioni
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            Personalizza l'aspetto e il comportamento di Flymail.
-          </DialogDescription>
-          <div className="relative mb-2 shrink-0">
-            <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-muted-foreground phone:top-3.5 phone:left-3" />
-            <Input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                const first = results?.[0];
-                if (e.key === "Enter" && first) setOpen(true, first.section, first.label);
-                if (e.key === "Escape" && query) {
-                  // The first Escape empties the field, the next one closes the window.
-                  e.stopPropagation();
-                  setQuery("");
-                }
-              }}
-              placeholder="Cerca"
-              aria-label="Cerca nelle impostazioni"
-              className="h-8 rounded-lg pl-8 text-sm phone:h-11 phone:pl-10"
-            />
-          </div>
-          {results?.map(({ section: id, label }) => (
-            <button
-              key={`${id}:${label}`}
-              onClick={() => setOpen(true, id, label)}
-              className={cn(
-                "flex flex-col rounded-lg px-2 py-1.5 text-left text-sm hover:bg-hover",
-                setting === label && section === id && "bg-selection",
+          <div className="shrink-0 px-3 pt-4 pb-2.5 phone:px-4">
+            <DialogTitle className="px-1 pb-3 font-display text-lg font-semibold">
+              Impostazioni
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              Personalizza l'aspetto e il comportamento di Flymail.
+            </DialogDescription>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-primary"
+                strokeWidth={2.2}
+              />
+              <Input
+                ref={field}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  const first = results?.[0];
+                  if (e.key === "Enter" && first) show(first.section, first.label);
+                  if (e.key === "Escape" && query) {
+                    // The first Escape empties the field, the next one closes the window.
+                    e.stopPropagation();
+                    setQuery("");
+                  }
+                }}
+                placeholder="Cerca un'impostazione"
+                aria-label="Cerca nelle impostazioni"
+                className="h-9.5 rounded-xl border-primary/35 bg-island pr-8 pl-9 text-sm shadow-island phone:h-12 phone:rounded-2xl phone:pl-10 [&::-webkit-search-cancel-button]:hidden"
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label="Svuota la ricerca"
+                  onClick={() => {
+                    setQuery("");
+                    field.current?.focus();
+                  }}
+                  className="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-hover hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
               )}
-            >
-              {label}
-              <span className="text-xs text-muted-foreground">
-                {SECTIONS.find((s) => s.id === id)?.label}
-              </span>
-            </button>
-          ))}
-          {results?.length === 0 && (
-            <p className="px-2 py-1 text-sm text-muted-foreground">Nessuna impostazione trovata.</p>
-          )}
-          {!results &&
-            SECTIONS.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                onClick={() => pick(id)}
-                aria-current={section === id ? "page" : undefined}
-                className={cn(
-                  "flex h-8 items-center gap-2.5 rounded-lg px-2 text-left text-sm text-foreground/85 hover:bg-hover phone:h-12 phone:gap-4",
-                  !isPhone && section === id && "bg-selection font-medium text-foreground",
-                )}
-              >
-                <Icon className="size-4 text-muted-foreground" strokeWidth={1.75} />
-                {label}
-              </button>
-            ))}
+            </div>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-3 phone:px-4">
+            {results?.map(({ section: id, label }) => {
+              const s = SECTIONS.find((x) => x.id === id)!;
+              return (
+                <button
+                  key={`${id}:${label}`}
+                  onClick={() => show(id, label)}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-hover phone:gap-4 phone:py-2.5",
+                    setting === label && section === id && "bg-selection",
+                  )}
+                >
+                  <s.icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+                  <span className="min-w-0">
+                    <span className="block leading-5">{label}</span>
+                    {label !== s.label && (
+                      <span className="block text-xs text-muted-foreground">{s.label}</span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+            {results?.length === 0 && (
+              <div className="flex flex-col items-center gap-2 px-2 py-8 text-center text-sm text-muted-foreground">
+                <SearchX className="size-7" strokeWidth={1.4} />
+                Nessuna impostazione trovata.
+              </div>
+            )}
+            {!results &&
+              GROUPS.map((g) => (
+                <div key={g.title} role="group" aria-label={g.title} className="flex flex-col">
+                  <h3 className="px-2 pt-2.5 pb-1 text-2xs font-semibold tracking-wide text-muted-foreground uppercase phone:pt-4">
+                    {g.title}
+                  </h3>
+                  {g.sections.map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      onClick={() => pick(id)}
+                      aria-current={section === id ? "page" : undefined}
+                      className={cn(
+                        "flex h-8 shrink-0 items-center gap-2.5 rounded-lg px-2 text-left text-sm text-foreground/85 hover:bg-hover phone:h-12 phone:gap-4",
+                        !isPhone && section === id && "bg-selection font-medium text-foreground",
+                      )}
+                    >
+                      {id === "ai" ? (
+                        <AiIcon icon={Icon} />
+                      ) : (
+                        <Icon className="size-4 text-muted-foreground" strokeWidth={1.75} />
+                      )}
+                      <span className="min-w-0 flex-1 truncate">{label}</span>
+                      {NOT_HERE[id] && (
+                        <span className="shrink-0 text-2xs text-muted-foreground">
+                          Solo computer
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              ))}
+          </div>
         </nav>
         <div
           ref={page}
@@ -190,8 +252,24 @@ export function SettingsDialog() {
               </Button>
             )}
             {current.label}
+            {isPhone && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="-mr-2 ml-auto text-muted-foreground"
+                aria-label="Cerca nelle impostazioni"
+                onClick={() => {
+                  toList();
+                  requestAnimationFrame(() => field.current?.focus());
+                }}
+              >
+                <Search />
+              </Button>
+            )}
           </h2>
-          {section === "phone" && <PhoneSection />}
+          {NOT_HERE[section] && <NotHere icon={current.icon} text={NOT_HERE[section]} />}
+          {section === "phone" && <DeviceSection />}
+          {section === "ai" && <AiSection />}
           {section === "general" && <GeneralSection />}
           {section === "calendar" && <CalendarSection />}
           {section === "appearance" && <AppearanceSection />}
@@ -204,8 +282,8 @@ export function SettingsDialog() {
           {section === "signatures" && <SignaturesSection />}
           {section === "templates" && <TemplatesSection />}
           {section === "privacy" && <PrivacySection />}
-          {section === "shortcuts" && <ShortcutsSection />}
-          {section === "agents" && <AgentsSection />}
+          {section === "shortcuts" && !NOT_HERE.shortcuts && <ShortcutsSection />}
+          {section === "agents" && !NOT_HERE.agents && <AgentsSection />}
           {section === "updates" && <UpdatesSection />}
           {section === "notifications" && <NotificationsSection />}
           {section === "advanced" && <AdvancedSection />}
@@ -422,32 +500,6 @@ function AppearanceSection() {
             </SelectContent>
           </Select>
         </Row>
-        <Row label="Pannello di lettura">
-          <Select
-            value={a.readingPane}
-            onValueChange={(v) => setAppearance({ readingPane: v as Appearance["readingPane"] })}
-          >
-            <SelectTrigger className="w-40" aria-label="Pannello di lettura">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="right">A destra</SelectItem>
-              <SelectItem value="bottom">Sotto la lista</SelectItem>
-              <SelectItem value="off">Nessuno (pagina intera)</SelectItem>
-            </SelectContent>
-          </Select>
-        </Row>
-        <Row
-          label="Barra laterale compressa"
-          hint="Solo icone. Anche con ⌘\ o Ctrl+\."
-          htmlFor="collapsed"
-        >
-          <Switch
-            id="collapsed"
-            checked={a.sidebarCollapsed}
-            onCheckedChange={(sidebarCollapsed) => setAppearance({ sidebarCollapsed })}
-          />
-        </Row>
         <Row
           label="Adatta le mail al tema scuro"
           hint="Gli sfondi bianchi diventano scuri. In ogni messaggio puoi tornare ai colori originali."
@@ -459,6 +511,7 @@ function AppearanceSection() {
             onCheckedChange={(darkMail) => setAppearance({ darkMail })}
           />
         </Row>
+        <AiTones />
         <Row label="Riduci animazioni" hint="Le transizioni diventano immediate." htmlFor="motion">
           <Switch
             id="motion"
@@ -466,6 +519,66 @@ function AppearanceSection() {
             onCheckedChange={(reduceMotion) => setAppearance({ reduceMotion })}
           />
         </Row>
+      </div>
+    </div>
+  );
+}
+
+const AI_TONES: { id: AiTone; label: string }[] = [
+  { id: "aurora", label: "Aurora" },
+  { id: "nebula", label: "Nebulosa" },
+  { id: "night", label: "Notte" },
+];
+
+/** The gradient of the AI, one for each theme. */
+function AiTones() {
+  const { appearance } = useSettings();
+  const { setAppearance } = useUpdateSettings();
+  return (
+    <div data-setting="Colore dell'AI" className="border-b py-3.5">
+      <h3 className="text-sm font-medium">Colore dell'AI</h3>
+      <p className="mt-0.5 mb-3 text-xs text-muted-foreground">
+        La sfumatura che distingue tutto quello che fa l'AI, una per tema.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {(
+          [
+            ["aiLight", "Con il tema chiaro", Sun],
+            ["aiDark", "Con il tema scuro", Moon],
+          ] as const
+        ).map(([key, title, Icon]) => (
+          <div key={key} role="radiogroup" aria-label={`Colore dell'AI, ${title.toLowerCase()}`}>
+            <p className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Icon className="size-3.5" /> {title}
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {AI_TONES.map((t) => {
+                const chosen = appearance[key] === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={chosen}
+                    onClick={() => setAppearance({ [key]: t.id })}
+                    className="group flex min-w-0 flex-col gap-1.5 text-left outline-none"
+                  >
+                    <span
+                      data-ai={t.id}
+                      className={cn(
+                        "ai-swatch ai-shine flex h-11 items-center justify-center rounded-xl ring-offset-2 ring-offset-background transition-[scale,box-shadow] group-hover:scale-[1.03] group-focus-visible:ring-2 group-focus-visible:ring-ring",
+                        chosen && "ring-2 ring-foreground/40",
+                      )}
+                    >
+                      {chosen && <Check className="size-4.5 text-white" strokeWidth={3} />}
+                    </span>
+                    <span className="truncate text-xs">{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );

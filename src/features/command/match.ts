@@ -10,8 +10,10 @@ export type CommandItem = {
   /** Shown as it is, instead of an icon. */
   visual?: React.ReactNode;
   icon?: LucideIcon;
-  /** Color of the icon. */
-  tone?: string;
+  /** The AI does it: the only one with a color. */
+  magic?: boolean;
+  /** It happens in the window of the commander, which stays open. */
+  stays?: boolean;
   /** Other words it can be found by. */
   words?: string;
   hint?: string;

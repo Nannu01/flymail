@@ -13,7 +13,8 @@ type Entry = { section: SectionId; label: string; words?: string };
 const of = (section: SectionId, entries: [label: string, words?: string][]): Entry[] =>
   entries.map(([label, words]) => ({ section, label, words }));
 
-/** Settings of a computer: a phone does not show them. */
+/** Settings of a computer: a phone does not show them. Out of "Specifiche del dispositivo" only
+ * what cannot be anywhere else. */
 const COMPUTER = new Set([
   "Apri Flymail all'accensione del computer",
   "Senza aprire la finestra",
@@ -25,10 +26,19 @@ const COMPUTER = new Set([
   "Cartella dei dati",
   "Collega il telefono",
   "Invia i testi a Claude",
+  "Prova il collegamento",
 ]);
 
 /** And of a phone. */
-const PHONE = new Set(["Collega al computer"]);
+const PHONE = new Set([
+  "Collega al computer",
+  "Avvisi",
+  "Suoni e tipi di avviso",
+  "Colore dell'account negli avvisi",
+  "Senza limiti di batteria",
+  "Controlla la posta",
+  "Connessione sempre attiva",
+]);
 
 export const hiddenHere = (label: string) => (isPhone ? COMPUTER : PHONE).has(label);
 
@@ -40,16 +50,26 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Senza limiti di batteria", "sfondo risparmio energetico ritardo"],
     ["Controlla la posta", "ogni quanto minuti frequenza sfondo intervallo"],
     ["Connessione sempre attiva", "push subito istantanea tempo reale"],
+    ["Apri Flymail all'accensione del computer", "avvio automatico login partenza sistema"],
+    ["Senza aprire la finestra", "avvio nascosto barra dei menu tray"],
+    ["App predefinita per la posta", "mailto link indirizzi default"],
+    ["Pannello di lettura", "posizione destra sotto layout"],
+    ["Barra laterale compressa", "sidebar icone"],
+    ["Apri a schermo intero", "finestra nuovo messaggio composizione"],
+    ["Anche con il mouse", "swipe trascina gesti"],
+    ["Cartella dei dati", "database file log"],
   ]),
   ...of("general", [
     ["All'avvio mostra", "apertura inizio home"],
     ["Home tra le sezioni", "sidebar nascondi"],
-    ["Apri Flymail all'accensione del computer", "avvio automatico login partenza sistema"],
-    ["Senza aprire la finestra", "avvio nascosto barra dei menu tray"],
-    ["App predefinita per la posta", "mailto link indirizzi default"],
     ["Conferma le azioni su molte conversazioni", "chiedi massa insieme"],
-    ["Aiuto dell'AI", "riassunto riassumi scrivi intelligenza artificiale claude gemini nano"],
+  ]),
+  ...of("ai", [
+    ["Aiuto dell'AI", "riassunto riassumi traduci scrivi intelligenza artificiale gemini nano"],
     ["Invia i testi a Claude", "ai anthropic claude code permesso privacy"],
+    ["Prova il collegamento", "ai claude non funziona non risponde errore verifica"],
+    ["Autonomia dei comandi", "ai conferma chiedi esegui permessi assistente"],
+    ["Eventi nei messaggi", "ai calendario biglietti treno volo consegna automatico gmail"],
   ]),
   ...of("appearance", [
     ["Densità", "compatta comoda righe altezza"],
@@ -58,9 +78,8 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Mostra avatar", "foto immagini iniziali"],
     ["Mostra allegati nella lista", "chip file"],
     ["Indicatore dell'account", "colore striscia puntino anello"],
-    ["Pannello di lettura", "posizione destra sotto layout"],
-    ["Barra laterale compressa", "sidebar icone"],
     ["Adatta le mail al tema scuro", "sfondo bianco dark"],
+    ["Colore dell'AI", "sfumatura viola blu aurora nebulosa notte"],
     ["Riduci animazioni", "movimento transizioni accessibilità"],
   ]),
   ...of("home", [
@@ -70,6 +89,7 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Lunghezza delle sezioni", "quanti elementi illimitata"],
     ["Sfondo in tutta l'app", "posta calendario contatti gmail"],
     ["Sfoca lo sfondo", "sfocato nitido"],
+    ["Tono delle finestre", "colore sfondo tinta pannelli"],
   ]),
   ...of("devices", [
     ["Tieni uguali i tuoi dispositivi", "sincronizza sincronizzazione telefono computer android"],
@@ -96,12 +116,10 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Verso sinistra, breve", "swipe azione"],
     ["Verso sinistra, lungo", "swipe azione"],
     ["Distanza", "swipe sensibilità"],
-    ["Anche con il mouse", "swipe trascina"],
   ]),
   ...of("compose", [
     ["Tempo per annullare l'invio", "undo ritardo secondi"],
     ["Risposta predefinita", "rispondi a tutti"],
-    ["Apri a schermo intero", "finestra nuovo messaggio"],
     ["Promemoria allegati", "dimenticato avviso file"],
     ["Avviso per destinatari esterni", "dominio organizzazione"],
   ]),
@@ -148,13 +166,13 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Ricostruisci l'indice di ricerca", "cerca non trova"],
     ["Svuota la cache", "spazio immagini"],
     ["Registro dettagliato", "log problemi debug"],
-    ["Cartella dei dati", "database file log"],
   ]),
-].filter((e) => SECTIONS.some((s) => s.id === e.section) && !hiddenHere(e.label));
+].filter((e) => !hiddenHere(e.label));
 
 /** What a whole section is about, when what it holds has no name of its own. */
 const SECTION_WORDS: Partial<Record<SectionId, string>> = {
   appearance: "tema chiaro scuro colore accento",
+  ai: "claude gemini nano intelligenza artificiale assistente riassunto",
   home: "sfondo riquadri disposizione personalizza",
   accounts: "aggiungi gmail icloud imap password colore nome ordine",
   inbox: "smart inbox sezioni schede classica regole categorie correzioni impara spam",
@@ -163,7 +181,7 @@ const SECTION_WORDS: Partial<Record<SectionId, string>> = {
   shortcuts: "tastiera tasti",
   agents: "claude mcp collegamento permessi token",
   updates: "token github",
-  phone: "android batteria permessi sfondo",
+  phone: "telefono computer android batteria permessi sfondo finestra avvio",
   about: "versione database piattaforma",
 };
 

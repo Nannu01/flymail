@@ -1,8 +1,9 @@
 /** The whole app on a phone: one screen at a time, sections at the bottom, the rest in a side
  * menu (docs/UI_SPEC.md §19). */
 import { CalendarPlus, Settings, SquarePen, UserPlus } from "lucide-react";
-import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { motion } from "motion/react";
+import { useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AccountWizard } from "@/features/accounts/account-wizard";
+import { AssistantButton } from "@/features/ai/assistant";
 import { CalendarSidebar } from "@/features/calendar/calendar-sidebar";
 import { CalendarSection } from "@/features/calendar/calendar-view";
 import { useCalendars } from "@/features/calendar/data";
@@ -79,10 +81,13 @@ export function PhoneShell() {
         />
       )}
       <main className="relative min-h-0 flex-1 pr-[var(--inset-right)] pl-[var(--inset-left)]">
-        {section === "mail" && <ThreadList />}
-        {section === "home" && <HomeSection />}
-        {section === "calendar" && <CalendarSection />}
-        {section === "contacts" && <ContactsSection />}
+        <div key={section} className="come-in h-full">
+          {section === "mail" && <ThreadList />}
+          {section === "home" && <HomeSection />}
+          {section === "calendar" && <CalendarSection />}
+          {section === "contacts" && <ContactsSection />}
+        </div>
+        <AssistantButton />
         <NewButton />
       </main>
       <Sections />
@@ -169,12 +174,19 @@ function Sections() {
           <span
             className={cn(
               "relative flex h-7 w-14 items-center justify-center rounded-full transition-colors",
-              section === id && "bg-selection text-primary",
+              section === id && "text-primary",
             )}
           >
-            <Icon className="size-5" strokeWidth={section === id ? 2.1 : 1.75} />
+            {section === id && <Here className="rounded-full" />}
+            <Icon
+              className={cn("relative size-5", section === id && "pop")}
+              strokeWidth={section === id ? 2.1 : 1.75}
+            />
             {id === "mail" && unread > 0 && (
-              <span className="absolute top-0 left-7.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground tabular">
+              <span
+                key={unread}
+                className="pop absolute top-0 left-7.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground tabular"
+              >
                 {unread > 99 ? "99+" : unread}
               </span>
             )}
@@ -183,6 +195,17 @@ function Sections() {
         </button>
       ))}
     </nav>
+  );
+}
+
+/** Slides from the section left to the one chosen. */
+function Here({ className }: { className: string }) {
+  return (
+    <motion.span
+      layoutId="section"
+      transition={{ type: "spring", duration: 0.45, bounce: 0.2 }}
+      className={cn("absolute inset-0 bg-selection", className)}
+    />
   );
 }
 
@@ -233,7 +256,7 @@ function NewButton() {
       onClick={action.run}
       className="absolute right-4 bottom-4 z-10 flex size-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-float transition-transform active:scale-95"
     >
-      <Icon className="size-6" strokeWidth={1.9} />
+      <Icon key={section} className="pop size-6" strokeWidth={1.9} />
     </button>
   );
 }

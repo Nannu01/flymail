@@ -15,9 +15,17 @@ import { mockContacts } from "@/features/contacts/mock-contacts";
 import { mockMail } from "@/features/mail/mock-backend";
 import {
   commands,
+  type AiCheck_Serialize,
   type AiDraft_Serialize,
   type AiStatus_Serialize,
   type AiTask,
+  type Brief_Serialize,
+  type Command,
+  type Found_Serialize,
+  type MailFindings_Serialize,
+  type QuickReply,
+  type Report_Serialize,
+  type Step_Serialize,
   type Account_Serialize,
   type AccountElsewhere_Serialize,
   type DeviceStatus_Serialize,
@@ -502,7 +510,6 @@ export const api = {
     },
   },
 
-  /** Only on a phone. */
   ai: {
     async status(): Promise<AiStatus_Serialize> {
       return isTauri ? commands.aiStatus() : mockAi.status();
@@ -526,7 +533,55 @@ export const api = {
         ? commands.writeWithAi(a.draft, a.task, a.wish, a.text, a.name)
         : mockAi.write(a.task, a.wish, a.text);
     },
+    /** A question from beginning to end, to see what does not work. */
+    async check(): Promise<AiCheck_Serialize> {
+      return isTauri ? commands.checkAi() : mockAi.check();
+    },
+    async translate(message: number): Promise<string> {
+      return isTauri ? commands.translateMessage(message) : mockAi.translate();
+    },
+    async replies(message: number, name: string | null): Promise<QuickReply[]> {
+      return isTauri ? commands.quickReplies(message, name) : mockAi.replies();
+    },
+    async events(message: number): Promise<MailFindings_Serialize> {
+      return isTauri ? commands.messageEvents(message) : mockAi.events(message);
+    },
+    async findEvents(message: number): Promise<MailFindings_Serialize> {
+      return isTauri ? commands.findEvents(message) : mockAi.findEvents(message);
+    },
+    async addEvent(
+      message: number,
+      which: number,
+      calendar: number | null,
+    ): Promise<Found_Serialize> {
+      return isTauri
+        ? commands.addFoundEvent(message, which, calendar)
+        : mockAi.addEvent(message, which);
+    },
+    async dismissEvent(message: number, which: number, away: boolean): Promise<void> {
+      if (isTauri) await commands.dismissFoundEvent(message, which, away);
+      else mockAi.dismissEvent(message, which, away);
+    },
+    async eventFields(message: number, which: number): Promise<EventFields_Serialize> {
+      return isTauri
+        ? commands.foundEventFields(message, which)
+        : mockAi.eventFields(message, which);
+    },
+    async brief(): Promise<Brief_Serialize | null> {
+      return isTauri ? commands.dayBrief() : mockAi.brief();
+    },
+    async command(command: Command): Promise<Report_Serialize> {
+      return isTauri ? commands.askAssistant(command) : mockAi.command(command);
+    },
+    async start(steps: number[]): Promise<Step_Serialize[]> {
+      return isTauri ? commands.startAssistant(steps) : mockAi.start(steps);
+    },
+    async stop(): Promise<void> {
+      if (isTauri) await commands.stopAssistant();
+      else mockAi.stop();
+    },
   },
+  /** Only on a phone. */
   phone: {
     async status(): Promise<PhoneStatus | null> {
       if (isTauri) return commands.phoneStatus();

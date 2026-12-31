@@ -8,7 +8,7 @@ import { useNow } from "@/features/calendar/now";
 import { Backdrop } from "@/features/home/backdrop";
 import { BACKDROPS } from "@/features/home/backdrops";
 import { momentOf } from "@/features/home/greeting";
-import type { HomeCard, HomeLayout } from "@/lib/bindings";
+import type { HomeCard, HomeLayout, WindowTone } from "@/lib/bindings";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { useEffectiveTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,10 @@ import { CategoryChoice } from "./category-choice";
 import { Row } from "./row";
 
 const CARDS: Record<HomeCard, { label: string; hint: string }> = {
+  brief: {
+    label: "Il punto della giornata",
+    hint: "Un riassunto dell'AI, quando lo chiedi. Sta sempre in cima.",
+  },
   mail: { label: "Da leggere", hint: "I messaggi nuovi della posta in arrivo." },
   calendar: { label: "Prossimi impegni", hint: "Oggi e i sei giorni dopo." },
   starred: { label: "Speciali", hint: "Le conversazioni con la stella." },
@@ -41,8 +45,12 @@ const LAYOUTS: { id: HomeLayout; label: string; shape: string[] }[] = [
 export function HomeSection() {
   const { home } = useSettings();
   const { setHome } = useUpdateSettings();
+  const cards = [
+    ...home.cards.filter((c) => c.card === "brief"),
+    ...home.cards.filter((c) => c.card !== "brief"),
+  ];
+  const fixed = cards[0]?.card === "brief" ? 1 : 0;
   const move = (index: number, by: number) => {
-    const cards = [...home.cards];
     const [card] = cards.splice(index, 1);
     cards.splice(index + by, 0, card!);
     setHome({ cards });
@@ -86,7 +94,8 @@ export function HomeSection() {
       <div className="border-t py-5">
         <h3 className="mb-1 text-sm font-medium">Sezioni</h3>
         <ul>
-          {home.cards.map(({ card, shown }, i) => (
+          {/* The brief is above the others, whatever their order. */}
+          {cards.map(({ card, shown }, i) => (
             <li key={card} className="flex items-center gap-2 border-b py-2.5 last:border-b-0">
               <div className={cn("mr-auto min-w-0", !shown && "opacity-60")}>
                 <label htmlFor={`home-${card}`} className="text-sm font-medium">
@@ -94,24 +103,28 @@ export function HomeSection() {
                 </label>
                 <p className="text-xs text-muted-foreground">{CARDS[card].hint}</p>
               </div>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Sposta su: ${CARDS[card].label}`}
-                disabled={i === 0}
-                onClick={() => move(i, -1)}
-              >
-                <ArrowUp />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Sposta giù: ${CARDS[card].label}`}
-                disabled={i === home.cards.length - 1}
-                onClick={() => move(i, 1)}
-              >
-                <ArrowDown />
-              </Button>
+              {i >= fixed && (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Sposta su: ${CARDS[card].label}`}
+                    disabled={i === fixed}
+                    onClick={() => move(i, -1)}
+                  >
+                    <ArrowUp />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Sposta giù: ${CARDS[card].label}`}
+                    disabled={i === cards.length - 1}
+                    onClick={() => move(i, 1)}
+                  >
+                    <ArrowDown />
+                  </Button>
+                </>
+              )}
               <Switch
                 id={`home-${card}`}
                 checked={shown}
@@ -200,8 +213,70 @@ export function HomeSection() {
         )}
       </div>
 
+      <WindowTones />
       <Backdrops theme="light" title="Sfondo con il tema chiaro" />
       <Backdrops theme="dark" title="Sfondo con il tema scuro" />
+    </div>
+  );
+}
+
+const TONES: { id: WindowTone; label: string }[] = [
+  { id: "neutral", label: "Neutro" },
+  { id: "soft", label: "Leggero" },
+  { id: "strong", label: "Deciso" },
+];
+
+/** Whether the windows take the color of the backdrop: drawn as they would be. */
+function WindowTones() {
+  const { appearance, home } = useSettings();
+  const { setAppearance } = useUpdateSettings();
+  const theme = useEffectiveTheme();
+  const moment = momentOf(useNow());
+  return (
+    <div data-setting="Tono delle finestre" className="border-t py-5">
+      <h3 className="text-sm font-medium">Tono delle finestre</h3>
+      <p className="mt-0.5 mb-3 text-xs text-muted-foreground">
+        Liste, messaggi e pannelli prendono il colore dello sfondo che hai scelto.
+      </p>
+      <div role="radiogroup" aria-label="Tono delle finestre" className="grid grid-cols-3 gap-3">
+        {TONES.map((t) => {
+          const chosen = appearance.windowTone === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="radio"
+              aria-checked={chosen}
+              onClick={() => setAppearance({ windowTone: t.id })}
+              className="group flex min-w-0 flex-col gap-1.5 text-left"
+            >
+              <span
+                className={cn(
+                  "relative block h-22 w-full overflow-hidden rounded-xl border-2 transition-colors",
+                  chosen
+                    ? "border-primary"
+                    : "border-border group-hover:border-muted-foreground/40",
+                )}
+              >
+                <Backdrop id={home[theme]} theme={theme} moment={moment} />
+                <span className="absolute inset-x-3 inset-y-2.5 flex gap-1.5">
+                  {["flex-[2]", "flex-[3]"].map((w) => (
+                    <span
+                      key={w}
+                      data-tone-of={t.id}
+                      className={cn("tone-sample flex flex-col gap-1 rounded-lg p-2", w)}
+                    >
+                      <span className="h-1.5 w-3/4 rounded-full bg-foreground/35" />
+                      <span className="h-1.5 w-1/2 rounded-full bg-foreground/18" />
+                    </span>
+                  ))}
+                </span>
+              </span>
+              <span className="text-xs">{t.label}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

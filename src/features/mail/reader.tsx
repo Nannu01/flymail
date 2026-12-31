@@ -4,17 +4,21 @@ import {
   AlarmClock,
   Archive,
   ArrowLeft,
+  CalendarSearch,
+  ChevronDown,
   Download,
   Folder,
   Forward,
   Hourglass,
   ImageOff,
   Inbox,
+  Languages,
   Layers,
   Loader2,
   Mail,
   MailMinus,
   MailOpen,
+  MessageCircleQuestionMark,
   Moon,
   MoreHorizontal,
   MoreVertical,
@@ -24,20 +28,24 @@ import {
   ReplyAll,
   Share2,
   ShieldCheck,
-  Sparkles,
   Star,
   Sun,
   Tag,
   Trash2,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { AccountBadge } from "@/components/mail/account-mark";
 import { AttachmentCard, AttachmentTile } from "@/components/mail/attachment";
 import { SenderAvatar } from "@/components/mail/sender-avatar";
-import { summaryKey, useAi } from "@/features/ai/data";
-import { Summary } from "@/features/ai/summary";
+import { summaryKey, translationKey, useAi } from "@/features/ai/data";
+import { FoundEvents } from "@/features/ai/found";
+import { useFound } from "@/features/ai/found-data";
+import { languageOf, wordsOf } from "@/features/ai/language";
+import { QuickReplies } from "@/features/ai/replies";
+import { AiIcon, AiPill } from "@/features/ai/spark";
+import { Told } from "@/features/ai/summary";
 import { InviteCard } from "@/features/calendar/invite-card";
 import {
   AlertDialog,
@@ -200,7 +208,7 @@ function ToolButton({
           onClick={onClick}
           className={cn("text-muted-foreground", active && "text-warning", TONE[tone])}
         >
-          <Icon className={cn("size-[18px]", active && "fill-current")} strokeWidth={1.75} />
+          <Icon className={cn("size-[18px]", active && "pop fill-current")} strokeWidth={1.75} />
         </Button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
@@ -218,29 +226,38 @@ function answer(mode: ReplyMode, messages: Message[]): boolean {
   return true;
 }
 
-/** On a phone the answers are under the thumb. */
+/** On a phone the answers are under the thumb: the usual one is the widest. */
 function Answers({ messages }: { messages: Message[] }) {
   const { replyAll } = useSettings().compose;
   const last = messages.findLast((m) => !m.isDraft);
   if (!last) return null;
-  const several = last.to.length + last.cc.length > 1;
-  const modes: { mode: ReplyMode; label: string; icon: typeof Reply }[] = [
-    { mode: "reply", label: "Rispondi", icon: Reply },
-    ...(several ? [{ mode: "replyAll" as const, label: "A tutti", icon: ReplyAll }] : []),
-    { mode: "forward", label: "Inoltra", icon: Forward },
-  ];
+  const everybody = replyAll && last.to.length + last.cc.length > 1;
+  const reply = { mode: "reply" as const, label: "Rispondi", icon: Reply };
+  const all = { mode: "replyAll" as const, label: "Rispondi a tutti", icon: ReplyAll };
+  const [main, second] = everybody ? [all, reply] : [reply, all];
+  const MainIcon = main.icon;
   return (
-    <div className="flex shrink-0 gap-2 border-t px-3 py-2">
-      {modes.map(({ mode, label, icon: Icon }) => (
-        <Button
-          key={mode}
-          variant={mode === (replyAll && several ? "replyAll" : "reply") ? "default" : "secondary"}
-          className="flex-1 rounded-full"
-          onClick={() => answer(mode, messages)}
-        >
-          <Icon /> {label}
-        </Button>
-      ))}
+    <div className="grid shrink-0 grid-cols-[4fr_1fr_1fr] gap-2 border-t px-3 py-2">
+      <Button
+        className="rounded-full transition-[scale] active:scale-[0.97]"
+        onClick={() => answer(main.mode, messages)}
+      >
+        <MainIcon /> {main.label}
+      </Button>
+      {[second, { mode: "forward" as const, label: "Inoltra", icon: Forward }].map(
+        ({ mode, label, icon: Icon }) => (
+          <Button
+            key={mode}
+            variant="secondary"
+            className="min-w-0 rounded-full px-0 transition-[scale] active:scale-[0.94] has-[>svg]:px-0"
+            aria-label={label}
+            title={label}
+            onClick={() => answer(mode, messages)}
+          >
+            <Icon />
+          </Button>
+        ),
+      )}
     </div>
   );
 }
@@ -269,72 +286,40 @@ function Toolbar({
     const keys = keysFor(id, custom)[0];
     return keys ? `${label} (${displayKeys(keys)})` : label;
   };
-  if (isPhone)
-    return (
-      <div className="flex h-13 shrink-0 items-center border-b px-1.5">
-        <ToolButton label="Torna alla lista" icon={ArrowLeft} onClick={onBack} />
-        <div className="flex-1" />
-        {away && (
-          <ToolButton label="Riporta in arrivo" icon={Inbox} onClick={run({ kind: "toInbox" })} />
+  const more = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Altro"
+          title="Altro"
+          className="text-muted-foreground"
+        >
+          {isPhone ? (
+            <MoreVertical className="size-[18px]" strokeWidth={1.75} />
+          ) : (
+            <MoreHorizontal className="size-[18px]" strokeWidth={1.75} />
+          )}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {can.spam && (
+          <DropdownMenuItem onSelect={run({ kind: "spam" })}>
+            <OctagonAlert className="text-destructive" /> Segnala come spam
+          </DropdownMenuItem>
         )}
-        {role !== "trash" && (
-          <ToolButton label="Cestina" icon={Trash2} onClick={run({ kind: "trash" })} />
-        )}
-        {!away && can.archive && (
-          <ToolButton label="Archivia" icon={Archive} onClick={run({ kind: "archive" })} />
-        )}
-        {can.snooze && (
-          <ToolButton
-            label="Ricorda dopo…"
-            icon={AlarmClock}
-            onClick={() => setPicker({ kind: "snooze", threads: ids })}
-          />
-        )}
-        <ToolButton
-          label={thread.unread ? "Segna come letto" : "Segna come non letto"}
-          icon={thread.unread ? MailOpen : Mail}
-          onClick={() => {
-            void actions.toggleRead(thread);
-            // Unread again: it is for later.
-            if (!thread.unread) onBack?.();
-          }}
-        />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Altro"
-              className="text-muted-foreground"
-            >
-              <MoreVertical />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-56">
-            <DropdownMenuItem onSelect={() => void actions.toggleStar(thread)}>
-              <Star className={cn("text-warning", thread.starred && "fill-current")} />
-              {thread.starred ? "Togli speciale" : "Speciale"}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setPicker({ kind: "move", threads: ids })}>
-              <Folder className="text-organize" /> Sposta in…
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setPicker({ kind: "label", threads: ids })}>
-              <Tag className="text-organize" /> Etichetta…
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setPicker({ kind: "category", threads: ids })}>
-              <Layers /> Cambia categoria…
-            </DropdownMenuItem>
-            {can.spam && (
-              <DropdownMenuItem onSelect={run({ kind: "spam" })}>
-                <OctagonAlert /> Segnala come spam
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    );
+        <DropdownMenuItem onSelect={() => setPicker({ kind: "category", threads: ids })}>
+          <Layers className="text-organize" /> Cambia categoria…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
   return (
-    <div data-tauri-drag-region className="flex h-12 shrink-0 items-center gap-0.5 border-b px-3">
+    <div
+      data-tauri-drag-region
+      className="flex h-12 shrink-0 items-center gap-0.5 border-b px-3 phone:h-13 phone:gap-0 phone:px-1 phone:[&>button]:w-auto phone:[&>button]:min-w-0! phone:[&>button]:flex-1"
+    >
       {onBack && (
         <ToolButton label={name("Torna alla lista", "back")} icon={ArrowLeft} onClick={onBack} />
       )}
@@ -365,7 +350,7 @@ function Toolbar({
           onClick={() => setPicker({ kind: "snooze", threads: ids })}
         />
       )}
-      <Separator orientation="vertical" className="mx-1 !h-5" />
+      <Separator orientation="vertical" className="mx-1 !h-5 phone:hidden" />
       <ToolButton
         label={name("Sposta in…", "move")}
         icon={Folder}
@@ -383,7 +368,11 @@ function Toolbar({
           thread.unread ? name("Segna come letto", "read") : name("Segna come non letto", "unread")
         }
         icon={thread.unread ? MailOpen : Mail}
-        onClick={() => void actions.toggleRead(thread)}
+        onClick={() => {
+          void actions.toggleRead(thread);
+          // Unread again: it is for later. On a phone the list is a screen away.
+          if (isPhone && !thread.unread) onBack?.();
+        }}
       />
       <ToolButton
         label={name(thread.starred ? "Togli speciale" : "Speciale", "star")}
@@ -392,46 +381,29 @@ function Toolbar({
         active={thread.starred}
         onClick={() => void actions.toggleStar(thread)}
       />
-      <Separator orientation="vertical" className="mx-1 !h-5" />
-      {(compose.replyAll ? (["replyAll", "reply"] as const) : (["reply", "replyAll"] as const)).map(
-        (mode) => (
+      {!isPhone && (
+        <>
+          <Separator orientation="vertical" className="mx-1 !h-5" />
+          {(compose.replyAll
+            ? (["replyAll", "reply"] as const)
+            : (["reply", "replyAll"] as const)
+          ).map((mode) => (
+            <ToolButton
+              key={mode}
+              label={name(mode === "reply" ? "Rispondi" : "Rispondi a tutti", mode)}
+              icon={mode === "reply" ? Reply : ReplyAll}
+              onClick={() => answer(mode, messages)}
+            />
+          ))}
           <ToolButton
-            key={mode}
-            label={name(mode === "reply" ? "Rispondi" : "Rispondi a tutti", mode)}
-            icon={mode === "reply" ? Reply : ReplyAll}
-            onClick={() => answer(mode, messages)}
+            label={name("Inoltra", "forward")}
+            icon={Forward}
+            onClick={() => answer("forward", messages)}
           />
-        ),
+          <div className="flex-1" data-tauri-drag-region />
+        </>
       )}
-      <ToolButton
-        label={name("Inoltra", "forward")}
-        icon={Forward}
-        onClick={() => answer("forward", messages)}
-      />
-      <div className="flex-1" data-tauri-drag-region />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Altro"
-            title="Altro"
-            className="text-muted-foreground"
-          >
-            <MoreHorizontal className="size-[18px]" strokeWidth={1.75} />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {can.spam && (
-            <DropdownMenuItem onSelect={run({ kind: "spam" })}>
-              <OctagonAlert /> Segnala come spam
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem onSelect={() => setPicker({ kind: "category", threads: ids })}>
-            <Layers /> Cambia categoria…
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {more}
     </div>
   );
 }
@@ -455,6 +427,10 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
   const hidden = showAll ? [] : messages.slice(1, -2).filter((m) => !open.has(m.id));
   const hiddenIds = new Set(hidden.map((m) => m.id));
   const article = useRef<HTMLElement>(null);
+  // To people, about the last thing they wrote.
+  const latest = messages.findLast((m) => !m.isDraft);
+  const answerable =
+    latest && latest.category === "people" && latest.from?.email !== account?.email ? latest : null;
   const category = CATEGORY_INFO[thread.category];
   const CategoryIcon = category.icon;
   const current = useRef(messages.length - 1);
@@ -558,6 +534,13 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
       </header>
 
       {newestFirst ? shown.reverse() : shown}
+      {answerable && role !== "spam" && role !== "trash" && (
+        <QuickReplies
+          key={answerable.id}
+          message={answerable}
+          name={account?.displayName ?? null}
+        />
+      )}
     </article>
   );
 }
@@ -605,8 +588,18 @@ function MessageView({
   const original = choice ?? !darkMail;
   const ai = useAi();
   const client = useQueryClient();
-  // Already asked for: it is there again.
+  // Already asked for: they are there again.
   const [summary, setSummary] = useState(() => client.getQueryData(summaryKey(m.id)) !== undefined);
+  const [translation, setTranslation] = useState(
+    () => client.getQueryData(translationKey(m.id)) !== undefined,
+  );
+  const found = useFound(m.id, body.data !== undefined && !m.isDraft);
+  const html = body.data?.html;
+  const language = useMemo(
+    () => (html && ai.shown ? languageOf(wordsOf(html)) : null),
+    [html, ai.shown],
+  );
+  const foreign = language !== null && language !== "it";
 
   return (
     <div data-message-id={m.id} className="flex scroll-mt-4 flex-col gap-4">
@@ -642,22 +635,53 @@ function MessageView({
           </div>
         </div>
         {ai.shown && !m.isDraft && (
-          <Button
-            variant="ghost"
-            size="xs"
-            aria-pressed={summary}
-            className={cn(
-              "text-agent hover:text-agent phone:h-8 phone:bg-agent/10 phone:px-2.5",
-              summary && "bg-agent/12",
+          <div className="flex shrink-0 gap-1" onClick={(e) => e.stopPropagation()}>
+            {foreign && !isPhone && (
+              <AiPill
+                icon={Languages}
+                pressed={translation}
+                onClick={() => setTranslation(!translation)}
+              >
+                Traduci
+              </AiPill>
             )}
-            title="Riassumi con AI"
-            onClick={(e) => {
-              e.stopPropagation();
-              setSummary(!summary);
-            }}
-          >
-            <Sparkles /> Riassumi
-          </Button>
+            <div className="flex">
+              <AiPill
+                pressed={summary}
+                title="Riassumi con l'AI"
+                className="rounded-r-none pr-2 phone:pr-2.5"
+                onClick={() => setSummary(!summary)}
+              >
+                Riassumi
+              </AiPill>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Altro con l'AI"
+                    title="Altro con l'AI"
+                    className="ai-soft flex h-7 w-6 items-center justify-center rounded-r-full border-l border-ai/25 pr-0.5 text-ai outline-none hover:brightness-105 focus-visible:ring-[3px] focus-visible:ring-ai/40 phone:h-9 phone:w-8"
+                  >
+                    <ChevronDown className="size-3.5" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-52">
+                  <DropdownMenuItem onSelect={() => setTranslation(true)}>
+                    <AiIcon icon={Languages} /> Traduci in italiano
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={found.look.isPending}
+                    onSelect={() => found.look.mutate()}
+                  >
+                    <AiIcon icon={CalendarSearch} /> Cerca eventi e biglietti
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => askAbout()}>
+                    <AiIcon icon={MessageCircleQuestionMark} /> Chiedi altro…
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
         )}
         {adaptable && (
           <Button
@@ -676,7 +700,39 @@ function MessageView({
         )}
       </div>
 
-      {summary && <Summary messageId={m.id} onClose={() => setSummary(false)} />}
+      {ai.shown &&
+        ((foreign && isPhone && !translation) ||
+          (found.findings?.likely &&
+            !found.automatic &&
+            !found.look.isPending &&
+            !found.look.isError)) && (
+          <div className="flex flex-wrap gap-1.5 pl-[52px] phone:pl-0">
+            {foreign && isPhone && !translation && (
+              <AiPill icon={Languages} onClick={() => setTranslation(true)}>
+                Traduci
+              </AiPill>
+            )}
+            {found.findings?.likely && !found.automatic && (
+              <AiPill icon={CalendarSearch} onClick={() => found.look.mutate()}>
+                Trova l'evento e aggiungilo al calendario
+              </AiPill>
+            )}
+          </div>
+        )}
+      <AnimatePresence initial={false}>
+        {summary && (
+          <Told key="summary" kind="summary" messageId={m.id} onClose={() => setSummary(false)} />
+        )}
+        {translation && (
+          <Told
+            key="translation"
+            kind="translation"
+            messageId={m.id}
+            onClose={() => setTranslation(false)}
+          />
+        )}
+      </AnimatePresence>
+      <FoundEvents messageId={m.id} found={found} />
 
       {(m.hasCalendarInvite || m.attachments.some((a) => a.kind === "calendar")) && (
         <div className="pl-[52px] phone:pl-0">
@@ -720,6 +776,9 @@ function MessageView({
     </div>
   );
 }
+
+/** The panel of the AI, already on this conversation. */
+const askAbout = () => useMail.getState().setCommander(true, "", true);
 
 /** "Remote images blocked · Load · Always from this sender" (docs/UI_SPEC.md §5). */
 function ImagesBanner({ messageId, body }: { messageId: number; body: MessageBody }) {

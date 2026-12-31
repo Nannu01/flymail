@@ -6,7 +6,7 @@ import type { DraftFile_Serialize } from "@/lib/bindings";
 import { storeFile } from "./data";
 import { composeError } from "./store";
 
-const MAX_TOTAL = 25 * 1024 * 1024;
+export const MAX_TOTAL = 25 * 1024 * 1024;
 
 export const totalSize = (files: DraftFile_Serialize[]) => files.reduce((s, f) => s + f.size, 0);
 

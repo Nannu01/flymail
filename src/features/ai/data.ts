@@ -1,4 +1,4 @@
-/** Summaries and help with writing: Claude Code on a computer, Gemini Nano on a phone. */
+/** The AI of the app: Claude Code on a computer, Gemini Nano on a phone. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { AiEngine, AiStatus_Serialize as AiStatus, CommandError } from "@/lib/bindings";
@@ -7,9 +7,20 @@ import { api } from "@/lib/tauri";
 
 const STATUS = ["ai", "status"] as const;
 
-export const AI_NAME: Record<AiEngine, string> = { claude: "Claude", nano: "Gemini Nano" };
-
 export const summaryKey = (message: number) => ["ai", "summary", message] as const;
+export const translationKey = (message: number) => ["ai", "translation", message] as const;
+export const repliesKey = (message: number) => ["ai", "replies", message] as const;
+export const eventsKey = (message: number) => ["ai", "events", message] as const;
+export const briefKey = ["ai", "brief"] as const;
+
+/** An answer that does not change: once is enough until the app closes. */
+export const ONCE = {
+  staleTime: Infinity,
+  gcTime: Infinity,
+  retry: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+} as const;
 
 export type Ai = {
   status: AiStatus | undefined;
@@ -49,20 +60,26 @@ export function aiError(e: unknown, engine: AiEngine): string {
   switch ((e as CommandError).kind) {
     case "aiSignIn":
       return "Claude Code non è collegato al tuo account. Aprilo nel terminale, accedi e riprova.";
+    case "aiOutdated":
+      return "Claude Code è una versione troppo vecchia. Aggiornalo dal terminale con «claude update» e riprova.";
     case "aiBusy":
       return engine === "claude"
-        ? "Hai raggiunto i limiti del tuo piano Claude, o Claude è molto richiesto. Riprova più tardi."
-        : "Gemini Nano è occupato o ha lavorato troppo. Riprova tra qualche minuto.";
+        ? "Hai raggiunto i limiti del tuo piano, o c'è troppo traffico. Riprova più tardi."
+        : "L'AI del telefono è occupata o ha lavorato troppo. Riprova tra qualche minuto.";
     case "clientMissing":
       return "Claude Code non è più su questo computer.";
     case "network":
     case "accountUnavailable":
       return "Il messaggio non è ancora stato scaricato e l'account non risponde.";
     default:
-      return engine === "claude"
-        ? "Claude non ha risposto. Controlla la connessione e riprova."
-        : "Gemini Nano non ha risposto. Riprova tra poco.";
+      return "L'AI non ha risposto. Controlla la connessione e riprova.";
   }
+}
+
+/** What went wrong in the words of who refused, when it says more than [aiError]. */
+export function aiDetail(e: unknown): string | null {
+  const { kind, message } = e as CommandError;
+  return kind === "aiFailed" && message?.trim() ? message.trim() : null;
 }
 
 /** The lines of a summary: sentences, and the points that start with a dash. */

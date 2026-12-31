@@ -3,7 +3,9 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowLeft,
   KeyRound,
+  Layers2,
   Loader2,
+  Mail,
   MailOpen,
   Paperclip,
   Search,
@@ -261,13 +263,13 @@ export function ThreadList() {
             aria-label="Filtro rapido"
           >
             <ToggleGroupItem value="all" className="h-7 rounded-full px-3 text-xs">
-              Tutti
+              <Layers2 className="size-3.5" /> Tutti
             </ToggleGroupItem>
             <ToggleGroupItem value="unread" className="h-7 rounded-full px-3 text-xs">
-              Da leggere
+              <Mail className="size-3.5" /> Da leggere
             </ToggleGroupItem>
             <ToggleGroupItem value="attachments" className="h-7 rounded-full px-3 text-xs">
-              <Paperclip className="size-3.5" /> Allegati
+              <Paperclip className="size-3.5" /> Con allegati
             </ToggleGroupItem>
           </ToggleGroup>
         )}

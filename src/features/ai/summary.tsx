@@ -1,117 +1,122 @@
-/** The summary of a message, between who wrote it and what it says (docs/UI_SPEC.md §5). */
+/** What the AI says of a message, between who wrote it and what it says: a summary, or its
+ * translation (docs/UI_SPEC.md §5). */
 import { useQuery } from "@tanstack/react-query";
-import { Copy, RefreshCw, Sparkles, X } from "lucide-react";
+import { Copy, Languages, RefreshCw, Sparkles, X } from "lucide-react";
 import { motion } from "motion/react";
 import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
-import { AI_NAME, aiError, linesOf, summaryKey, useAi } from "./data";
-import { AiGate, Thinking } from "./gate";
+import { linesOf, ONCE, summaryKey, translationKey, useAi } from "./data";
+import { AiGate, Problem, Thinking } from "./gate";
+import { AiBox, AiTool } from "./spark";
 
-export function Summary({ messageId, onClose }: { messageId: number; onClose: () => void }) {
+const KINDS = {
+  summary: {
+    title: "Riassunto",
+    icon: Sparkles,
+    busy: "Riassumo il messaggio",
+    copied: "Riassunto copiato",
+    key: summaryKey,
+    ask: api.ai.summarize,
+  },
+  translation: {
+    title: "Traduzione",
+    icon: Languages,
+    busy: "Traduco il messaggio",
+    copied: "Traduzione copiata",
+    key: translationKey,
+    ask: api.ai.translate,
+  },
+};
+
+export function Told({
+  kind,
+  messageId,
+  onClose,
+}: {
+  kind: keyof typeof KINDS;
+  messageId: number;
+  onClose: () => void;
+}) {
   const ai = useAi();
-  const engine = ai.status?.engine ?? "claude";
-  const summary = useQuery({
-    queryKey: summaryKey(messageId),
-    queryFn: () => api.ai.summarize(messageId),
+  const k = KINDS[kind];
+  const answer = useQuery({
+    queryKey: k.key(messageId),
+    queryFn: () => k.ask(messageId),
     enabled: ai.ready,
-    // A message does not change: once is enough until the app closes.
-    staleTime: Infinity,
-    gcTime: Infinity,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    ...ONCE,
   });
-  const text = summary.data;
-  const asking = summary.isFetching;
+  const text = answer.data;
+  const asking = answer.isFetching;
 
   return (
-    <motion.section
-      aria-label="Riassunto"
-      initial={{ opacity: 0, y: -6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18 }}
-      className="ml-[52px] flex min-w-0 flex-col gap-2 rounded-xl border border-agent/25 bg-agent/6 px-4 py-3 phone:ml-0"
+    <motion.div
+      initial={{ opacity: 0, y: -8, scale: 0.985 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: -6, transition: { duration: 0.12 } }}
+      transition={{ type: "spring", duration: 0.4, bounce: 0.18 }}
+      className="ml-[52px] min-w-0 phone:ml-0"
     >
-      <div className="flex items-center gap-1.5">
-        <Sparkles className="size-4 text-agent" strokeWidth={1.9} />
-        <h3 className="mr-auto text-sm font-semibold">Riassunto</h3>
-        {text && !asking && (
+      <AiBox
+        title={k.title}
+        icon={k.icon}
+        busy={asking}
+        tools={
           <>
-            <Tool
-              label="Copia il riassunto"
-              icon={Copy}
-              onClick={() =>
-                void navigator.clipboard.writeText(text).then(() => toast("Riassunto copiato"))
-              }
-            />
-            <Tool
-              label="Rifai il riassunto"
-              icon={RefreshCw}
-              onClick={() => void summary.refetch()}
-            />
+            {text && !asking && (
+              <>
+                <AiTool
+                  label="Copia"
+                  icon={Copy}
+                  onClick={() =>
+                    void navigator.clipboard.writeText(text).then(() => toast(k.copied))
+                  }
+                />
+                <AiTool label="Rifai" icon={RefreshCw} onClick={() => void answer.refetch()} />
+              </>
+            )}
+            <AiTool label={`Chiudi: ${k.title.toLowerCase()}`} icon={X} onClick={onClose} />
           </>
-        )}
-        <Tool label="Chiudi il riassunto" icon={X} onClick={onClose} />
-      </div>
-      <AiGate ai={ai}>
-        {asking ? (
-          <Thinking label="Riassumo il messaggio" />
-        ) : summary.isError ? (
-          <div className="flex flex-col items-start gap-2 text-sm">
-            <p className="text-destructive">{aiError(summary.error, engine)}</p>
-            <Button size="xs" variant="outline" onClick={() => void summary.refetch()}>
-              Riprova
-            </Button>
-          </div>
-        ) : text ? (
-          <>
-            <div className="flex flex-col gap-1.5 text-sm leading-relaxed break-words select-text">
-              {linesOf(text).map((l, i) => (
-                <p key={i} className={cn(l.point && "flex gap-2")}>
-                  {l.point && (
-                    <span
-                      aria-hidden
-                      className="mt-[0.6em] size-1.5 shrink-0 rounded-full bg-agent"
-                    />
-                  )}
-                  <span className="min-w-0">{l.text}</span>
-                </p>
-              ))}
-            </div>
-            <p className="text-2xs text-muted-foreground">
-              Scritto da {AI_NAME[engine]}: può sbagliare, per le cose importanti leggi il
-              messaggio.
-            </p>
-          </>
-        ) : null}
-      </AiGate>
-    </motion.section>
+        }
+      >
+        <AiGate ai={ai}>
+          {asking ? (
+            <Thinking label={k.busy} />
+          ) : answer.isError ? (
+            <Problem error={answer.error} ai={ai} onRetry={() => void answer.refetch()} />
+          ) : text ? (
+            <Lines text={text} whole={kind === "translation"} />
+          ) : null}
+        </AiGate>
+      </AiBox>
+    </motion.div>
   );
 }
 
-function Tool({
-  label,
-  icon: Icon,
-  onClick,
-}: {
-  label: string;
-  icon: typeof Copy;
-  onClick: () => void;
-}) {
+/** They come one after the other, as if they were being said. */
+function Lines({ text, whole }: { text: string; whole: boolean }) {
   return (
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      className="text-muted-foreground"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-    >
-      <Icon />
-    </Button>
+    <div className="flex flex-col gap-1.5 text-sm leading-relaxed break-words select-text">
+      {linesOf(text).map((l, i) => (
+        <motion.p
+          key={i}
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.25, delay: whole ? 0 : Math.min(i, 8) * 0.06 }}
+          className={cn(l.point && "flex gap-2.5")}
+        >
+          {l.point && (
+            <span
+              aria-hidden
+              className="mt-[0.55em] size-1.5 shrink-0 rounded-full"
+              style={{ background: "var(--ai-lines)" }}
+            />
+          )}
+          <span className="min-w-0">{l.text}</span>
+        </motion.p>
+      ))}
+    </div>
   );
 }

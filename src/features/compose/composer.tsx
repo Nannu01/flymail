@@ -4,27 +4,17 @@ import type { Editor } from "@tiptap/core";
 import { DOMParser } from "@tiptap/pm/model";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  CalendarClock,
-  ChevronDown,
-  Clock,
-  Hourglass,
   LayoutTemplate,
   Maximize2,
   Minimize2,
   Minus,
-  Moon,
   MoreHorizontal,
-  Paperclip,
   Send,
   Signature as SignatureIcon,
-  Sparkles,
-  Sun,
-  Sunrise,
   Trash2,
   X,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -39,17 +29,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -57,15 +36,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { Switch } from "@/components/ui/switch";
 import { asParagraphs, useAi } from "@/features/ai/data";
+import { AiPill } from "@/features/ai/spark";
 import { Writer } from "@/features/ai/writer";
 import { useMailAccounts } from "@/features/mail/data";
 import { MessageFrame } from "@/features/mail/message-frame";
+import { TONE } from "@/features/mail/tones";
 import type {
   AiDraft_Serialize as AiDraft,
   AiTask,
   CommandError,
+  DraftFile_Serialize,
   DraftInput_Serialize,
   Signature,
   Template_Serialize,
@@ -91,20 +72,11 @@ import {
   type ComposeWindow,
   type Draft,
 } from "./store";
-import {
-  fill,
-  FOLLOW_UPS,
-  followUpText,
-  laterChoices,
-  mentionsAttachment,
-  unresolved,
-  USUAL_FOLLOW_UP,
-  variablesFor,
-} from "./templates";
+import { fill, mentionsAttachment, unresolved, variablesFor } from "./templates";
+import { Attach, FollowUp, SendLater, SignaturePicker, Templates } from "./tools";
+import { TOOL, useTools } from "./use-tools";
 
 const SAVE_AFTER = 700;
-/** On a phone the tools share what "Invia" leaves, whatever the size of the text. */
-const TOOL = "phone:min-w-0 phone:flex-1 phone:px-0 phone:has-[>svg]:px-0";
 
 type Form = DraftInput_Serialize;
 
@@ -178,8 +150,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
     w.fresh ? "idle" : "saved",
   );
   const [concerns, setConcerns] = useState<{ list: string[]; at: number | null } | null>(null);
-  const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [customTime, setCustomTime] = useState(false);
+  const tools = useTools();
   const [dropping, setDropping] = useState(false);
   const [busy, setBusy] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -231,7 +202,9 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
   );
 
   // A subject or text that came with the window (a `mailto:` link) is not saved yet.
-  const [prefilled] = useState(w.fresh && (w.draft.subject !== "" || w.draft.cc.length > 0));
+  const [prefilled] = useState(
+    w.fresh && (w.draft.subject !== "" || w.draft.cc.length > 0 || w.written),
+  );
   useEffect(() => {
     if (!prefilled) return;
     stored.current = "";
@@ -506,6 +479,9 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
     );
   };
 
+  const removeFile = (f: DraftFile_Serialize) =>
+    update({ attachments: latest.current.attachments.filter((x) => x !== f) });
+
   // ---- Keyboard
   const custom = settings.shortcuts.custom;
   /** With ⌘ or Ctrl these come before the editor's own keys (⌘Invio is a line break there);
@@ -525,7 +501,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
         : is("minimize")
           ? () => setView(id, "pill")
           : is("template")
-            ? () => setTemplatesOpen(true)
+            ? () => tools.set("templates", true)
             : is("discard")
               ? () => void discard()
               : is("closeCompose")
@@ -682,17 +658,15 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
         <div className="border-b px-3 py-1">
           <EditorToolbar editor={editor}>
             {ai.shown && (
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-pressed={writing}
+              <AiPill
+                pressed={writing}
                 aria-label="Scrivi con AI"
                 title="Scrivi con AI"
-                className={cn("h-7 px-2 text-agent hover:text-agent", writing && "bg-agent/12")}
+                className="mr-1 phone:h-8 phone:px-2.5"
                 onClick={() => setWriting((v) => !v)}
               >
-                <Sparkles /> {isPhone ? "AI" : "Scrivi con AI"}
-              </Button>
+                {isPhone ? "AI" : "Scrivi con AI"}
+              </AiPill>
             )}
           </EditorToolbar>
         </div>
@@ -764,10 +738,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
       </div>
 
       <div className={cn("flex shrink-0 flex-col gap-2 border-t px-3 py-2.5", wide)}>
-        <FileChips
-          files={form.attachments}
-          onRemove={(f) => update({ attachments: form.attachments.filter((x) => x !== f) })}
-        />
+        <FileChips files={form.attachments} onRemove={removeFile} />
         <div className="flex items-center gap-1 phone:gap-0">
           <div className="flex">
             <Button
@@ -779,52 +750,20 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
               {/* On a phone everything must fit in 360 pixels. */}
               <Send className="phone:hidden" /> Invia
             </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  aria-label="Invia più tardi"
-                  title="Invia più tardi"
-                  disabled={busy}
-                  className="gap-0.5 rounded-l-none border-l border-primary-foreground/25 px-2 has-[>svg]:px-2"
-                >
-                  <Clock className="phone:hidden" /> <ChevronDown className="size-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" side="top">
-                <DropdownMenuLabel className="text-xs text-muted-foreground">
-                  Invia più tardi
-                </DropdownMenuLabel>
-                {laterChoices().map((c) => (
-                  <DropdownMenuItem key={c.label} onSelect={() => void send(c.at.getTime())}>
-                    <LaterIcon at={c.at} /> {c.label}
-                    <span className="ml-auto pl-6 text-xs text-muted-foreground tabular">
-                      {c.at.toLocaleDateString("it-IT", { day: "numeric", month: "short" })}{" "}
-                      {c.at.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}
-                    </span>
-                  </DropdownMenuItem>
-                ))}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => setCustomTime(true)}>
-                  <CalendarClock /> Scegli data e ora…
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <SendLater tools={tools} disabled={busy} onSend={(at) => void send(at)} />
           </div>
           <FollowUp
+            tools={tools}
             days={form.followUpDays}
             onChange={(followUpDays) => update({ followUpDays })}
           />
           <Separator orientation="vertical" className="mx-1 !h-5 phone:mx-0.5" />
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={TOOL}
-            aria-label="Allega file"
-            title="Allega file"
-            onClick={() => fileInput.current?.click()}
-          >
-            <Paperclip />
-          </Button>
+          <Attach
+            tools={tools}
+            files={form.attachments}
+            onChoose={() => fileInput.current?.click()}
+            onRemove={removeFile}
+          />
           <input
             ref={fileInput}
             type="file"
@@ -835,58 +774,23 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
               e.target.value = "";
             }}
           />
-          <DropdownMenu open={templatesOpen} onOpenChange={setTemplatesOpen}>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                className={TOOL}
-                title={`Modelli${hint("template")}`}
-              >
-                <LayoutTemplate /> <span className="phone:sr-only">Modelli</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" side="top" className="max-h-80 max-w-72">
-              {templates.length === 0 && (
-                <p className="px-2 py-1.5 text-sm text-muted-foreground">
-                  Nessun modello. Creali in Impostazioni → Modelli.
-                </p>
-              )}
-              {templates.map((t) => (
-                <DropdownMenuItem key={t.id} onSelect={() => insertTemplate(t)}>
-                  <span className="truncate">{t.name}</span>
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => void saveAsTemplate()}>
-                Salva come modello
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className={TOOL}>
-                <SignatureIcon /> <span className="phone:sr-only">Firma</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" side="top" className="max-w-72">
-              {signatures.map((s) => (
-                <DropdownMenuItem key={s.id} onSelect={() => chooseSignature(s)}>
-                  <span className={cn("truncate", s.id === form.signatureId && "font-semibold")}>
-                    {s.name}
-                  </span>
-                </DropdownMenuItem>
-              ))}
-              {signatures.length > 0 && <DropdownMenuSeparator />}
-              <DropdownMenuItem onSelect={() => chooseSignature(null)}>
-                Nessuna firma
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Templates
+            tools={tools}
+            templates={templates}
+            shortcut={hint("template")}
+            onUse={insertTemplate}
+            onSave={() => void saveAsTemplate()}
+          />
+          <SignaturePicker
+            tools={tools}
+            signatures={signatures}
+            current={form.signatureId}
+            onChoose={chooseSignature}
+          />
           <Button
             variant="ghost"
             size="icon-sm"
-            className={cn("ml-auto text-muted-foreground", TOOL)}
+            className={cn("ml-auto text-muted-foreground", TONE.destructive, TOOL)}
             aria-label="Elimina la bozza"
             title={`Elimina la bozza${hint("discard")}`}
             onClick={() => void discard()}
@@ -922,156 +826,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <TimeDialog
-        open={customTime}
-        onClose={() => setCustomTime(false)}
-        onPick={(at) => void send(at)}
-      />
     </div>
-  );
-}
-
-/** "Tell me if nobody answers within…": a switch, then how long. */
-function FollowUp({
-  days,
-  onChange,
-}: {
-  days: number | null;
-  onChange: (days: number | null) => void;
-}) {
-  const id = useId();
-  const on = days !== null;
-  const label = on ? followUpText(days) : "Avvisami se nessuno risponde";
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={label}
-          title={label}
-          className={cn(
-            "ml-1 gap-1",
-            TOOL,
-            on &&
-              "bg-orange-500/12 text-orange-600 hover:bg-orange-500/20 hover:text-orange-600 dark:text-orange-400 dark:hover:bg-orange-500/20 dark:hover:text-orange-400",
-          )}
-        >
-          <Hourglass />
-          {on && (
-            <span className="tabular phone:hidden">
-              {days} {days === 1 ? "giorno" : "giorni"}
-            </span>
-          )}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" side="top" className="w-76 rounded-xl p-0 shadow-float">
-        <label htmlFor={id} className="flex cursor-pointer items-center gap-3 p-3.5">
-          <Hourglass
-            className={cn(
-              "size-5 shrink-0 text-muted-foreground transition-colors",
-              on && "text-orange-500 dark:text-orange-400",
-            )}
-            strokeWidth={1.75}
-          />
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm leading-5 font-medium">
-              Avvisami se nessuno risponde
-            </span>
-            <span className="block text-xs leading-4 text-muted-foreground">
-              {on
-                ? "La conversazione torna in cima alla posta in arrivo."
-                : "Attivalo per scegliere dopo quanto."}
-            </span>
-          </span>
-          <Switch
-            id={id}
-            checked={on}
-            onCheckedChange={(v) => onChange(v ? USUAL_FOLLOW_UP : null)}
-            className="data-[state=checked]:bg-orange-500"
-          />
-        </label>
-        <AnimatePresence initial={false}>
-          {on && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.18 }}
-              className="overflow-hidden"
-            >
-              <RadioGroup
-                aria-label="Entro quando"
-                value={String(days)}
-                onValueChange={(v) => onChange(Number(v))}
-                className="grid grid-cols-2 gap-1.5 border-t p-3"
-              >
-                {FOLLOW_UPS.map((c) => (
-                  <label
-                    key={c.days}
-                    className={cn(
-                      "flex h-9 cursor-pointer items-center justify-center rounded-lg border text-sm hover:bg-hover has-focus-visible:ring-2 has-focus-visible:ring-ring phone:h-10",
-                      c.days === days &&
-                        "border-orange-500 bg-orange-500/12 font-medium hover:bg-orange-500/12",
-                    )}
-                  >
-                    <RadioGroupItem value={String(c.days)} className="sr-only" />
-                    {c.label}
-                  </label>
-                ))}
-              </RadioGroup>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-/** Evening, tomorrow, another day. */
-function LaterIcon({ at }: { at: Date }) {
-  if (at.getHours() >= 18) return <Moon />;
-  return at.getHours() < 12 ? <Sunrise /> : <Sun />;
-}
-
-function TimeDialog({
-  open,
-  onClose,
-  onPick,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onPick: (at: number) => void;
-}) {
-  const [value, setValue] = useState("");
-  const at = value ? new Date(value).getTime() : Number.NaN;
-  const [now, setNow] = useState(0);
-  return (
-    <AlertDialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <AlertDialogContent onOpenAutoFocus={() => setNow(Date.now())}>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Quando deve partire?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {isPhone
-              ? "Parte da solo anche con Flymail chiuso, se il telefono è acceso e c'è rete."
-              : "Il computer deve essere acceso con Flymail aperto: se non lo è, il messaggio parte alla prima apertura."}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <Input
-          type="datetime-local"
-          aria-label="Data e ora di invio"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
-        <AlertDialogFooter>
-          <AlertDialogCancel>Annulla</AlertDialogCancel>
-          <AlertDialogAction disabled={!(at > now)} onClick={() => onPick(at)}>
-            Programma
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }
 

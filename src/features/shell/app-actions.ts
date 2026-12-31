@@ -70,6 +70,9 @@ export function useAppActions(): (id: ShortcutId) => boolean {
         case "commands":
           mail.setCommander(true);
           return true;
+        case "assistant":
+          mail.setCommander(true, "", true);
+          return true;
         case "search":
           if (mail.section === "contacts") {
             document.querySelector<HTMLInputElement>("[data-contact-search]")?.select();

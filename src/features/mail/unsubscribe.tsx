@@ -171,34 +171,11 @@ function Process({ what }: { what: Leaving }) {
     <div className="flex min-w-0 flex-col">
       <div
         className={cn(
-          "flex flex-col items-center gap-3 px-6 pt-7 pb-5 text-center transition-colors duration-300",
-          bad ? "bg-destructive/8" : good ? "bg-success/10" : "bg-primary/7",
+          "relative isolate flex flex-col items-center gap-4 overflow-hidden px-6 pt-9 pb-5 text-center transition-colors duration-500",
+          good ? "leave-done" : "leave",
         )}
       >
-        <div className="relative">
-          <SenderAvatar person={sender} size={56} />
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.span
-              key={bad ? "bad" : good ? "good" : "ask"}
-              initial={{ scale: 0.4, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.4, opacity: 0 }}
-              transition={{ type: "spring", stiffness: 420, damping: 24 }}
-              className={cn(
-                "absolute -right-2 -bottom-1.5 flex size-7 items-center justify-center rounded-full border-2 border-background text-white",
-                bad ? "bg-destructive" : good ? "bg-success" : "bg-primary",
-              )}
-            >
-              {bad ? (
-                <CircleAlert className="size-3.5" strokeWidth={2.4} />
-              ) : good ? (
-                <Check className="size-3.5" strokeWidth={3} />
-              ) : (
-                <MailMinus className="size-3.5" strokeWidth={2.2} />
-              )}
-            </motion.span>
-          </AnimatePresence>
-        </div>
+        <Farewell sender={sender} mood={bad ? "bad" : good ? "good" : "ask"} busy={waiting} />
         <div className="flex w-full min-w-0 flex-col gap-1">
           <DialogTitle className="font-display text-lg leading-6 font-semibold tracking-tight text-balance break-words">
             {phase === "ask" ? `Non vuoi più ricevere «${sender.name}»?` : TITLES[phase]}
@@ -215,7 +192,7 @@ function Process({ what }: { what: Leaving }) {
       </div>
 
       {!bad && phase !== "takenBack" && (
-        <ol className="flex flex-col px-6 pt-5">
+        <ol className="mx-5 mt-1 flex flex-col rounded-2xl border bg-island/60 px-4 pt-4 pb-3">
           {steps.map((s, i) => (
             <StepRow
               key={s.title}
@@ -228,7 +205,7 @@ function Process({ what }: { what: Leaving }) {
         </ol>
       )}
       {good && (
-        <p className="mx-6 mt-1 rounded-xl bg-hover px-3 py-2 text-xs text-muted-foreground">
+        <p className="mx-5 mt-3 rounded-xl bg-hover px-3 py-2 text-xs text-muted-foreground">
           Se tra una decina di giorni ti scrive ancora, segnalalo come spam.
         </p>
       )}
@@ -236,10 +213,16 @@ function Process({ what }: { what: Leaving }) {
       <div className="flex gap-2 px-6 pt-5 pb-6 phone:pb-4 [&>button]:min-w-0 [&>button]:flex-1">
         {(phase === "ask" || phase === "working") && (
           <>
-            <Button variant="outline" onClick={close}>
-              {phase === "ask" ? "Annulla" : "Chiudi"}
+            <Button variant="outline" className="rounded-xl" onClick={close}>
+              {phase === "ask" ? "Continua a riceverle" : "Chiudi"}
             </Button>
-            <Button disabled={phase === "working"} onClick={() => void go()}>
+            <Button
+              variant="destructive"
+              className="leave-button ai-shine rounded-xl transition-[scale] active:scale-[0.97]"
+              data-busy={phase === "working"}
+              disabled={phase === "working"}
+              onClick={() => void go()}
+            >
               {list.way === "page" ? <ExternalLink /> : <MailMinus />}
               {list.way === "page" ? "Apri la pagina" : "Disiscriviti"}
             </Button>
@@ -266,6 +249,58 @@ function Process({ what }: { what: Leaving }) {
         {phase === "failed" && <Button onClick={() => void go()}>Riprova</Button>}
         {(good || phase === "takenBack") && <Button onClick={close}>Fatto</Button>}
       </div>
+    </div>
+  );
+}
+
+/** Who is about to stop writing: rings go out from them, then they fade and the mark is green. */
+function Farewell({
+  sender,
+  mood,
+  busy,
+}: {
+  sender: ReturnType<typeof personOf>;
+  mood: "ask" | "good" | "bad";
+  busy: boolean;
+}) {
+  const Icon = mood === "bad" ? CircleAlert : mood === "good" ? Check : MailMinus;
+  return (
+    <div className="relative">
+      {mood !== "good" &&
+        [0, 1, 2].map((i) => (
+          <span
+            key={i}
+            aria-hidden
+            className={cn("leave-ring", busy && "leave-ring-fast")}
+            style={{ animationDelay: `${i * (busy ? 0.4 : 1.1)}s` }}
+          />
+        ))}
+      <motion.div
+        initial={{ scale: 0.7, opacity: 0 }}
+        animate={{ scale: mood === "good" ? 0.92 : 1, opacity: 1 }}
+        transition={{ type: "spring", stiffness: 300, damping: 20 }}
+        className={cn(
+          "relative rounded-full ring-4 ring-background transition-[filter,opacity] duration-500",
+          mood === "good" && "opacity-55 grayscale",
+        )}
+      >
+        <SenderAvatar person={sender} size={68} />
+      </motion.div>
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={mood}
+          initial={{ scale: 0.3, opacity: 0, rotate: -30 }}
+          animate={{ scale: 1, opacity: 1, rotate: 0 }}
+          exit={{ scale: 0.3, opacity: 0 }}
+          transition={{ type: "spring", stiffness: 420, damping: 20 }}
+          className={cn(
+            "absolute -right-2 -bottom-1.5 flex size-8 items-center justify-center rounded-full border-3 border-background text-white",
+            mood === "good" ? "bg-success" : "bg-destructive",
+          )}
+        >
+          <Icon className="size-4" strokeWidth={mood === "good" ? 3 : 2.3} />
+        </motion.span>
+      </AnimatePresence>
     </div>
   );
 }
@@ -336,12 +371,13 @@ function StepRow({
         <span
           className={cn(
             "relative flex size-9 items-center justify-center rounded-full bg-hover text-muted-foreground transition-colors duration-300",
-            state === "now" && "bg-selection text-primary",
+            state === "now" && "bg-destructive/12 text-destructive",
+            state === "next" && !busy && "bg-destructive/8 text-destructive/80",
             state === "done" && "bg-success/15 text-success",
           )}
         >
           {state === "now" && busy && (
-            <span className="absolute inset-0 animate-spin rounded-full border-2 border-primary border-t-transparent motion-reduce:animate-none" />
+            <span className="absolute inset-0 animate-spin rounded-full border-2 border-destructive border-t-transparent motion-reduce:animate-none" />
           )}
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.span

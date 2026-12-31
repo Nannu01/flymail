@@ -7,7 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useMail } from "@/features/mail/store";
 import { goBack } from "@/lib/phone";
 
-import { SECTIONS } from "./sections";
+import { NOT_HERE, SECTIONS } from "./sections";
 import { SettingsDialog } from "./settings-dialog";
 import { searchSettings, SETTINGS_INDEX } from "./settings-index";
 
@@ -43,11 +43,15 @@ const show = () =>
   );
 const settled = () => act(() => new Promise((done) => setTimeout(done, 50)));
 
-it("has a section of its own, and not those of a keyboard", () => {
-  const ids = SECTIONS.map((s) => s.id);
-  expect(ids).toContain("phone");
-  expect(ids).not.toContain("shortcuts");
-  expect(ids).not.toContain("agents");
+it("has the same sections as a computer, and says which do not apply", () => {
+  expect(Object.keys(NOT_HERE)).toEqual(["shortcuts", "agents"]);
+  expect(SECTIONS.map((s) => s.id)).toEqual(
+    expect.arrayContaining(["phone", ...Object.keys(NOT_HERE)]),
+  );
+  act(() => useMail.getState().setSettingsOpen(true, "shortcuts"));
+  const { unmount } = show();
+  expect(screen.getByText("Non si applica a questo dispositivo")).toBeTruthy();
+  unmount();
   expect(searchSettings("mailto")).toEqual([]);
 });
 

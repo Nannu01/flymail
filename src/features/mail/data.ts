@@ -18,6 +18,7 @@ import type { AccountColor } from "@/lib/colors";
 import { isPhone } from "@/lib/platform";
 import { mustListen } from "@/lib/ready";
 import { api, isTauri } from "@/lib/tauri";
+import { eventsKey } from "@/features/ai/data";
 import { useCalendar } from "@/features/calendar/store";
 import { useDrafts } from "@/features/compose/data";
 import { composeMailto, openDraft, useCompose } from "@/features/compose/store";
@@ -526,6 +527,28 @@ export function useMailEvents() {
             action: { label: "Apri la bozza", onClick: () => void openDraft(draftId) },
           });
         }),
+        // The AI looked for events in a message, and may have written them.
+        listen<{ messageId: number; threadId: number; added: string[] }>(
+          "mail-events",
+          ({ payload }) => {
+            void client.invalidateQueries({ queryKey: eventsKey(payload.messageId) });
+            if (payload.added.length === 0) return;
+            void client.invalidateQueries({ queryKey: ["calendar"] });
+            toast.success(
+              payload.added.length === 1
+                ? `Nel calendario: ${payload.added[0]}`
+                : `${payload.added.length} eventi nel calendario`,
+              {
+                description: "Li ho trovati in un messaggio",
+                action: {
+                  label: "Vedi",
+                  onClick: () =>
+                    openTarget({ kind: "thread", id: payload.threadId }, known.current),
+                },
+              },
+            );
+          },
+        ),
         listen("calendar-changed", () => void client.invalidateQueries({ queryKey: ["calendar"] })),
         listen("contacts-changed", () => {
           void client.invalidateQueries({ queryKey: ["contacts"] });

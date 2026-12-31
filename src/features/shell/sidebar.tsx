@@ -162,12 +162,22 @@ export function Sidebar() {
                 aria-label={label}
                 onClick={() => setSection(id)}
                 className={cn(
-                  "flex h-9 flex-1 items-center justify-center gap-2 rounded-lg text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+                  "relative flex h-9 flex-1 items-center justify-center gap-2 rounded-lg text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
                   collapsed && "w-10 flex-none",
-                  section === id && "bg-selection text-foreground",
+                  section === id && "text-foreground",
                 )}
               >
-                <Icon className="size-[18px]" strokeWidth={1.75} />
+                {section === id && (
+                  <motion.span
+                    layoutId="section"
+                    transition={{ type: "spring", duration: 0.4, bounce: 0.18 }}
+                    className="absolute inset-0 rounded-lg bg-selection"
+                  />
+                )}
+                <Icon
+                  className={cn("relative size-[18px]", section === id && "pop")}
+                  strokeWidth={1.75}
+                />
               </button>
             </WithTooltip>
           ),
@@ -313,7 +323,7 @@ function FolderItem({ folder, account }: { folder: Folder; account?: Account }) 
         <span className="text-xs text-muted-foreground tabular">{folder.total}</span>
       )}
       {folder.unread > 0 && (
-        <span className="text-xs font-medium text-muted-foreground tabular">
+        <span key={folder.unread} className="pop text-xs font-medium text-muted-foreground tabular">
           {folder.unread > 999 ? "999+" : folder.unread}
         </span>
       )}

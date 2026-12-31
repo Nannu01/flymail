@@ -52,10 +52,12 @@ export function AppShell() {
       )}
       <Sidebar />
       <main className="relative min-w-0 flex-1">
-        {section === "mail" && <MailSection />}
-        {section === "home" && <HomeSection />}
-        {section === "calendar" && <CalendarSection />}
-        {section === "contacts" && <ContactsSection />}
+        <div key={section} className="come-in h-full">
+          {section === "mail" && <MailSection />}
+          {section === "home" && <HomeSection />}
+          {section === "calendar" && <CalendarSection />}
+          {section === "contacts" && <ContactsSection />}
+        </div>
         <ComposeLayer />
       </main>
       <PickerDialog />

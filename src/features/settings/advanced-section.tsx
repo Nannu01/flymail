@@ -119,20 +119,6 @@ export function AdvancedSection() {
           checked={general.detailedLogs}
           onChange={(detailedLogs) => setGeneral({ detailedLogs })}
         />
-        <Row label="Cartella dei dati" hint="Il database cifrato e i registri.">
-          {button(
-            "folder",
-            "Apri",
-            run(
-              "folder",
-              async () => {
-                await api.system.openDataFolder();
-                return null;
-              },
-              "Non è stato possibile aprire la cartella",
-            ),
-          )}
-        </Row>
       </div>
     </div>
   );

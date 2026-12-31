@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import { TINT } from "@/features/home/backdrops";
 import { useSettings } from "@/lib/settings";
 import { isTauri } from "@/lib/tauri";
 
@@ -30,7 +31,7 @@ export function useEffectiveTheme(): "light" | "dark" {
 
 /** Applies theme, accent, text scale and motion preferences to the document. */
 export function useApplyAppearance() {
-  const { appearance } = useSettings();
+  const { appearance, home } = useSettings();
   const effective = useEffectiveTheme();
 
   useEffect(() => {
@@ -57,4 +58,14 @@ export function useApplyAppearance() {
     root.dataset.reduceMotion = String(appearance.reduceMotion);
     root.dataset.density = appearance.density;
   }, [appearance]);
+
+  const tone = effective === "dark" ? appearance.aiDark : appearance.aiLight;
+  const backdrop = home[effective];
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.ai = tone;
+    root.dataset.tone = appearance.windowTone;
+    // The windows take the color of what is behind them (src/styles/globals.css).
+    root.style.setProperty("--tint-h", TINT[backdrop]);
+  }, [tone, backdrop, appearance.windowTone]);
 }

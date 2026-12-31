@@ -1,20 +1,24 @@
 import { useQuery } from "@tanstack/react-query";
 import { DatabaseZap, KeyRound, LockKeyhole, RefreshCw } from "lucide-react";
+import { MotionConfig } from "motion/react";
 import { useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { AiInk } from "@/features/ai/spark";
 import { PhoneShell } from "@/features/phone/phone-shell";
 import { AppShell } from "@/features/shell/app-shell";
 import type { DbFailure } from "@/lib/bindings";
 import { isPhone } from "@/lib/platform";
 import { listening } from "@/lib/ready";
+import { useSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 import { useApplyAppearance } from "@/lib/theme";
 
 export function App() {
   useApplyAppearance();
+  const still = useSettings().appearance.reduceMotion;
   const info = useQuery({ queryKey: ["app-info"], queryFn: api.appInfo, staleTime: Infinity });
 
   // Show the (initially hidden) window once the first real screen is committed. Not
@@ -33,22 +37,25 @@ export function App() {
   const db = info.data.database;
 
   return (
-    <TooltipProvider delayDuration={500}>
-      {db.status !== "ready" ? (
-        <DatabaseError failure={db} />
-      ) : isPhone ? (
-        <PhoneShell />
-      ) : (
-        <AppShell />
-      )}
-      <Toaster
-        position="bottom-center"
-        {...(isPhone && {
-          // Over the sections and the button to write.
-          mobileOffset: { bottom: "calc(var(--inset-bottom) + 5rem)" },
-        })}
-      />
-    </TooltipProvider>
+    <MotionConfig reducedMotion={still ? "always" : "user"}>
+      <TooltipProvider delayDuration={500}>
+        <AiInk />
+        {db.status !== "ready" ? (
+          <DatabaseError failure={db} />
+        ) : isPhone ? (
+          <PhoneShell />
+        ) : (
+          <AppShell />
+        )}
+        <Toaster
+          position="bottom-center"
+          {...(isPhone && {
+            // Over the sections and the button to write.
+            mobileOffset: { bottom: "calc(var(--inset-bottom) + 5rem)" },
+          })}
+        />
+      </TooltipProvider>
+    </MotionConfig>
   );
 }
 

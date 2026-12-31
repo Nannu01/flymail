@@ -53,17 +53,6 @@ export function ComposeSection() {
         />
       </Row>
       <Row
-        label="Apri a schermo intero"
-        hint="I nuovi messaggi occupano tutta l'area accanto alla barra laterale."
-        htmlFor="compose-full"
-      >
-        <Switch
-          id="compose-full"
-          checked={c.fullScreen}
-          onCheckedChange={(fullScreen) => setCompose({ fullScreen })}
-        />
-      </Row>
-      <Row
         label="Promemoria allegati"
         hint="Avvisa se parli di un allegato ma non ce ne sono."
         htmlFor="compose-attachments"

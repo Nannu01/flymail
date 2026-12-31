@@ -30,6 +30,7 @@ import {
   Search,
   Send,
   Settings,
+  Sparkles,
   SquarePen,
   Star,
   Sun,
@@ -47,6 +48,7 @@ import { useMemo } from "react";
 import { AccountBubble } from "@/components/mail/account-mark";
 import { SenderAvatar } from "@/components/mail/sender-avatar";
 import { useProfiles, useStopAgents } from "@/features/agents/data";
+import { useAi } from "@/features/ai/data";
 import { useCalendars, type Occurrence } from "@/features/calendar/data";
 import { keyOfEvent, useCalendar } from "@/features/calendar/store";
 import { daysOf, whenText } from "@/features/calendar/time";
@@ -71,9 +73,6 @@ import { api } from "@/lib/tauri";
 
 import type { CommandGroup, CommandItem } from "./match";
 
-const VIOLET = "var(--later)";
-const ORANGE = "var(--organize)";
-
 export function useCommands(
   query: string,
   events: Occurrence[],
@@ -91,6 +90,7 @@ export function useCommands(
   const stopAgents = useStopAgents();
   const hasAgents = (useProfiles().data ?? []).some((p) => !p.suspended);
   const selectedContact = useContactsUi((s) => s.selected);
+  const { shown: withAi } = useAi();
 
   const groups = useMemo((): CommandGroup[] => {
     /** An action that has a shortcut: same name, same keys. */
@@ -108,6 +108,18 @@ export function useCommands(
     });
     const threads = section === "mail" ? targetThreads() : [];
     const out: CommandGroup[] = [];
+    if (withAi)
+      out.push({
+        heading: "AI",
+        items: [
+          act("assistant", Sparkles, {
+            label: isPhone ? "Chiedi all'AI" : "Chiedi all'AI, o falle fare qualcosa",
+            words: "intelligenza artificiale claude gemini assistente comando domanda",
+            magic: true,
+            stays: true,
+          }),
+        ],
+      });
 
     if (threads.length > 0) {
       const one = threads.length === 1;
@@ -117,19 +129,18 @@ export function useCommands(
           ...(useMail.getState().selectedId !== null && one
             ? [act("reply", Reply), act("replyAll", ReplyAll), act("forward", Forward)]
             : []),
-          act("trash", Trash2, { tone: "var(--destructive)", words: "elimina cancella" }),
-          act("archive", Archive, { tone: "var(--success)" }),
-          act("snooze", AlarmClock, { tone: VIOLET, words: "promemoria posticipa rimanda" }),
-          act("move", FolderInput, { tone: ORANGE, words: "cartella" }),
-          act("label", Tag, { tone: ORANGE }),
-          act("star", Star, { tone: "var(--warning)", words: "stella preferito contrassegna" }),
+          act("trash", Trash2, { words: "elimina cancella" }),
+          act("archive", Archive),
+          act("snooze", AlarmClock, { words: "promemoria posticipa rimanda" }),
+          act("move", FolderInput, { words: "cartella" }),
+          act("label", Tag),
+          act("star", Star, { words: "stella preferito contrassegna" }),
           act("unread", Mail),
           act("read", MailOpen),
           {
             id: "spam",
             label: "Segnala come spam",
             icon: OctagonAlert,
-            tone: "var(--destructive)",
             words: "indesiderata",
             run: () => void actions.run(threads, { kind: "spam" }),
           },
@@ -137,7 +148,6 @@ export function useCommands(
             id: `snooze:${c.label}`,
             label: `Ricorda: ${c.label.toLowerCase()}`,
             icon: AlarmClock,
-            tone: VIOLET,
             hint: snoozeWhen(c.at.getTime()),
             words: "dopo promemoria posticipa",
             onSearch: true,
@@ -147,7 +157,6 @@ export function useCommands(
             id: `category:${c}`,
             label: `Sposta in ${CATEGORY_INFO[c].label}`,
             icon: CATEGORY_INFO[c].icon,
-            tone: `var(--${c})`,
             words: "categoria cambia",
             onSearch: true,
             run: () => void actions.categorize(threads, c, "similar"),
@@ -249,7 +258,7 @@ export function useCommands(
         ...(elsewhere("contacts") ? [act("sectionContacts", BookUser)] : []),
         act("search", Search, { label: "Cerca nella posta" }),
         act("goStarred", Star, { label: "Speciali", onSearch: true }),
-        act("goDrafts", PenLine, { label: "Bozze", tone: "var(--drafts)", onSearch: true }),
+        act("goDrafts", PenLine, { label: "Bozze", onSearch: true }),
         act("goSent", Send, { label: "Inviati", onSearch: true }),
         act("goAll", Archive, { label: "Tutti i messaggi", onSearch: true }),
         ...accounts.flatMap((a, i): CommandItem[] => {
@@ -302,7 +311,6 @@ export function useCommands(
                 id: "stop-agents",
                 label: "Interrompi tutti gli agenti",
                 icon: OctagonX,
-                tone: "var(--destructive)",
                 words: "mcp claude ferma emergenza",
                 run: stopAgents,
               },
@@ -389,6 +397,7 @@ export function useCommands(
     people,
     selectedContact,
     setAppearance,
+    withAi,
   ]);
 
   /** What the text itself finds: people, events, and the mail to search. */
@@ -433,6 +442,22 @@ export function useCommands(
       },
     }));
     return [
+      // Whole sentences are for the AI.
+      {
+        heading: "AI",
+        items: withAi
+          ? [
+              {
+                id: "ask-ai",
+                label: `Chiedi all'AI: «${text}»`,
+                icon: Sparkles,
+                magic: true,
+                stays: true,
+                run: () => useMail.getState().setCommander(true, text, true),
+              },
+            ]
+          : [],
+      },
       { heading: "Contatti", items: persons },
       { heading: "Eventi", items: appointments },
       {
@@ -451,7 +476,7 @@ export function useCommands(
         ],
       },
     ].filter((g) => g.items.length > 0);
-  }, [query, people, events, calendars]);
+  }, [query, people, events, calendars, withAi]);
 
   return { groups, found };
 }

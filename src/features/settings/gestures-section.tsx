@@ -34,8 +34,8 @@ export function GesturesSection() {
     <div>
       <p className="mb-3 text-sm text-muted-foreground">
         Scorri un messaggio della lista di lato,{" "}
-        {isPhone ? "con un dito." : "con due dita sul trackpad o con un dito sul touch."}
-        Il colore sotto la riga mostra l'azione che parte quando rilasci.
+        {isPhone ? "con un dito." : "con due dita sul trackpad o con un dito sul touch."} Il colore
+        sotto la riga mostra l'azione che parte quando rilasci.
       </p>
       <Row label="Scorri per agire" htmlFor="swipe">
         <Switch
@@ -80,18 +80,6 @@ export function GesturesSection() {
           value={[Math.round(g.distance * 100)]}
           onValueChange={([v]) => v !== undefined && setGestures({ distance: v / 100 })}
           aria-label="Distanza"
-        />
-      </Row>
-      <Row
-        label="Anche con il mouse"
-        hint="Tieni premuto e trascina la riga di lato."
-        htmlFor="swipe-mouse"
-      >
-        <Switch
-          id="swipe-mouse"
-          disabled={!g.enabled}
-          checked={g.mouse}
-          onCheckedChange={(mouse) => setGestures({ mouse })}
         />
       </Row>
       <Button

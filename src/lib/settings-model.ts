@@ -93,6 +93,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   home: {
     layout: "columns",
     cards: [
+      { card: "brief", shown: true },
       { card: "mail", shown: true },
       { card: "calendar", shown: true },
       { card: "starred", shown: true },
@@ -121,6 +122,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     sidebarCollapsed: false,
     reduceMotion: false,
     darkMail: true,
+    aiLight: "aurora",
+    aiDark: "nebula",
+    windowTone: "neutral",
   },
   inbox: {
     layout: "sections",
@@ -155,7 +159,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   shortcuts: { custom: [] },
   agents: { http: true, port: 47833, approvalMinutes: 5, keepRunning: false },
-  ai: { buttons: true, claude: false },
+  ai: { buttons: true, claude: false, autonomy: "review", events: "ask" },
 };
 
 function num(value: number | null | undefined, fallback: number): number {

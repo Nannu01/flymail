@@ -2,6 +2,7 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 
+import { asParagraphs } from "@/features/ai/data";
 import { useMail } from "@/features/mail/store";
 import type { CommandError, DraftMode, Draft_Serialize } from "@/lib/bindings";
 import { longDate } from "@/lib/format";
@@ -19,6 +20,8 @@ export type ComposeWindow = {
   open: "popup" | "full";
   /** Just created: closed without writing anything, it leaves no draft behind. */
   fresh: boolean;
+  /** Its text came with it and is not saved yet. */
+  written: boolean;
   /** The current one, for the pill. */
   subject: string;
   /** Stacking order. */
@@ -29,7 +32,7 @@ type ComposeState = {
   windows: ComposeWindow[];
   /** Grows when the drafts changed in the backend (e.g. edited on Gmail's website). */
   revision: number;
-  show: (draft: Draft, options?: { fresh?: boolean; full?: boolean }) => void;
+  show: (draft: Draft, options?: { fresh?: boolean; full?: boolean; written?: boolean }) => void;
   minimizeAll: () => void;
   setView: (id: number, view: View) => void;
   raise: (id: number) => void;
@@ -43,7 +46,7 @@ const top = (windows: ComposeWindow[]) => Math.max(0, ...windows.map((w) => w.z)
 export const useCompose = create<ComposeState>((set) => ({
   windows: [],
   revision: 0,
-  show: (draft, { fresh = false, full = false } = {}) => {
+  show: (draft, { fresh = false, full = false, written = false } = {}) => {
     // From another app, or from a notification, while they were open.
     useMail.getState().setSettingsOpen(false);
     set((s) => {
@@ -55,7 +58,10 @@ export const useCompose = create<ComposeState>((set) => ({
         };
       }
       return {
-        windows: [...s.windows, { draft, view: open, open, fresh, subject: draft.subject, z }],
+        windows: [
+          ...s.windows,
+          { draft, view: open, open, fresh, written, subject: draft.subject, z },
+        ],
       };
     });
   },
@@ -116,9 +122,11 @@ export async function startCompose(
     accountId?: number | null;
     to?: Address[];
     patch?: Partial<Pick<Draft, "cc" | "bcc" | "subject" | "bodyHtml" | "attachments">>;
+    /** Written before the signature. */
+    text?: string;
   } = {},
 ): Promise<void> {
-  const { mode = "new", source, accountId = null, to = [], patch } = options;
+  const { mode = "new", source, accountId = null, to = [], patch, text } = options;
   try {
     const draft = await api.compose.create(
       mode,
@@ -127,7 +135,10 @@ export async function startCompose(
       to,
       source ? longDate(source.receivedAt) : "",
     );
-    useCompose.getState().show({ ...draft, ...patch }, { fresh: true, full: fullScreen });
+    const written = text && { bodyHtml: asParagraphs(text) + (draft.bodyHtml || "<p></p>") };
+    useCompose
+      .getState()
+      .show({ ...draft, ...patch, ...written }, { fresh: true, full: fullScreen, written: !!text });
   } catch (e) {
     toast.error(composeError(e));
   }
