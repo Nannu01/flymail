@@ -195,7 +195,7 @@ function Pill({ window: w }: { window: ComposeWindow }) {
       </button>
       <button
         aria-label="Chiudi la bozza"
-        onClick={() => closers.get(w.draft.id)?.()}
+        onClick={() => closers.get(w.draft.id)?.(true)}
         className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-hover hover:text-foreground"
       >
         <X className="size-3.5" />

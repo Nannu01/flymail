@@ -87,8 +87,8 @@ export const useCompose = create<ComposeState>((set) => ({
   changed: () => set((s) => ({ revision: s.revision + 1 })),
 }));
 
-/** How to close each open window, saving what it holds. */
-export const closers = new Map<number, () => void>();
+/** How to close each open window: it keeps the draft, or asks what to do with it. */
+export const closers = new Map<number, (ask?: boolean) => void>();
 
 export function composeError(e: unknown): string {
   switch ((e as CommandError | undefined)?.kind) {

@@ -36,7 +36,7 @@ import { isPhone } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
 import { MAX_TOTAL, totalSize } from "./attach";
-import { TOOL, type ToolName, type Tools } from "./use-tools";
+import { TOOL, TOOL_TONE, toneOf, type ToolName, type Tools } from "./use-tools";
 import { FOLLOW_UPS, followUpText, laterChoices, USUAL_FOLLOW_UP } from "./templates";
 
 function Panel({
@@ -69,10 +69,11 @@ function Panel({
         sideOffset={8}
         aria-label={title}
         className="flex max-h-(--radix-popover-content-available-height) w-80 flex-col overflow-hidden rounded-2xl p-0 shadow-float"
+        style={toneOf(name)}
         onKeyDown={walk}
       >
         <header className="flex shrink-0 items-center gap-3 p-3.5">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-(--tone)/12 text-(--tone) dark:bg-(--tone)/16">
             <Icon className="size-4.5" strokeWidth={1.9} />
           </span>
           <div className="min-w-0 flex-1">
@@ -133,10 +134,10 @@ function Row({
       onClick={onClick}
       className={cn(
         "flex min-h-10 w-full items-center gap-3 rounded-xl px-2.5 py-1.5 text-left text-sm outline-none hover:bg-hover focus-visible:bg-hover [&_svg]:size-4 [&_svg]:shrink-0",
-        chosen && "bg-selection hover:bg-selection focus-visible:bg-selection",
+        chosen && "bg-(--tone)/12 hover:bg-(--tone)/16 focus-visible:bg-(--tone)/16",
       )}
     >
-      <span className="flex w-5 shrink-0 justify-center text-muted-foreground">{icon}</span>
+      <span className="flex w-5 shrink-0 justify-center text-(--tone)">{icon}</span>
       <span className="min-w-0 flex-1">
         <span className="block truncate leading-5">{label}</span>
         {text && (
@@ -283,6 +284,7 @@ export function FollowUp({
         <Switch
           id={id}
           aria-label="Avvisami se nessuno risponde"
+          className="data-[state=checked]:bg-(--tone)"
           checked={on}
           onCheckedChange={(v) => onChange(v ? USUAL_FOLLOW_UP : null)}
         />
@@ -296,9 +298,10 @@ export function FollowUp({
           className={cn(
             "ml-1 gap-1",
             TOOL,
-            on &&
-              "bg-orange-500/12 text-orange-600 hover:bg-orange-500/20 hover:text-orange-600 dark:text-orange-400 dark:hover:bg-orange-500/20 dark:hover:text-orange-400",
+            TOOL_TONE,
+            on && "bg-(--tone)/12 text-(--tone) hover:bg-(--tone)/20 dark:hover:bg-(--tone)/22",
           )}
+          style={toneOf("followUp")}
         >
           <Hourglass />
           {on && (
@@ -327,7 +330,7 @@ export function FollowUp({
                   chosen={c.days === days}
                   end={
                     c.days === days ? (
-                      <Check className="text-primary" strokeWidth={2.6} />
+                      <Check className="text-(--tone)" strokeWidth={2.6} />
                     ) : (
                       <span className="shrink-0 text-xs text-muted-foreground tabular">
                         {DAY.format(now + c.days * 86_400_000)}
@@ -368,7 +371,14 @@ export function Attach({
       title="Allegati"
       text={n === 0 ? "Fino a 25 MB in tutto." : `${n} file, ${formatSize(size)} su 25 MB`}
       trigger={
-        <Button variant="ghost" size="sm" className={TOOL} aria-label={label} title={label}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn(TOOL, TOOL_TONE)}
+          style={toneOf("files")}
+          aria-label={label}
+          title={label}
+        >
           <span className="relative">
             <Paperclip />
             <AnimatePresence>
@@ -509,7 +519,13 @@ export function Templates({
           : "Il testo si aggiunge dove stai scrivendo."
       }
       trigger={
-        <Button variant="ghost" size="sm" className={TOOL} title={`Modelli${shortcut}`}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn(TOOL, TOOL_TONE)}
+          style={toneOf("templates")}
+          title={`Modelli${shortcut}`}
+        >
           <LayoutTemplate /> <span className="phone:sr-only">Modelli</span>
         </Button>
       }
@@ -548,7 +564,7 @@ export function Templates({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Cerca un modello"
             aria-label="Cerca un modello"
-            className="h-9 rounded-xl pl-8.5"
+            className="h-9 rounded-xl pl-8.5 focus-visible:border-(--tone) focus-visible:ring-(--tone)/30"
           />
         </div>
       )}
@@ -599,7 +615,7 @@ export function SignaturePicker({
     tools.set("signature", false);
     onChoose(s);
   };
-  const check = <Check className="text-primary" strokeWidth={2.6} />;
+  const check = <Check className="text-(--tone)" strokeWidth={2.6} />;
   return (
     <Panel
       name="signature"
@@ -612,7 +628,13 @@ export function SignaturePicker({
           : "Sta in fondo al messaggio, prima del testo citato."
       }
       trigger={
-        <Button variant="ghost" size="sm" className={TOOL} title="Firma">
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn(TOOL, TOOL_TONE)}
+          style={toneOf("signature")}
+          title="Firma"
+        >
           <SignatureIcon /> <span className="phone:sr-only">Firma</span>
         </Button>
       }

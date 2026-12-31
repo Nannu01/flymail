@@ -248,7 +248,12 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
     void refreshDrafts(client);
   }, [client, closeWindow, id]);
 
-  const close = async () => {
+  /** What to do with the draft: asked by the × and by the bin. */
+  const [asking, setAsking] = useState<"close" | "discard" | null>(null);
+
+  /** Keeps the draft; `ask` lets the user choose first. One never touched has nothing to keep. */
+  const close = async (ask = false) => {
+    if (ask && touched.current) return setAsking("close");
     if (!touched.current) {
       done();
       await api.compose.discard(id).catch(() => undefined);
@@ -261,7 +266,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
 
   // The pill has its own close button.
   useEffect(() => {
-    closers.set(id, () => void close());
+    closers.set(id, (ask) => void close(ask));
     return () => {
       closers.delete(id);
     };
@@ -280,6 +285,8 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
       toast.error(composeError(e));
     }
   };
+
+  const askToDiscard = () => (touched.current ? setAsking("discard") : void discard());
 
   const account = accounts.find((a) => a.id === form.accountId);
 
@@ -503,7 +510,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
           : is("template")
             ? () => tools.set("templates", true)
             : is("discard")
-              ? () => void discard()
+              ? askToDiscard
               : is("closeCompose")
                 ? () => void close()
                 : null;
@@ -548,14 +555,14 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
     >
       <div
         data-compose-handle
-        className="flex h-11 shrink-0 items-center gap-1 border-b pr-2 pl-4 select-none phone:h-13"
+        className="flex h-13 shrink-0 items-center gap-1 border-b pr-2 pl-4 select-none phone:h-14"
         onDoubleClick={(e) => {
           if (!isPhone && !(e.target as Element).closest("button"))
             setView(id, w.view === "full" ? "popup" : "full");
         }}
       >
         <div className="flex min-w-0 flex-1 items-center phone:flex-col phone:items-stretch">
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold phone:flex-none">
+          <span className="min-w-0 flex-1 truncate font-display text-xl font-bold tracking-tight phone:flex-none phone:leading-6">
             {title}
           </span>
           <span aria-live="polite" className="px-2 text-xs text-muted-foreground phone:px-0">
@@ -591,8 +598,8 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
           variant="ghost"
           size="icon-xs"
           aria-label="Chiudi"
-          title="Chiudi, la bozza resta salvata"
-          onClick={() => void close()}
+          title="Chiudi"
+          onClick={() => void close(true)}
         >
           <X />
         </Button>
@@ -652,7 +659,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
             value={form.subject}
             onChange={(e) => update({ subject: e.target.value })}
             autoComplete="off"
-            className="h-full min-w-0 flex-1 bg-transparent text-sm font-medium outline-none"
+            className="h-full min-w-0 flex-1 bg-transparent text-[15px] font-bold outline-none"
           />
         </div>
         <div className="border-b px-3 py-1">
@@ -793,7 +800,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
             className={cn("ml-auto text-muted-foreground", TONE.destructive, TOOL)}
             aria-label="Elimina la bozza"
             title={`Elimina la bozza${hint("discard")}`}
-            onClick={() => void discard()}
+            onClick={askToDiscard}
           >
             <Trash2 />
           </Button>
@@ -806,6 +813,12 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
         </div>
       )}
 
+      <DraftQuestion
+        asking={asking}
+        onClose={() => setAsking(null)}
+        onKeep={() => void close()}
+        onDiscard={() => void discard()}
+      />
       <AlertDialog open={concerns !== null} onOpenChange={(o) => !o && setConcerns(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -827,6 +840,52 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+/** Before the draft goes, or the window closes: keep it, or throw it away. */
+function DraftQuestion({
+  asking,
+  onClose,
+  onKeep,
+  onDiscard,
+}: {
+  asking: "close" | "discard" | null;
+  onClose: () => void;
+  onKeep: () => void;
+  onDiscard: () => void;
+}) {
+  // What it says must not change while it fades away.
+  const [shown, setShown] = useState(asking);
+  if (asking && asking !== shown) setShown(asking);
+  const closing = shown === "close";
+  return (
+    <AlertDialog open={asking !== null} onOpenChange={(o) => !o && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {closing ? "Vuoi mantenere la bozza?" : "Eliminare la bozza?"}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {closing
+              ? "Se la mantieni la ritrovi in Bozze e puoi finirla quando vuoi."
+              : "Quello che hai scritto va perso e non si può recuperare."}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          {closing && <AlertDialogCancel className="sm:mr-auto">Annulla</AlertDialogCancel>}
+          {!closing && <AlertDialogCancel>Mantieni la bozza</AlertDialogCancel>}
+          <AlertDialogAction
+            variant={closing ? "outline" : "destructive"}
+            className={cn(closing && "text-destructive hover:text-destructive")}
+            onClick={onDiscard}
+          >
+            <Trash2 /> Elimina la bozza
+          </AlertDialogAction>
+          {closing && <AlertDialogAction onClick={onKeep}>Mantieni la bozza</AlertDialogAction>}
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

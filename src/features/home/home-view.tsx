@@ -115,7 +115,6 @@ export function HomeSection() {
   const ai = useAi();
   const commandKey = keysFor("commands", shortcuts.custom)[0];
   const setCommander = useMail((s) => s.setCommander);
-  const setFolder = useMail((s) => s.setFolder);
   const today = startOfDay(now).getTime();
   const { events } = useEvents(new Date(today), addDays(new Date(today), days - 1));
   const coming = useMemo(() => events.filter((e) => e.allDay || e.end > now), [events, now]);
@@ -211,17 +210,11 @@ export function HomeSection() {
               {commandKey && <Kbd className="ml-auto">{displayKeys(commandKey)}</Kbd>}
             </button>
             {ai.shown && !isPhone && (
-              <AiButton className="px-4" onClick={() => setCommander(true, "", true)}>
+              <AiButton className="px-4" onClick={() => setCommander(true, "", "ai")}>
                 <Sparkles /> Chiedi all'AI
               </AiButton>
             )}
             {withBrief && <BriefButton day={today} />}
-            <Button
-              className="rounded-full px-5 phone:hidden"
-              onClick={() => setFolder("all:inbox")}
-            >
-              <Inbox /> Posta in arrivo
-            </Button>
           </div>
         </header>
 
