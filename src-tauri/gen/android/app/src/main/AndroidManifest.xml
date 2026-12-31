@@ -96,6 +96,16 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Google's library for Gemini Nano (`Ai.kt`) would send it statistics of use: without
+             this it has nowhere to send them, and drops them. -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            android:exported="false">
+            <meta-data
+                android:name="backend:com.google.android.datatransport.cct.CctBackendFactory"
+                tools:node="remove" />
+        </service>
+
         <!-- The camera for the QR codes: held like the rest of the app, not lying down. -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"

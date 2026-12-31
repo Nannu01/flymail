@@ -56,7 +56,9 @@ describe("search in the settings", () => {
   it("finds by name, by other words and without accents", () => {
     expect(searchSettings("densita")[0]).toEqual({ section: "appearance", label: "Densità" });
     expect(searchSettings("mailto")[0]?.label).toBe("App predefinita per la posta");
-    expect(searchSettings("claude")[0]?.section).toBe("agents");
+    // What goes to Claude, and what Claude may do here.
+    expect(searchSettings("claude")[0]?.label).toBe("Invia i testi a Claude");
+    expect(searchSettings("claude").map((r) => r.section)).toContain("agents");
     expect(searchSettings("zzz")).toEqual([]);
   });
 });

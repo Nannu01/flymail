@@ -97,7 +97,7 @@ fn config_path(client: AgentClient) -> PathBuf {
 }
 
 /// The `claude` command: an app opened from the Finder does not know the user's `PATH`.
-fn claude_code() -> Option<PathBuf> {
+pub fn claude_code() -> Option<PathBuf> {
     let names: &[&str] = if cfg!(windows) {
         &["claude.exe", "claude.cmd"]
     } else {
@@ -243,7 +243,7 @@ async fn cli(args: &[&str]) -> CommandResult<bool> {
 }
 
 #[cfg(windows)]
-const NO_WINDOW: u32 = 0x0800_0000;
+pub const NO_WINDOW: u32 = 0x0800_0000;
 
 /// Lets a client into Flymail.
 pub async fn link(client: AgentClient, link: &Link) -> CommandResult<()> {

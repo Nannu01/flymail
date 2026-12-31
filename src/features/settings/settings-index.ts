@@ -24,6 +24,7 @@ const COMPUTER = new Set([
   "Apri a schermo intero",
   "Cartella dei dati",
   "Collega il telefono",
+  "Invia i testi a Claude",
 ]);
 
 /** And of a phone. */
@@ -47,6 +48,8 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Senza aprire la finestra", "avvio nascosto barra dei menu tray"],
     ["App predefinita per la posta", "mailto link indirizzi default"],
     ["Conferma le azioni su molte conversazioni", "chiedi massa insieme"],
+    ["Aiuto dell'AI", "riassunto riassumi scrivi intelligenza artificiale claude gemini nano"],
+    ["Invia i testi a Claude", "ai anthropic claude code permesso privacy"],
   ]),
   ...of("appearance", [
     ["Densità", "compatta comoda righe altezza"],

@@ -54,6 +54,8 @@ export function useUpdateSettings() {
         // The server started or stopped.
         { onSettled: () => void client.invalidateQueries({ queryKey: ["agents", "server"] }) },
       ),
+    setAi: (patch: Partial<AppSettings["ai"]>) =>
+      mutation.mutate({ ...current(), ai: { ...current().ai, ...patch } }),
     setCalendar: (patch: Partial<AppSettings["calendar"]>) =>
       mutation.mutate({ ...current(), calendar: { ...current().calendar, ...patch } }),
     setContacts: (patch: Partial<AppSettings["contacts"]>) =>

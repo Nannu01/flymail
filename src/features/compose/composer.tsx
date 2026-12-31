@@ -17,12 +17,14 @@ import {
   Paperclip,
   Send,
   Signature as SignatureIcon,
+  Sparkles,
   Sun,
   Sunrise,
   Trash2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -45,6 +47,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
   SelectContent,
@@ -52,9 +56,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
+import { asParagraphs, useAi } from "@/features/ai/data";
+import { Writer } from "@/features/ai/writer";
 import { useMailAccounts } from "@/features/mail/data";
 import { MessageFrame } from "@/features/mail/message-frame";
 import type {
+  AiDraft_Serialize as AiDraft,
+  AiTask,
   CommandError,
   DraftInput_Serialize,
   Signature,
@@ -88,10 +98,13 @@ import {
   laterChoices,
   mentionsAttachment,
   unresolved,
+  USUAL_FOLLOW_UP,
   variablesFor,
 } from "./templates";
 
 const SAVE_AFTER = 700;
+/** On a phone the tools share what "Invia" leaves, whatever the size of the text. */
+const TOOL = "phone:min-w-0 phone:flex-1 phone:px-0 phone:has-[>svg]:px-0";
 
 type Form = DraftInput_Serialize;
 
@@ -448,6 +461,43 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
     [templates, signatures, insertTemplate, chooseSignature],
   );
 
+  // ---- Help from the AI
+  const ai = useAi();
+  const [writing, setWriting] = useState(false);
+  const askAi = async (task: AiTask, wish: string): Promise<AiDraft> => {
+    // The subject is read from the draft.
+    await flush();
+    const signed = editor !== null && findSignature(editor) !== null;
+    return api.ai.write({
+      draft: id,
+      task,
+      wish,
+      text: editor ? textBeforeSignature(editor) : "",
+      name: signed ? null : (account?.displayName ?? null),
+    });
+  };
+  const useProposal = ({ subject, text }: AiDraft) => {
+    if (!editor) return;
+    const block = findSignature(editor);
+    const to = block ? block.pos : editor.state.doc.content.size;
+    const before = latest.current.subject;
+    if (subject && !before.trim()) update({ subject });
+    editor
+      .chain()
+      .insertContentAt({ from: 0, to }, asParagraphs(text) + (block ? "<p></p>" : ""))
+      .run();
+    setWriting(false);
+    toast("Testo inserito", {
+      action: {
+        label: "Annulla",
+        onClick: () => {
+          editor.commands.undo();
+          if (latest.current.subject === subject) update({ subject: before });
+        },
+      },
+    });
+  };
+
   // ---- Files
   const fileInput = useRef<HTMLInputElement>(null);
   const addFiles = (files: File[]) => {
@@ -465,6 +515,8 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
     if (!e.currentTarget.contains(e.target as Node) || e.defaultPrevented) return;
     const key = keyOf(e.nativeEvent);
     if (key === null || key.startsWith("mod+") !== capture) return;
+    // Answering the AI must not send the message.
+    if ((e.target as Element).closest("[data-ai-writer]")) return;
     const is = (a: ShortcutId) => keysFor(a, custom).includes(key);
     const run = is("send")
       ? () => void send(null)
@@ -526,16 +578,20 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
             setView(id, w.view === "full" ? "popup" : "full");
         }}
       >
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</span>
-        <span aria-live="polite" className="px-2 text-xs text-muted-foreground">
-          {saving === "failed" ? (
-            <button className="text-destructive hover:underline" onClick={() => void flush()}>
-              Non salvata · Riprova
-            </button>
-          ) : (
-            saving !== "idle" && (saving === "pending" ? "Salvataggio…" : "Bozza salvata")
-          )}
-        </span>
+        <div className="flex min-w-0 flex-1 items-center phone:flex-col phone:items-stretch">
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold phone:flex-none">
+            {title}
+          </span>
+          <span aria-live="polite" className="px-2 text-xs text-muted-foreground phone:px-0">
+            {saving === "failed" ? (
+              <button className="text-destructive hover:underline" onClick={() => void flush()}>
+                Non salvata · Riprova
+              </button>
+            ) : (
+              saving !== "idle" && (saving === "pending" ? "Salvataggio…" : "Bozza salvata")
+            )}
+          </span>
+        </div>
         <Button
           variant="ghost"
           size="icon-xs"
@@ -624,8 +680,36 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
           />
         </div>
         <div className="border-b px-3 py-1">
-          <EditorToolbar editor={editor} />
+          <EditorToolbar editor={editor}>
+            {ai.shown && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-pressed={writing}
+                aria-label="Scrivi con AI"
+                title="Scrivi con AI"
+                className={cn("h-7 px-2 text-agent hover:text-agent", writing && "bg-agent/12")}
+                onClick={() => setWriting((v) => !v)}
+              >
+                <Sparkles /> {isPhone ? "AI" : "Scrivi con AI"}
+              </Button>
+            )}
+          </EditorToolbar>
         </div>
+        {writing && (
+          <div className="border-b p-3">
+            <Writer
+              reply={reply}
+              written={editor !== null && textBeforeSignature(editor).trim() !== ""}
+              onAsk={askAi}
+              onUse={useProposal}
+              onClose={() => {
+                setWriting(false);
+                editor?.commands.focus();
+              }}
+            />
+          </div>
+        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -702,7 +786,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
                   disabled={busy}
                   className="gap-0.5 rounded-l-none border-l border-primary-foreground/25 px-2 has-[>svg]:px-2"
                 >
-                  <Clock /> <ChevronDown className="size-3.5" />
+                  <Clock className="phone:hidden" /> <ChevronDown className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" side="top">
@@ -725,10 +809,15 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
+          <FollowUp
+            days={form.followUpDays}
+            onChange={(followUpDays) => update({ followUpDays })}
+          />
+          <Separator orientation="vertical" className="mx-1 !h-5 phone:mx-0.5" />
           <Button
             variant="ghost"
             size="icon-sm"
-            className="ml-1"
+            className={TOOL}
             aria-label="Allega file"
             title="Allega file"
             onClick={() => fileInput.current?.click()}
@@ -747,7 +836,12 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
           />
           <DropdownMenu open={templatesOpen} onOpenChange={setTemplatesOpen}>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" title={`Modelli${hint("template")}`}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className={TOOL}
+                title={`Modelli${hint("template")}`}
+              >
                 <LayoutTemplate /> <span className="phone:sr-only">Modelli</span>
               </Button>
             </DropdownMenuTrigger>
@@ -770,7 +864,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
           </DropdownMenu>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm">
+              <Button variant="ghost" size="sm" className={TOOL}>
                 <SignatureIcon /> <span className="phone:sr-only">Firma</span>
               </Button>
             </DropdownMenuTrigger>
@@ -788,14 +882,10 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <FollowUp
-            days={form.followUpDays}
-            onChange={(followUpDays) => update({ followUpDays })}
-          />
           <Button
             variant="ghost"
             size="icon-sm"
-            className="ml-auto text-muted-foreground"
+            className={cn("ml-auto text-muted-foreground", TOOL)}
             aria-label="Elimina la bozza"
             title={`Elimina la bozza${hint("discard")}`}
             onClick={() => void discard()}
@@ -841,7 +931,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
   );
 }
 
-/** "Tell me if nobody answers within…". */
+/** "Tell me if nobody answers within…": a switch, then how long. */
 function FollowUp({
   days,
   onChange,
@@ -849,43 +939,92 @@ function FollowUp({
   days: number | null;
   onChange: (days: number | null) => void;
 }) {
-  const label = days === null ? "Avvisami se non rispondono" : followUpText(days);
+  const id = useId();
+  const on = days !== null;
+  const label = on ? followUpText(days) : "Avvisami se nessuno risponde";
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <Popover>
+      <PopoverTrigger asChild>
         <Button
           variant="ghost"
           size="sm"
           aria-label={label}
           title={label}
-          className={cn(days !== null && "bg-selection text-primary hover:text-primary")}
+          className={cn(
+            "ml-1 gap-1",
+            TOOL,
+            on &&
+              "bg-orange-500/12 text-orange-600 hover:bg-orange-500/20 hover:text-orange-600 dark:text-orange-400 dark:hover:bg-orange-500/20 dark:hover:text-orange-400",
+          )}
         >
           <Hourglass />
-          {days !== null && (
-            <span className="tabular">
-              {days}
-              <span className="phone:hidden"> g</span>
+          {on && (
+            <span className="tabular phone:hidden">
+              {days} {days === 1 ? "giorno" : "giorni"}
             </span>
           )}
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="top" className="max-w-72">
-        <DropdownMenuLabel className="text-xs text-muted-foreground">
-          Avvisami se nessuno risponde
-        </DropdownMenuLabel>
-        {FOLLOW_UPS.map((c) => (
-          <DropdownMenuItem key={c.days} onSelect={() => onChange(c.days)}>
-            <span className={cn(c.days === days && "font-semibold")}>{c.label}</span>
-          </DropdownMenuItem>
-        ))}
-        {days !== null && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => onChange(null)}>Non avvisarmi</DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </PopoverTrigger>
+      <PopoverContent align="start" side="top" className="w-76 rounded-xl p-0 shadow-float">
+        <label htmlFor={id} className="flex cursor-pointer items-center gap-3 p-3.5">
+          <Hourglass
+            className={cn(
+              "size-5 shrink-0 text-muted-foreground transition-colors",
+              on && "text-orange-500 dark:text-orange-400",
+            )}
+            strokeWidth={1.75}
+          />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm leading-5 font-medium">
+              Avvisami se nessuno risponde
+            </span>
+            <span className="block text-xs leading-4 text-muted-foreground">
+              {on
+                ? "La conversazione torna in cima alla posta in arrivo."
+                : "Attivalo per scegliere dopo quanto."}
+            </span>
+          </span>
+          <Switch
+            id={id}
+            checked={on}
+            onCheckedChange={(v) => onChange(v ? USUAL_FOLLOW_UP : null)}
+            className="data-[state=checked]:bg-orange-500"
+          />
+        </label>
+        <AnimatePresence initial={false}>
+          {on && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="overflow-hidden"
+            >
+              <RadioGroup
+                aria-label="Entro quando"
+                value={String(days)}
+                onValueChange={(v) => onChange(Number(v))}
+                className="grid grid-cols-2 gap-1.5 border-t p-3"
+              >
+                {FOLLOW_UPS.map((c) => (
+                  <label
+                    key={c.days}
+                    className={cn(
+                      "flex h-9 cursor-pointer items-center justify-center rounded-lg border text-sm hover:bg-hover has-focus-visible:ring-2 has-focus-visible:ring-ring phone:h-10",
+                      c.days === days &&
+                        "border-orange-500 bg-orange-500/12 font-medium hover:bg-orange-500/12",
+                    )}
+                  >
+                    <RadioGroupItem value={String(c.days)} className="sr-only" />
+                    {c.label}
+                  </label>
+                ))}
+              </RadioGroup>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -946,6 +1085,11 @@ function originalSignature(editor: Editor, s: Signature): string | null {
     return text === null;
   });
   return text;
+}
+
+function textBeforeSignature(editor: Editor): string {
+  const { doc } = editor.state;
+  return doc.textBetween(0, findSignature(editor)?.pos ?? doc.content.size, "\n", " ");
 }
 
 function textWithoutSignature(editor: Editor): string {

@@ -28,6 +28,7 @@ pub struct Settings {
     pub contacts: ContactsSettings,
     pub home: HomeSettings,
     pub agents: AgentSettings,
+    pub ai: AiSettings,
     pub notifications: NotificationSettings,
     /// Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16).
     pub shortcuts: Shortcuts,
@@ -179,6 +180,25 @@ impl Default for AgentSettings {
             port: 47833,
             approval_minutes: 5,
             keep_running: false,
+        }
+    }
+}
+
+/// Settings → Generale → "Aiuto dell'AI" (`src/ai` of the app).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AiSettings {
+    /// "Riassumi" and "Scrivi con AI" are in the mail.
+    pub buttons: bool,
+    /// The user agreed to send messages to Claude, from their computers.
+    pub claude: bool,
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        Self {
+            buttons: true,
+            claude: false,
         }
     }
 }
@@ -878,6 +898,7 @@ mod tests {
             "agents": {
                 "http": false, "port": 50000, "approvalMinutes": 10, "keepRunning": true
             },
+            "ai": { "buttons": false, "claude": true },
             "shortcuts": { "custom": [{ "action": "archive", "keys": "y" }] }
         });
         let parsed: Settings = serde_json::from_value(from_frontend.clone()).unwrap();

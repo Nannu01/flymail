@@ -251,6 +251,15 @@ export const commands = {
 	importSettings: (options?: InvokeOptions) => __TAURI_INVOKE<ImportedSettings | null>("import_settings", undefined, options),
 	/**  Shows a notification, to see that the system lets them through. */
 	tryNotification: (options?: InvokeOptions) => __TAURI_INVOKE<null>("try_notification", undefined, options),
+	aiStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus_Serialize>("ai_status", undefined, options),
+	/**  Starts to download the model of the phone; [`ai_status`] says how it goes. */
+	prepareAi: (options?: InvokeOptions) => __TAURI_INVOKE<null>("prepare_ai", undefined, options),
+	summarizeMessage: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<string>("summarize_message", { id }, options),
+	/**
+	 *  Writes or rewrites the text of a draft. `text` is what the user wrote so far, `name` who
+	 *  signs when there is no signature. Nothing is saved: the user decides what to keep.
+	 */
+	writeWithAi: (draft: Id, task: AiTask, wish: string, text: string, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<AiDraft_Serialize>("write_with_ai", { draft, task, wish, text, name }, options),
 	/**  `null` on a computer. */
 	phoneStatus: (options?: InvokeOptions) => __TAURI_INVOKE<PhoneStatus | null>("phone_status", undefined, options),
 	/**  Asks the user for a permission; the answer is in [`phone_status`] when they come back. */
@@ -555,6 +564,74 @@ export type AgentSettings_Serialize = {
 	/**  Closing the window leaves the app in the tray. */
 	keepRunning: boolean,
 };
+
+/**  A text the model wrote, and the subject if the message had none. */
+export type AiDraft = AiDraft_Serialize | AiDraft_Deserialize;
+
+/**  A text the model wrote, and the subject if the message had none. */
+export type AiDraft_Deserialize = {
+	subject?: string | null,
+	text: string,
+};
+
+/**  A text the model wrote, and the subject if the message had none. */
+export type AiDraft_Serialize = {
+	subject: string | null,
+	text: string,
+};
+
+/**  Who answers. */
+export type AiEngine = 
+/**  Claude Code, installed by the user: the text goes to Anthropic. */
+"claude" | 
+/**  The model of the phone: the text stays there. */
+"nano";
+
+/**  Settings → Generale → "Aiuto dell'AI" (`src/ai` of the app). */
+export type AiSettings = AiSettings_Serialize | AiSettings_Deserialize;
+
+/**  Settings → Generale → "Aiuto dell'AI" (`src/ai` of the app). */
+export type AiSettings_Deserialize = {
+	/**  "Riassumi" and "Scrivi con AI" are in the mail. */
+	buttons?: boolean,
+	/**  The user agreed to send messages to Claude, from their computers. */
+	claude?: boolean,
+};
+
+/**  Settings → Generale → "Aiuto dell'AI" (`src/ai` of the app). */
+export type AiSettings_Serialize = {
+	/**  "Riassumi" and "Scrivi con AI" are in the mail. */
+	buttons: boolean,
+	/**  The user agreed to send messages to Claude, from their computers. */
+	claude: boolean,
+};
+
+export type AiState = "ready" | 
+/**  Claude Code is not installed, or the phone has no model. */
+"missing" | 
+/**  The phone can have the model, once it is downloaded. */
+"downloadable" | "downloading";
+
+export type AiStatus = AiStatus_Serialize | AiStatus_Deserialize;
+
+export type AiStatus_Deserialize = {
+	engine: AiEngine,
+	state: AiState,
+	/**  Megabytes downloaded so far. */
+	megabytes?: number | null,
+};
+
+export type AiStatus_Serialize = {
+	engine: AiEngine,
+	state: AiState,
+	/**  Megabytes downloaded so far. */
+	megabytes: number | null,
+};
+
+/**  What to do with the message being written. */
+export type AiTask = 
+/**  Write it from what the user asks for. */
+"write" | "improve" | "shorten" | "formal" | "friendly" | "correct";
 
 /**  The answer of a guest to an invitation. */
 export type Answer = "needsAction" | "accepted" | "tentative" | "declined";
@@ -1267,6 +1344,12 @@ export type ErrorKind =
 "clientStillOpen" | 
 /**  Anything else that went wrong while connecting an agent. */
 "clientFailed" | 
+/**  The user has not agreed to send messages to the model yet. */
+"aiNotAllowed" | 
+/**  Claude Code is not signed in. */
+"aiSignIn" | 
+/**  Too many requests: the limits of the plan, or of the phone. */
+"aiBusy" | "aiFailed" | 
 /**  Another of the user's devices made a new code. */
 "devicesCodeChanged" | 
 /**  The operating system refused (a file, the start with the computer). */
@@ -2281,6 +2364,7 @@ export type Settings_Deserialize = {
 	contacts?: ContactsSettings_Deserialize,
 	home?: HomeSettings_Deserialize,
 	agents?: AgentSettings_Deserialize,
+	ai?: AiSettings_Deserialize,
 	notifications?: NotificationSettings_Deserialize,
 	/**  Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16). */
 	shortcuts?: Shortcuts_Deserialize,
@@ -2299,6 +2383,7 @@ export type Settings_Serialize = {
 	contacts: ContactsSettings_Serialize,
 	home: HomeSettings_Serialize,
 	agents: AgentSettings_Serialize,
+	ai: AiSettings_Serialize,
 	notifications: NotificationSettings_Serialize,
 	/**  Shortcuts changed by the user: action → keys (`docs/UI_SPEC.md` §16). */
 	shortcuts: Shortcuts_Serialize,

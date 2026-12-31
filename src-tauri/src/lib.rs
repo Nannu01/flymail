@@ -5,6 +5,7 @@
     allow(dead_code, unused_imports, reason = "agents run on a computer")
 )]
 mod agents;
+mod ai;
 mod avatars;
 #[cfg(mobile)]
 mod background;
@@ -165,6 +166,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::advanced::export_settings,
         commands::advanced::import_settings,
         commands::advanced::try_notification,
+        commands::ai::ai_status,
+        commands::ai::prepare_ai,
+        commands::ai::summarize_message,
+        commands::ai::write_with_ai,
         commands::phone::phone_status,
         commands::phone::ask_phone,
         commands::phone::set_always_on,

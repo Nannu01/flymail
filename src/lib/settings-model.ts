@@ -4,6 +4,7 @@
  */
 import type {
   AgentSettings_Serialize,
+  AiSettings_Serialize,
   AppearanceSettings_Serialize,
   CalendarSettings_Serialize,
   ComposeSettings,
@@ -42,6 +43,7 @@ export type AppSettings = {
   contacts: ContactsSettings_Serialize;
   home: HomePrefs;
   agents: AgentSettings_Serialize;
+  ai: AiSettings_Serialize;
   notifications: NotificationSettings_Serialize;
   appearance: Appearance;
   inbox: Inbox;
@@ -153,6 +155,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   shortcuts: { custom: [] },
   agents: { http: true, port: 47833, approvalMinutes: 5, keepRunning: false },
+  ai: { buttons: true, claude: false },
 };
 
 function num(value: number | null | undefined, fallback: number): number {
@@ -174,6 +177,7 @@ export function normalizeSettings(s: Partial<Settings_Serialize> | undefined): A
     calendar: { ...DEFAULT_SETTINGS.calendar, ...(s?.calendar ?? {}) },
     contacts: { ...DEFAULT_SETTINGS.contacts, ...(s?.contacts ?? {}) },
     agents: { ...DEFAULT_SETTINGS.agents, ...(s?.agents ?? {}) },
+    ai: { ...DEFAULT_SETTINGS.ai, ...(s?.ai ?? {}) },
     notifications: { ...DEFAULT_SETTINGS.notifications, ...(s?.notifications ?? {}) },
     home: { ...DEFAULT_SETTINGS.home, ...(s?.home ?? {}) },
     appearance: {

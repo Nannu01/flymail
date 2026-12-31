@@ -7,6 +7,7 @@
 pub mod accounts;
 pub mod advanced;
 pub mod agents;
+pub mod ai;
 pub mod app;
 pub mod calendar;
 pub mod compose;

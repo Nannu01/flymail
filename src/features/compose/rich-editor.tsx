@@ -259,8 +259,15 @@ const COLORS = [
   ["Grigio", "#7a7f87"],
 ] as const;
 
-export function EditorToolbar({ editor }: { editor: Editor | null }) {
-  return editor ? <Tools editor={editor} /> : <div className="h-9" />;
+/** `children` come before the tools. */
+export function EditorToolbar({
+  editor,
+  children,
+}: {
+  editor: Editor | null;
+  children?: React.ReactNode;
+}) {
+  return editor ? <Tools editor={editor}>{children}</Tools> : <div className="h-9" />;
 }
 
 function Tool({
@@ -291,7 +298,7 @@ function Tool({
   );
 }
 
-function Tools({ editor }: { editor: Editor }) {
+function Tools({ editor, children }: { editor: Editor; children?: React.ReactNode }) {
   const file = useRef<HTMLInputElement>(null);
   const s = useEditorState({
     editor,
@@ -322,6 +329,8 @@ function Tools({ editor }: { editor: Editor }) {
       aria-label="Formattazione"
       className="strip flex flex-wrap items-center gap-0.5"
     >
+      {children}
+      {children && divider}
       {button("Grassetto", Bold, () => chain().toggleBold().run(), s.bold)}
       {button("Corsivo", Italic, () => chain().toggleItalic().run(), s.italic)}
       {button("Sottolineato", Underline, () => chain().toggleUnderline().run(), s.underline)}

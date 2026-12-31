@@ -60,11 +60,14 @@ export function laterChoices(now: Date = new Date()): { label: string; at: Date 
 
 /** How long to wait for an answer before saying that nobody gave one. */
 export const FOLLOW_UPS: { label: string; days: number }[] = [
-  { label: "Entro un giorno", days: 1 },
-  { label: "Entro 3 giorni", days: 3 },
-  { label: "Entro una settimana", days: 7 },
-  { label: "Entro due settimane", days: 14 },
+  { label: "1 giorno", days: 1 },
+  { label: "3 giorni", days: 3 },
+  { label: "1 settimana", days: 7 },
+  { label: "2 settimane", days: 14 },
 ];
+
+/** What the switch starts from. */
+export const USUAL_FOLLOW_UP = 3;
 
 export const followUpText = (days: number) =>
   `Ti avviso se nessuno risponde entro ${days === 1 ? "un giorno" : `${days} giorni`}`;

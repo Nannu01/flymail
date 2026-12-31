@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-summarize-message"
+description = "Enables the summarize_message command without any pre-configured scope."
+commands.allow = ["summarize_message"]
+
+[[permission]]
+identifier = "deny-summarize-message"
+description = "Denies the summarize_message command without any pre-configured scope."
+commands.deny = ["summarize_message"]

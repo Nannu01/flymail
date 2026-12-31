@@ -6,6 +6,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { mockAgents } from "@/features/agents/mock-agents";
+import { mockAi } from "@/features/ai/mock-ai";
 import { mockCompose } from "@/features/compose/mock-compose";
 import { mockDevices } from "@/features/devices/mock-devices";
 import { mockServers } from "@/features/accounts/mock-servers";
@@ -14,6 +15,9 @@ import { mockContacts } from "@/features/contacts/mock-contacts";
 import { mockMail } from "@/features/mail/mock-backend";
 import {
   commands,
+  type AiDraft_Serialize,
+  type AiStatus_Serialize,
+  type AiTask,
   type Account_Serialize,
   type AccountElsewhere_Serialize,
   type DeviceStatus_Serialize,
@@ -499,6 +503,30 @@ export const api = {
   },
 
   /** Only on a phone. */
+  ai: {
+    async status(): Promise<AiStatus_Serialize> {
+      return isTauri ? commands.aiStatus() : mockAi.status();
+    },
+    async prepare(): Promise<void> {
+      if (isTauri) await commands.prepareAi();
+    },
+    async summarize(message: number): Promise<string> {
+      return isTauri ? commands.summarizeMessage(message) : mockAi.summarize();
+    },
+    async write(a: {
+      draft: number;
+      task: AiTask;
+      wish: string;
+      /** What the user wrote so far. */
+      text: string;
+      /** Who signs, when there is no signature. */
+      name: string | null;
+    }): Promise<AiDraft_Serialize> {
+      return isTauri
+        ? commands.writeWithAi(a.draft, a.task, a.wish, a.text, a.name)
+        : mockAi.write(a.task, a.wish, a.text);
+    },
+  },
   phone: {
     async status(): Promise<PhoneStatus | null> {
       if (isTauri) return commands.phoneStatus();

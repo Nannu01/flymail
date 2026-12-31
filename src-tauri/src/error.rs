@@ -64,6 +64,13 @@ pub enum ErrorKind {
     ClientStillOpen,
     /// Anything else that went wrong while connecting an agent.
     ClientFailed,
+    /// The user has not agreed to send messages to the model yet.
+    AiNotAllowed,
+    /// Claude Code is not signed in.
+    AiSignIn,
+    /// Too many requests: the limits of the plan, or of the phone.
+    AiBusy,
+    AiFailed,
     /// Another of the user's devices made a new code.
     DevicesCodeChanged,
     /// The operating system refused (a file, the start with the computer).

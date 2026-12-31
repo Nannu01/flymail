@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { AI_NAME, useAi } from "@/features/ai/data";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 
@@ -14,8 +15,9 @@ import { Toggle } from "./toggle";
 const SYSTEM = ["system"];
 
 export function GeneralSection() {
-  const { general } = useSettings();
-  const { setGeneral } = useUpdateSettings();
+  const { general, ai } = useSettings();
+  const { status } = useAi();
+  const { setGeneral, setAi } = useUpdateSettings();
   const client = useQueryClient();
   const { data: system } = useQuery({ queryKey: SYSTEM, queryFn: api.system.status });
 
@@ -91,6 +93,28 @@ export function GeneralSection() {
         checked={general.confirmBulk}
         onChange={(confirmBulk) => setGeneral({ confirmBulk })}
       />
+      <div>
+        <Toggle
+          label="Aiuto dell'AI"
+          hint={
+            status?.engine === "nano"
+              ? status.state === "missing"
+                ? "Questo telefono non ha Gemini Nano: i pulsanti non compaiono."
+                : "«Riassumi» nei messaggi e «Scrivi con AI» nella composizione, con Gemini Nano: il testo resta nel telefono."
+              : "«Riassumi» nei messaggi e «Scrivi con AI» nella composizione, con Claude Code."
+          }
+          checked={ai.buttons}
+          onChange={(buttons) => setAi({ buttons })}
+        />
+        {ai.buttons && status?.engine === "claude" && (
+          <Toggle
+            label={`Invia i testi a ${AI_NAME.claude}`}
+            hint="Solo quando premi un pulsante: il testo dell'email va ad Anthropic e conta nei limiti del tuo piano."
+            checked={ai.claude}
+            onChange={(claude) => setAi({ claude })}
+          />
+        )}
+      </div>
     </div>
   );
 }

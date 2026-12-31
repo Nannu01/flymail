@@ -24,6 +24,7 @@ import {
   ReplyAll,
   Share2,
   ShieldCheck,
+  Sparkles,
   Star,
   Sun,
   Tag,
@@ -35,6 +36,8 @@ import { toast } from "sonner";
 import { AccountBadge } from "@/components/mail/account-mark";
 import { AttachmentCard, AttachmentTile } from "@/components/mail/attachment";
 import { SenderAvatar } from "@/components/mail/sender-avatar";
+import { summaryKey, useAi } from "@/features/ai/data";
+import { Summary } from "@/features/ai/summary";
 import { InviteCard } from "@/features/calendar/invite-card";
 import {
   AlertDialog,
@@ -600,6 +603,10 @@ function MessageView({
   // The user's choice for this message; otherwise the settings decide.
   const [choice, setChoice] = useState<boolean | null>(null);
   const original = choice ?? !darkMail;
+  const ai = useAi();
+  const client = useQueryClient();
+  // Already asked for: it is there again.
+  const [summary, setSummary] = useState(() => client.getQueryData(summaryKey(m.id)) !== undefined);
 
   return (
     <div data-message-id={m.id} className="flex scroll-mt-4 flex-col gap-4">
@@ -623,16 +630,35 @@ function MessageView({
               {sender.email}
             </span>
             <span
-              className="ml-auto shrink-0 text-xs text-muted-foreground tabular"
+              className="ml-auto shrink-0 text-xs text-muted-foreground tabular phone:hidden"
               title={longDate(m.receivedAt)}
             >
               {listDate(m.receivedAt)}
             </span>
           </div>
           <div className="truncate text-xs text-muted-foreground">
+            {isPhone && `${listDate(m.receivedAt)} · `}
             {recipientsLine(m, account?.email ?? "")}
           </div>
         </div>
+        {ai.shown && !m.isDraft && (
+          <Button
+            variant="ghost"
+            size="xs"
+            aria-pressed={summary}
+            className={cn(
+              "text-agent hover:text-agent phone:h-8 phone:bg-agent/10 phone:px-2.5",
+              summary && "bg-agent/12",
+            )}
+            title="Riassumi con AI"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSummary(!summary);
+            }}
+          >
+            <Sparkles /> Riassumi
+          </Button>
+        )}
         {adaptable && (
           <Button
             variant="ghost"
@@ -649,6 +675,8 @@ function MessageView({
           </Button>
         )}
       </div>
+
+      {summary && <Summary messageId={m.id} onClose={() => setSummary(false)} />}
 
       {(m.hasCalendarInvite || m.attachments.some((a) => a.kind === "calendar")) && (
         <div className="pl-[52px] phone:pl-0">
