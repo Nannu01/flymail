@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-found-kinds"
+description = "Enables the found_kinds command without any pre-configured scope."
+commands.allow = ["found_kinds"]
+
+[[permission]]
+identifier = "deny-found-kinds"
+description = "Denies the found_kinds command without any pre-configured scope."
+commands.deny = ["found_kinds"]

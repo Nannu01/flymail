@@ -168,7 +168,10 @@ fn reading_mail() -> Vec<Draft> {
             "Searches conversations. Words match subject, text, people and attachment names. \
              Operators: from:, to:, subject:, in:inbox|sent|trash|spam|archive, is:unread, \
              is:starred, has:attachment, filename:, category:people|communications|\
-             notifications|newsletters, before:2026-01-31, after:2026-01-01, newer_than:7d, \
+             notifications|newsletters, card:tickets|bookings|deliveries|expenses|todo|plans (what \
+             the mail is about) or one kind, as card:train|flight|hotel|parcel|delivery|bill|payment|\
+             deadline|task|exam|health|meeting (bill is to pay, payment is paid), \
+             before:2026-01-31, after:2026-01-01, newer_than:7d, \
              older_than:1m; \"exact words\", -excluded, OR. Newest first. Use get_thread to read.",
             &["query"],
             json!({

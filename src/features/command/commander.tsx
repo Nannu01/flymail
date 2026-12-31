@@ -14,12 +14,14 @@ import {
 } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
+import { Veil } from "@/components/ui/veil";
 import { Assistant } from "@/features/ai/assistant";
 import { AiIcon } from "@/features/ai/spark";
 import { calendarKeys } from "@/features/calendar/data";
 import { findThread } from "@/features/mail/data";
 import { listController } from "@/features/mail/list-controller";
-import { useMail } from "@/features/mail/store";
+import { useMail, type CommanderMode } from "@/features/mail/store";
+import { isPhone } from "@/lib/platform";
 import { useSettings } from "@/lib/settings";
 import { displayKeys, keyOf, keysFor, withReplyAll } from "@/lib/shortcuts";
 import { api } from "@/lib/tauri";
@@ -27,30 +29,53 @@ import { cn } from "@/lib/utils";
 
 import { targetThreads } from "../shell/app-actions";
 import { useCommands } from "./commands";
+import { MailSearch } from "./mail-search";
 import { filterCommands, type CommandItem as Item } from "./match";
 
+const KEYS: Record<string, CommanderMode> = {
+  "mod+k": "commands",
+  "mod+j": "ai",
+  "mod+f": "search",
+};
+
+const TITLE: Record<CommanderMode, [string, string]> = {
+  commands: ["Comandi", "Scrivi che cosa vuoi fare, scegli con le frecce e premi Invio."],
+  ai: ["Chiedi all'AI", "Scrivi una domanda o che cosa fare, con parole tue."],
+  search: [
+    "Cerca nella posta",
+    "Scrivi che cosa cerchi, o scegli un tipo: i messaggi compaiono subito.",
+  ],
+};
+
 export function Commander() {
-  const { open, text, ai: asking } = useMail((s) => s.commander);
+  const { open, text, mode } = useMail((s) => s.commander);
   const setCommander = useMail((s) => s.setCommander);
   // What to do once the window has closed and given the focus back.
   const chosen = useRef<Item | null>(null);
   return (
-    <Dialog open={open} onOpenChange={(o) => setCommander(o)}>
+    <Dialog modal={!isPhone} open={open} onOpenChange={(o) => setCommander(o)}>
+      <Veil open={open} />
       <DialogContent
         showCloseButton={false}
+        aria-modal
+        // On a phone the results need all the room there is.
+        data-whole-screen={isPhone && mode === "search" ? "" : undefined}
         className={cn(
           "top-[14vh] translate-y-0 gap-0 overflow-hidden rounded-2xl p-0 shadow-float data-[state=closed]:animate-none sm:max-w-[620px]",
           // The same window, in the colors of the AI.
-          asking &&
+          mode === "ai" &&
             "ai-box shadow-[0_0_0_5px_color-mix(in_oklab,var(--ai-b)_12%,transparent),0_30px_80px_-24px_var(--ai-a)]",
+          mode === "search" &&
+            "phone:max-w-none phone:content-stretch border-primary/35 shadow-[0_0_0_5px_color-mix(in_oklab,var(--primary)_11%,transparent),0_30px_80px_-24px_color-mix(in_oklab,var(--primary)_60%,transparent)]",
         )}
         onKeyDown={(e) => {
           const key = keyOf(e.nativeEvent);
-          if (key !== "mod+k" && key !== "mod+j") return;
+          const asked = KEYS[key ?? ""];
+          if (!asked) return;
           e.preventDefault();
-          // Once more closes it, the other one changes who listens.
-          if ((key === "mod+j") === asking) setCommander(false);
-          else setCommander(true, "", !asking);
+          // Once more closes it, the others change who listens.
+          if (asked === mode) setCommander(false);
+          else setCommander(true, "", asked);
         }}
         onCloseAutoFocus={(e) => {
           const item = chosen.current;
@@ -61,22 +86,24 @@ export function Commander() {
           item.run();
         }}
       >
-        <DialogTitle className="sr-only">{asking ? "Chiedi all'AI" : "Comandi"}</DialogTitle>
-        <DialogDescription className="sr-only">
-          {asking
-            ? "Scrivi una domanda o che cosa fare, con parole tue."
-            : "Scrivi che cosa vuoi fare, scegli con le frecce e premi Invio."}
-        </DialogDescription>
+        <DialogTitle className="sr-only">{TITLE[mode][0]}</DialogTitle>
+        <DialogDescription className="sr-only">{TITLE[mode][1]}</DialogDescription>
         {open && (
           <motion.div
-            key={asking ? "ai" : "commands"}
-            initial={{ opacity: 0, scale: asking ? 0.985 : 1 }}
+            key={mode}
+            initial={{ opacity: 0, scale: mode === "commands" ? 1 : 0.985 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.2 }}
-            className="min-w-0"
+            className={cn("min-w-0", isPhone && mode === "search" && "h-full")}
           >
-            {asking ? (
+            {mode === "ai" ? (
               <Assistant
+                initial={text}
+                onBack={() => setCommander(true)}
+                onClose={() => setCommander(false)}
+              />
+            ) : mode === "search" ? (
+              <MailSearch
                 initial={text}
                 onBack={() => setCommander(true)}
                 onClose={() => setCommander(false)}

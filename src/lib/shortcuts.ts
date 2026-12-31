@@ -12,7 +12,7 @@ export const SHORTCUTS = {
   commands: { scope: "Globale", label: "Comandi", keys: ["mod+k"] },
   assistant: { scope: "Globale", label: "Chiedi all'AI", keys: ["mod+j"] },
   compose: { scope: "Globale", label: "Scrivi", keys: ["c"] },
-  search: { scope: "Globale", label: "Cerca", keys: ["/", "mod+f"] },
+  search: { scope: "Globale", label: "Cerca nella posta", keys: ["/", "mod+f"] },
   sectionHome: { scope: "Globale", label: "Home", keys: ["g h", "mod+shift+0"] },
   sectionMail: { scope: "Globale", label: "Posta", keys: ["mod+shift+1"] },
   sectionCalendar: { scope: "Globale", label: "Calendario", keys: ["mod+shift+2"] },

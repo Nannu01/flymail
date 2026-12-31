@@ -14,12 +14,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { AUTONOMY } from "@/features/ai/autonomy";
 import { aiError, useAi } from "@/features/ai/data";
-import { KINDS } from "@/features/ai/found-data";
+import { GROUPS, KINDS } from "@/features/ai/found-data";
+import { KindBadge } from "@/features/ai/kind-badge";
 import { AiButton, AiIcon } from "@/features/ai/spark";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { api, openExternal } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
+import { ClaudeChoice, NanoChoice } from "./ai-model";
 import { Row } from "./row";
 import { hiddenHere } from "./settings-index";
 import { Toggle } from "./toggle";
@@ -64,6 +66,7 @@ export function AiSection() {
       </div>
 
       {!none && <FromMail nano={nano} />}
+      {status && !none && (nano ? <NanoChoice /> : <ClaudeChoice />)}
 
       <Cards
         label="Autonomia dei comandi"
@@ -75,8 +78,6 @@ export function AiSection() {
     </div>
   );
 }
-
-const SHOWN = ["train", "flight", "parcel", "hotel", "show", "health", "exam", "payment"] as const;
 
 /** What the AI reads by itself, and what it does with it. */
 function FromMail({ nano }: { nano: boolean }) {
@@ -98,41 +99,44 @@ function FromMail({ nano }: { nano: boolean }) {
         <div className="min-w-0">
           <h3 className="text-sm font-semibold">Dalle mail al calendario</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            L'AI legge i messaggi appena arrivano, prima che tu li apra, e riconosce treni, voli,
-            pacchi, prenotazioni, visite, esami e scadenze.
+            L'AI legge i messaggi appena arrivano, prima che tu li apra, e riconosce cose da fare,
+            scadenze, conti da pagare, pagamenti, pacchi, viaggi, prenotazioni, visite ed esami. Se
+            sbaglia tipo lo cambi dalla card, e se ne ricorda.
           </p>
         </div>
       </div>
-      <ul aria-hidden className="mt-3 mb-1 flex flex-wrap gap-1.5">
-        {SHOWN.map((k) => {
-          const { icon: Icon, label, hue } = KINDS[k];
-          return (
-            <li
-              key={k}
-              style={{ "--kind": hue } as React.CSSProperties}
-              className="flex items-center gap-1.5 rounded-full border bg-island/70 py-0.5 pr-2.5 pl-1 text-xs"
-            >
-              <span className="found-badge flex size-5 items-center justify-center rounded-full text-white">
-                <Icon className="size-3" strokeWidth={2.2} />
+      <ul
+        aria-label="Che cosa riconosce"
+        className="mt-3 mb-1 grid grid-cols-3 gap-1.5 phone:grid-cols-1"
+      >
+        {GROUPS.map((g) => (
+          <li
+            key={g.id}
+            className="flex min-w-0 items-start gap-2 rounded-xl border bg-island/70 p-2 text-xs"
+          >
+            <KindBadge look={g} />
+            <span className="min-w-0">
+              <span className="block font-medium">{g.label}</span>
+              <span className="block text-2xs text-muted-foreground">
+                {g.kinds.map((k) => KINDS[k].many.toLowerCase()).join(", ")}
               </span>
-              {label}
-            </li>
-          );
-        })}
+            </span>
+          </li>
+        ))}
       </ul>
       <Toggle
-        label="Leggi le mail e trova gli eventi"
+        label="Leggi le mail e prepara le card"
         hint={
           nano
             ? "Il telefono lavora solo mentre Flymail è aperto: Android non lo permette alle app in sfondo."
-            : "Biglietti, consegne e prenotazioni compaiono già pronti sopra il messaggio. Passano dall'AI solo le mail che sembrano contenerne."
+            : "Compaiono già pronte sopra il messaggio, e si cercano per tipo. Passano dall'AI solo le mail che sembrano contenere qualcosa."
         }
         checked={ai.events !== "ask"}
         onChange={(on) => setAi({ events: on ? "suggest" : "ask" })}
       />
       <Toggle
         label="Aggiungili da sola al calendario"
-        hint="Senza chiedertelo, con un avviso ogni volta. Puoi sempre toglierli."
+        hint="Solo ciò che ha una data, senza chiedertelo e con un avviso ogni volta. Puoi sempre toglierli."
         checked={ai.events === "add"}
         onChange={(on) => setAi({ events: on ? "add" : "suggest" })}
       />
@@ -233,6 +237,9 @@ function Check() {
                 ? `Funziona: ha risposto in ${r.seconds.toLocaleString("it-IT", { maximumFractionDigits: 1 })} secondi`
                 : aiError(r ? { kind: r.problem, message: r.detail } : check.error, engine)}
             </p>
+            {r?.answers && r.model && (
+              <p className="text-xs text-muted-foreground select-text">Modello: {r.model}</p>
+            )}
             {r?.program && (
               <p className="text-xs break-all text-muted-foreground select-text">
                 Claude Code {r.version ?? "(versione sconosciuta)"}, in {r.program}

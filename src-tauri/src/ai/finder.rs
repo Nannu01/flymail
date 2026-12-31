@@ -12,7 +12,7 @@ use specta::Type;
 use tauri::{Emitter as _, Manager as _};
 use tokio::sync::{Mutex, Notify};
 
-use super::events::{self, Found, FoundState};
+use super::events::{self, Found, FoundKind, FoundState};
 use crate::commands::calendar as calendars;
 use crate::commands::mail::{Id, stored_body};
 use crate::error::{CommandError, CommandResult, ErrorKind};
@@ -21,6 +21,8 @@ use crate::state::AppState;
 /// Looks the app starts by itself in a day, so that a flood of messages does not use up the
 /// user's plan.
 const BY_ITSELF: u32 = 80;
+/// Corrections of the user told to the model.
+const LESSONS: u32 = 12;
 /// How far back it goes: what is older is mostly over.
 const RECENT: i64 = 14 * 24 * 3_600_000;
 /// Between two rounds when nothing calls: on a phone it only works while the user is there.
@@ -96,6 +98,7 @@ pub async fn current(state: &AppState, m: &MessageRow) -> CommandResult<MailFind
                 };
                 f.event = there.map(Id);
                 f.state = match (f.state, there) {
+                    (FoundState::Done, _) => FoundState::Done,
                     (_, Some(_)) => FoundState::Added,
                     (FoundState::Added, None) => FoundState::Proposed,
                     (state, None) => state,
@@ -175,7 +178,11 @@ pub async fn look(state: &AppState, m: &MessageRow) -> CommandResult<Vec<Found>>
     let mut body: String = body.chars().take(room).collect();
     body.push_str(&attached(state, m).await);
     let from = sender(m);
-    let question = events::question(&m.subject, &from, m.received_at, &body);
+    let lessons = state
+        .store()?
+        .read(|c| Ok(events::lessons(&saved::corrected(c, LESSONS)?)))
+        .await?;
+    let question = events::question(&m.subject, &from, m.received_at, &body, &lessons);
     let items = events::found(&super::ask(question).await?, m.received_at)?;
     state
         .store()?
@@ -185,8 +192,12 @@ pub async fn look(state: &AppState, m: &MessageRow) -> CommandResult<Vec<Found>>
     let mut added = Vec::new();
     if settings.ai.events == MailEvents::Add {
         for (n, f) in current(state, m).await?.items.iter().enumerate() {
-            // What is over does not need to be written.
-            if f.state == FoundState::Proposed && f.when.end > now_ms() {
+            // What is over does not need to be written, nor what has no day.
+            let ahead = !f.what.done
+                // Dinner comes in half an hour.
+                && f.what.kind != events::FoundKind::Delivery
+                && f.when.as_ref().is_some_and(|w| w.end > now_ms());
+            if f.state == FoundState::Proposed && ahead {
                 added.push(add(state, m, n, None).await?);
             }
         }
@@ -203,6 +214,9 @@ pub async fn add(
 ) -> CommandResult<Found> {
     let mut items = current(state, m).await?.items;
     let f = items.get_mut(which).ok_or_else(missing)?;
+    if f.when.is_none() {
+        return Err(CommandError::new(ErrorKind::Invalid, "no day"));
+    }
     if f.event.is_none() {
         let calendar = match calendar {
             Some(c) => c,
@@ -218,21 +232,31 @@ pub async fn add(
     Ok(done)
 }
 
-/// Puts a proposal away, or takes it back.
-pub async fn dismiss(
+/// Puts a proposal away, says it is done, or takes it back.
+pub async fn mark(
     state: &AppState,
     m: &MessageRow,
     which: usize,
-    away: bool,
+    as_: FoundState,
 ) -> CommandResult<()> {
     let mut items = current(state, m).await?.items;
-    let f = items.get_mut(which).ok_or_else(missing)?;
-    f.state = if away {
-        FoundState::Dismissed
-    } else {
-        FoundState::Proposed
-    };
+    items.get_mut(which).ok_or_else(missing)?.mark(as_);
     save(state, m.id, items).await
+}
+
+/// The user says what it is; the messages like this one will be read better.
+pub async fn change(
+    state: &AppState,
+    m: &MessageRow,
+    which: usize,
+    kind: FoundKind,
+) -> CommandResult<Found> {
+    let mut items = current(state, m).await?.items;
+    let f = items.get_mut(which).ok_or_else(missing)?;
+    f.change(kind, m.received_at);
+    let now = f.clone();
+    save(state, m.id, items).await?;
+    Ok(now)
 }
 
 async fn save(state: &AppState, message: i64, items: Vec<Found>) -> CommandResult<()> {
@@ -335,9 +359,11 @@ async fn round(app: &tauri::AppHandle, rounds: &mut Rounds) -> CommandResult<()>
             return Ok(());
         }
         // The user may have changed their mind, or deleted it, in the meantime.
-        if !by_itself(store.read(flymail_store::settings::load).await?.ai) {
+        let ai = store.read(flymail_store::settings::load).await?.ai;
+        if !by_itself(ai) {
             return Ok(());
         }
+        super::choose(ai);
         let Ok(m) = message(&state, id).await else {
             continue;
         };

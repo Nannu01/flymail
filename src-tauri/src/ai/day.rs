@@ -192,7 +192,7 @@ pub fn question(material: &str) -> Question {
             Local::now().format("%A %Y-%m-%d %H:%M"),
             wrapped("elenco", material)
         ),
-        careful: false,
+        job: super::Job::Quick,
     }
 }
 

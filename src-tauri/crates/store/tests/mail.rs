@@ -1444,6 +1444,86 @@ async fn what_the_ai_has_to_look_at() {
 }
 
 #[tokio::test]
+async fn cards_are_searched_by_their_kind() {
+    use flymail_store::{found, search::Search};
+    use serde_json::json;
+
+    let (_dir, store) = open();
+    let id = account(&store).await;
+    store
+        .write(move |tx| {
+            let folders = [label("INBOX", Some("inbox")), label("SPAM", Some("spam"))];
+            mail::sync_labels(tx, id, &folders)
+        })
+        .await
+        .unwrap();
+    write(
+        &store,
+        id,
+        vec![
+            message("1", "a", 10, "enel@x.it", &["INBOX"]),
+            message("2", "b", 20, "negozio@x.it", &["INBOX"]),
+            message("3", "c", 30, "prof@x.it", &["INBOX"]),
+            message("4", "d", 40, "truffa@x.it", &["SPAM"]),
+        ],
+    )
+    .await;
+    let card = |kind: &str, state: &str, was: Option<&str>| json!({ "what": { "kind": kind }, "state": state, "was": was });
+    let cards = [
+        // Two of a kind in a message are one conversation.
+        vec![
+            card("payment", "proposed", None),
+            card("payment", "done", None),
+        ],
+        vec![
+            card("payment", "added", Some("parcel")),
+            card("task", "dismissed", None),
+        ],
+        vec![card("task", "proposed", None)],
+        vec![card("payment", "proposed", None)],
+    ];
+    store
+        .write(move |tx| {
+            for (uid, all) in (1..).zip(&cards) {
+                let message = tx.query_row(
+                    "SELECT id FROM messages WHERE received_at = ?1",
+                    [uid * 10],
+                    |r| r.get(0),
+                )?;
+                found::save_events(tx, message, all)?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let kinds = store.read(found::kinds).await.unwrap();
+    let many = |kind| kinds.iter().filter(|(k, _)| k == kind).count();
+    assert_eq!((many("payment"), many("task"), kinds.len()), (2, 1, 3));
+    let of = |query: &'static str| {
+        let store = store.clone();
+        async move {
+            let page = store.read(move |c| Search::parse(query, 0).run(c, None, 20));
+            page.await.unwrap().threads.len()
+        }
+    };
+    assert_eq!(of("card:pagamenti").await, 2);
+    assert_eq!(of("card:task").await, 1);
+    // A group is all of its kinds.
+    assert_eq!(of("card:spese").await, 2);
+    assert_eq!(of("card:daFare").await, 1);
+    assert_eq!(of("card:biglietti").await, 0);
+    assert_eq!(of("card:treno").await, 0);
+    assert_eq!(of("card:pagamento da:enel").await, 1);
+    let taught = store
+        .read(|c| found::corrected::<serde_json::Value>(c, 5))
+        .await
+        .unwrap();
+    assert_eq!(taught.len(), 1);
+    assert_eq!(taught[0].2[0]["was"], "parcel");
+}
+
+#[tokio::test]
 async fn the_index_can_be_written_again() {
     let (_dir, store) = open();
     let id = account(&store).await;

@@ -24,6 +24,11 @@ import {
   type Found_Serialize,
   type MailFindings_Serialize,
   type QuickReply,
+  type AiSearch_Serialize,
+  type FoundKind_Serialize as FoundKind,
+  type FoundState,
+  type FoundCounts_Serialize,
+  type PhoneModel_Serialize,
   type Report_Serialize,
   type Step_Serialize,
   type Account_Serialize,
@@ -558,9 +563,25 @@ export const api = {
         ? commands.addFoundEvent(message, which, calendar)
         : mockAi.addEvent(message, which);
     },
-    async dismissEvent(message: number, which: number, away: boolean): Promise<void> {
-      if (isTauri) await commands.dismissFoundEvent(message, which, away);
-      else mockAi.dismissEvent(message, which, away);
+    /** Put away, done, or back as it was. */
+    async markFound(message: number, which: number, state: FoundState): Promise<void> {
+      if (isTauri) await commands.markFoundEvent(message, which, state);
+      else mockAi.markFound(message, which, state);
+    },
+    async changeKind(message: number, which: number, kind: FoundKind): Promise<Found_Serialize> {
+      return isTauri
+        ? commands.changeFoundKind(message, which, kind)
+        : mockAi.changeKind(message, which, kind);
+    },
+    async kinds(): Promise<FoundCounts_Serialize> {
+      return isTauri ? commands.foundKinds() : mockAi.kinds();
+    },
+    /** A search written by the AI out of the user's words. */
+    async search(wish: string): Promise<AiSearch_Serialize> {
+      return isTauri ? commands.searchWithAi(wish) : mockAi.search(wish);
+    },
+    async phoneModels(): Promise<PhoneModel_Serialize[]> {
+      return isTauri ? commands.phoneModels() : mockAi.phoneModels();
     },
     async eventFields(message: number, which: number): Promise<EventFields_Serialize> {
       return isTauri

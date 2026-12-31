@@ -1,5 +1,6 @@
 //! What the AI does in the app (`crate::ai`).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, Local};
@@ -7,15 +8,19 @@ use flymail_core::pim::EventFields;
 use flymail_mail::compose::plain_text;
 use flymail_store::compose;
 use flymail_store::mail::MessageRow;
+use flymail_store::search::{FOUND_GROUPS, Search};
+use serde::Serialize;
+use specta::Type;
 use tauri::State;
 
 use super::mail::Id;
 use crate::agents::AppRef;
 use crate::ai::assistant::{Command, Report, Session, Step};
 use crate::ai::day::{self, Brief};
-use crate::ai::events::{self, Found};
+use crate::ai::events::{self, Found, FoundKind, FoundState};
 use crate::ai::finder::{self, MailFindings};
-use crate::ai::{self, AiCheck, AiDraft, AiStatus, AiTask, QuickReply, Writing};
+use crate::ai::search::{self, AiSearch};
+use crate::ai::{self, AiCheck, AiDraft, AiStatus, AiTask, PhoneModel, QuickReply, Writing};
 use crate::error::{CommandError, CommandResult, ErrorKind};
 use crate::state::AppState;
 
@@ -138,17 +143,119 @@ pub async fn add_found_event(
     finder::add(&state, &m, which as usize, calendar.map(|c| c.0)).await
 }
 
-/// Puts one of them away, or takes it back.
+/// Puts one of them away, says it is done, or takes it back.
 #[tauri::command]
 #[specta::specta]
-pub async fn dismiss_found_event(
+pub async fn mark_found_event(
     state: State<'_, AppState>,
     id: Id,
     which: u32,
-    away: bool,
+    mark: FoundState,
 ) -> CommandResult<()> {
     let m = finder::message(&state, id.0).await?;
-    finder::dismiss(&state, &m, which as usize, away).await
+    finder::mark(&state, &m, which as usize, mark).await
+}
+
+/// The user says what it is, where the AI got it wrong.
+#[tauri::command]
+#[specta::specta]
+pub async fn change_found_kind(
+    state: State<'_, AppState>,
+    id: Id,
+    which: u32,
+    kind: FoundKind,
+) -> CommandResult<Found> {
+    let m = finder::message(&state, id.0).await?;
+    finder::change(&state, &m, which as usize, kind).await
+}
+
+/// How many conversations hold a kind of thing.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct KindCount {
+    pub kind: FoundKind,
+    pub count: u32,
+}
+
+/// The same for a group of kinds (`FOUND_GROUPS` of the search).
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupCount {
+    pub group: String,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundCounts {
+    pub kinds: Vec<KindCount>,
+    pub groups: Vec<GroupCount>,
+}
+
+fn counts(all: &[(String, i64)]) -> FoundCounts {
+    let mut kinds = BTreeMap::<&str, u32>::new();
+    for (kind, _) in all {
+        *kinds.entry(kind).or_default() += 1;
+    }
+    let groups = FOUND_GROUPS.iter().map(|(group, _, of)| {
+        // One conversation with two trains is one.
+        let threads: BTreeSet<i64> = all
+            .iter()
+            .filter(|(kind, _)| of.contains(&kind.as_str()))
+            .map(|(_, thread)| *thread)
+            .collect();
+        GroupCount {
+            group: (*group).to_owned(),
+            count: u32::try_from(threads.len()).unwrap_or(u32::MAX),
+        }
+    });
+    FoundCounts {
+        groups: groups.filter(|g| g.count > 0).collect(),
+        kinds: kinds
+            .into_iter()
+            .filter_map(|(kind, count)| {
+                let kind = serde_json::from_value(kind.into()).ok()?;
+                Some(KindCount { kind, count })
+            })
+            .collect(),
+    }
+}
+
+/// The kinds there are in the mail, for the search.
+#[tauri::command]
+#[specta::specta]
+pub async fn found_kinds(state: State<'_, AppState>) -> CommandResult<FoundCounts> {
+    let all = state.store()?.read(flymail_store::found::kinds).await?;
+    Ok(counts(&all))
+}
+
+/// Times a search that finds nothing is written again, larger.
+const WIDER: usize = 1;
+
+/// Writes the search for what the user says in their words, and makes sure it finds something.
+#[tauri::command]
+#[specta::specta]
+pub async fn search_with_ai(state: State<'_, AppState>, wish: String) -> CommandResult<AiSearch> {
+    allowed(&state).await?;
+    let now = Local::now().format("%A %Y-%m-%d").to_string();
+    let mut tried = Vec::new();
+    loop {
+        let answer = ai::ask(search::question(&wish, &now, &tried)).await?;
+        let found = search::answer(&answer)?;
+        let query = Search::parse(&found.query, flymail_store::mail::now_ms());
+        let page = state.store()?.read(move |c| query.run(c, None, 1)).await?;
+        if !page.threads.is_empty() || tried.len() >= WIDER {
+            return Ok(found);
+        }
+        tried.push(found.query);
+    }
+}
+
+/// The models this phone can use; none on a computer, where they are Claude's.
+#[tauri::command]
+#[specta::specta]
+pub async fn phone_models() -> CommandResult<Vec<PhoneModel>> {
+    ai::models().await
 }
 
 /// One of them as the event editor wants it, to change it before saving.
@@ -259,4 +366,32 @@ pub async fn write_with_ai(
         },
     );
     Ok(ai::draft_of(&ai::ask(question).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_kind_has_its_group() {
+        let all: Vec<(String, i64)> = [("train", 1), ("bus", 1), ("cinema", 2), ("task", 1)]
+            .map(|(k, t)| (k.to_owned(), t))
+            .into();
+        let c = counts(&all);
+        let groups: Vec<_> = c
+            .groups
+            .iter()
+            .map(|g| (g.group.as_str(), g.count))
+            .collect();
+        assert_eq!(groups, [("todo", 1), ("tickets", 2)]);
+        assert_eq!(c.kinds.len(), 4);
+        // The names are those of the kinds, and each is in one group only.
+        let mut seen = BTreeSet::new();
+        for kind in FOUND_GROUPS.iter().flat_map(|(_, _, of)| *of) {
+            assert!(seen.insert(kind), "{kind} twice");
+            let read: FoundKind = serde_json::from_value((*kind).into()).unwrap();
+            assert_eq!(serde_json::to_value(read).unwrap(), *kind);
+        }
+        assert_eq!(seen.len(), 21);
+    }
 }

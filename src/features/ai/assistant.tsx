@@ -753,7 +753,7 @@ export function AssistantButton() {
       animate={{ scale: 1 }}
       whileTap={{ scale: 0.9 }}
       transition={{ type: "spring", duration: 0.5, bounce: 0.35 }}
-      onClick={() => setCommander(true, "", true)}
+      onClick={() => setCommander(true, "", "ai")}
       className="ai-fill ai-shine absolute right-6 bottom-22 z-10 flex size-10 items-center justify-center rounded-xl shadow-[0_8px_22px_-8px_var(--ai-a)]"
     >
       <AiSpark busy={false} />

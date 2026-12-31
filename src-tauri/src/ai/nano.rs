@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::{AiStatus, Question, failed};
+use super::{AiStatus, Job, PhoneModel, Question, failed};
 use crate::error::{CommandError, CommandResult, ErrorKind};
 
 /// Tokens the answer may take.
@@ -29,18 +29,37 @@ async fn call<T: serde::de::DeserializeOwned + Send + 'static>(
 }
 
 pub async fn status() -> CommandResult<AiStatus> {
-    call("ai.status", json!({})).await
+    call("ai.status", json!({ "model": super::choice().nano })).await
+}
+
+/// The ones this phone has, or can download.
+pub async fn models() -> CommandResult<Vec<PhoneModel>> {
+    call("ai.models", json!({})).await
+}
+
+/// Who answers now, as the system calls it.
+pub async fn name() -> Option<String> {
+    let id = super::choice().nano;
+    let all = models().await.ok()?;
+    all.into_iter().find(|m| m.id == id).and_then(|m| m.name)
 }
 
 pub async fn prepare() -> CommandResult<()> {
-    call("ai.prepare", json!({})).await
+    call("ai.prepare", json!({ "model": super::choice().nano })).await
 }
 
 pub async fn ask(question: Question) -> CommandResult<String> {
-    let most = if question.careful { LONG } else { SHORT };
+    let most = if question.job == Job::Quick {
+        SHORT
+    } else {
+        LONG
+    };
     call(
         "ai.ask",
-        json!({ "rules": question.rules, "text": question.text, "most": most }),
+        json!({
+            "rules": question.rules, "text": question.text, "most": most,
+            "model": super::choice().nano,
+        }),
     )
     .await
 }

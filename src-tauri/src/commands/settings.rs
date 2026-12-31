@@ -8,7 +8,9 @@ use crate::state::AppState;
 #[specta::specta]
 pub async fn get_settings(state: State<'_, AppState>) -> CommandResult<Settings> {
     let store = state.store()?.clone();
-    Ok(store.read(flymail_store::settings::load).await?)
+    let settings = store.read(flymail_store::settings::load).await?;
+    crate::ai::choose(settings.ai);
+    Ok(settings)
 }
 
 /// Saves the settings and returns them as stored (validated and clamped).
@@ -33,6 +35,7 @@ pub async fn save_settings(
         })
         .await?;
     crate::logs::detailed(saved.general.detailed_logs);
+    crate::ai::choose(saved.ai);
     crate::ai::finder::wake();
     if let Some(agents) = state.agents.get() {
         agents.apply().await;

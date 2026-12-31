@@ -163,7 +163,16 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   shortcuts: { custom: [] },
   agents: { http: true, port: 47833, approvalMinutes: 5, keepRunning: false },
-  ai: { buttons: true, claude: false, autonomy: "review", events: "ask" },
+  ai: {
+    buttons: true,
+    claude: false,
+    autonomy: "review",
+    events: "ask",
+    model: "auto",
+    effort: "auto",
+    reader: "auto",
+    nano: "auto",
+  },
 };
 
 function num(value: number | null | undefined, fallback: number): number {

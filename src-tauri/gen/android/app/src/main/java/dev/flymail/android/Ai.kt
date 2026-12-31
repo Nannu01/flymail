@@ -6,14 +6,21 @@ import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.common.GenAiException
 import com.google.mlkit.genai.prompt.GenerateContentRequest
 import com.google.mlkit.genai.prompt.Generation
+import com.google.mlkit.genai.prompt.GenerativeModel
+import com.google.mlkit.genai.prompt.ModelPreference
+import com.google.mlkit.genai.prompt.ModelReleaseStage
 import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.generateContentRequest
+import com.google.mlkit.genai.prompt.generationConfig
+import com.google.mlkit.genai.prompt.modelConfig
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -22,32 +29,76 @@ import org.json.JSONObject
  */
 object Ai {
     private const val TIMEOUT = 90_000L
-    private val model by lazy { Generation.getClient() }
+    /** The one of the system, and the others a newer phone may have. */
+    private val clients = ConcurrentHashMap<String, GenerativeModel>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var downloading = false
     @Volatile private var bytes = 0L
 
-    fun status(): JSONObject {
-        val state =
-            try {
-                when (runBlocking { withTimeout(10_000) { model.checkStatus() } }) {
-                    FeatureStatus.AVAILABLE -> "ready"
-                    FeatureStatus.DOWNLOADING -> "downloading"
-                    FeatureStatus.DOWNLOADABLE -> if (downloading) "downloading" else "downloadable"
-                    else -> "missing"
-                }
-            } catch (e: Exception) {
-                // Phones without the service of the system end here.
-                Log.i("Flymail", "no model on this phone", e)
-                "missing"
+    private fun client(id: String): GenerativeModel =
+        clients.getOrPut(id) {
+            when (id) {
+                "fast" -> Generation.getClient(chosen(ModelReleaseStage.STABLE, ModelPreference.FAST))
+                "full" -> Generation.getClient(chosen(ModelReleaseStage.STABLE, ModelPreference.FULL))
+                "preview" ->
+                    Generation.getClient(chosen(ModelReleaseStage.PREVIEW, ModelPreference.FULL))
+                else -> Generation.getClient()
             }
-        return JSONObject()
-            .put("engine", "nano")
-            .put("state", state)
-            .put("megabytes", if (downloading) bytes / 1_000_000 else JSONObject.NULL)
+        }
+
+    private fun chosen(stage: Int, wish: Int) = generationConfig {
+        modelConfig = modelConfig {
+            releaseStage = stage
+            preference = wish
+        }
     }
 
-    fun prepare() {
+    private fun stateOf(id: String): String =
+        try {
+            when (runBlocking { withTimeout(10_000) { client(id).checkStatus() } }) {
+                FeatureStatus.AVAILABLE -> "ready"
+                FeatureStatus.DOWNLOADING -> "downloading"
+                FeatureStatus.DOWNLOADABLE -> if (downloading) "downloading" else "downloadable"
+                else -> "missing"
+            }
+        } catch (e: Exception) {
+            // Phones without the service of the system end here.
+            Log.i("Flymail", "no model $id on this phone", e)
+            "missing"
+        }
+
+    /** The one the user chose, or the usual one if this phone does not have it. */
+    private fun usable(id: String) =
+        if (id != "auto" && stateOf(id) == "missing") "auto" else id
+
+    fun status(id: String): JSONObject =
+        JSONObject()
+            .put("engine", "nano")
+            .put("state", stateOf(usable(id)))
+            .put("megabytes", if (downloading) bytes / 1_000_000 else JSONObject.NULL)
+
+    /** All of them, with the name the system gives to each. */
+    fun models(): JSONArray {
+        val all = JSONArray()
+        for (id in listOf("auto", "fast", "full", "preview")) {
+            val state = stateOf(id)
+            val name =
+                if (state != "ready") null
+                else
+                    try {
+                        runBlocking { withTimeout(5_000) { client(id).getBaseModelName() } }
+                    } catch (e: Exception) {
+                        null
+                    }
+            all.put(
+                JSONObject().put("id", id).put("state", state).put("name", name ?: JSONObject.NULL)
+            )
+        }
+        return all
+    }
+
+    fun prepare(id: String) {
+        val model = client(usable(id))
         if (downloading) return
         downloading = true
         bytes = 0
@@ -69,11 +120,12 @@ object Ai {
         }
     }
 
-    fun ask(rules: String, text: String, most: Int): String =
+    fun ask(id: String, rules: String, text: String, most: Int): String =
         try {
+            val model = client(usable(id))
             runBlocking {
                 withTimeout(TIMEOUT) {
-                    val answer = model.generateContent(fitting(rules, text, most))
+                    val answer = model.generateContent(fitting(model, rules, text, most))
                     answer.candidates.firstOrNull()?.text ?: ""
                 }
             }
@@ -85,7 +137,12 @@ object Ai {
         }
 
     /** The question, with less and less of the text until it is as short as the model needs. */
-    private suspend fun fitting(rules: String, text: String, most: Int): GenerateContentRequest {
+    private suspend fun fitting(
+        model: GenerativeModel,
+        rules: String,
+        text: String,
+        most: Int,
+    ): GenerateContentRequest {
         val room = model.getTokenLimit() - most
         var kept = text
         while (true) {

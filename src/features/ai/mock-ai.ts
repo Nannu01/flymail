@@ -6,11 +6,16 @@ import type {
   AiStatus_Serialize,
   AiTask,
   Brief_Serialize,
+  AiSearch_Serialize,
   Command,
   EventFields_Serialize,
+  FoundCounts_Serialize,
   FoundEvent_Serialize,
+  FoundKind_Serialize,
+  FoundState,
   Found_Serialize,
   MailFindings_Serialize,
+  PhoneModel_Serialize,
   QuickReply,
   Report_Serialize,
   Step_Serialize,
@@ -34,7 +39,9 @@ const NOTHING: FoundEvent_Serialize = {
   seat: null,
   company: null,
   price: null,
+  method: null,
   note: null,
+  done: false,
 };
 
 const today = startOfDay(new Date()).getTime();
@@ -125,8 +132,64 @@ const SAMPLES: Pick<Found_Serialize, "what" | "when">[] = [
     when: timed(9, 9, 120),
   },
   {
-    what: { ...NOTHING, kind: "deadline", title: "Scadenza bolletta luce", price: "64,20 €" },
+    what: {
+      ...NOTHING,
+      kind: "bill",
+      title: "Bolletta della luce",
+      company: "Enel Energia",
+      number: "4432-2027",
+      price: "64,20 €",
+    },
     when: whole(4),
+  },
+  {
+    what: {
+      ...NOTHING,
+      kind: "task",
+      title: "Consegnare l'assignment di Reti",
+      company: "Politecnico di Torino",
+      start: "x",
+      note: "Un solo PDF sul portale, massimo 10 pagine",
+    },
+    when: { ...timed(2, 23.98, 1) },
+  },
+  {
+    what: {
+      ...NOTHING,
+      kind: "task",
+      title: "Compilare il modulo di iscrizione",
+      note: "Serve il numero di matricola",
+    },
+    when: null,
+  },
+  {
+    what: {
+      ...NOTHING,
+      kind: "payment",
+      title: "Cuffie senza fili",
+      company: "MediaWorld",
+      number: "8KJ20391XL",
+      price: "89,90 €",
+      method: "PayPal",
+      done: true,
+    },
+    when: whole(-1),
+  },
+  {
+    what: {
+      ...NOTHING,
+      kind: "delivery",
+      title: "Sushi da Kiko",
+      company: "Glovo",
+      number: "GL-88120",
+      price: "23,40 €",
+      place: "Corso Duca degli Abruzzi 24",
+    },
+    when: timed(0, 20.5, 0.5),
+  },
+  {
+    what: { ...NOTHING, kind: "deadline", title: "Scade la tessera della biblioteca" },
+    when: whole(1),
   },
 ];
 
@@ -177,6 +240,7 @@ export const mockAi = {
       version: isPhone ? null : "2.1.358",
       answers: true,
       seconds: 2.4,
+      model: isPhone ? "nano-v3" : "claude-haiku-5-5",
       problem: null,
       detail: null,
     }),
@@ -213,18 +277,70 @@ export const mockAi = {
     found.set(message, all);
     return all[which];
   },
-  dismissEvent(message: number, which: number, away: boolean): void {
+  markFound(message: number, which: number, state: FoundState): void {
     const all = [...found.get(message)!];
-    all[which] = { ...all[which]!, state: away ? "dismissed" : "proposed" };
+    const f = all[which]!;
+    // As the app does: a bill that was paid is a payment.
+    const swap: Partial<FoundEvent_Serialize> =
+      state === "done" && f.what.kind === "bill"
+        ? { kind: "payment", done: true }
+        : state === "proposed" && f.state === "done" && f.what.kind === "payment"
+          ? { kind: "bill", done: false }
+          : {};
+    all[which] = { ...f, what: { ...f.what, ...swap }, state };
     found.set(message, all);
   },
+  changeKind(message: number, which: number, kind: FoundKind_Serialize): Found_Serialize {
+    const all = [...found.get(message)!];
+    const old = all[which]!;
+    all[which] = { ...old, what: { ...old.what, kind }, was: old.was ?? old.what.kind };
+    found.set(message, all);
+    return all[which];
+  },
+  kinds: (): FoundCounts_Serialize => ({
+    groups: [
+      { group: "todo", count: 9 },
+      { group: "expenses", count: 18 },
+      { group: "deliveries", count: 12 },
+      { group: "tickets", count: 8 },
+      { group: "bookings", count: 1 },
+      { group: "plans", count: 2 },
+    ],
+    kinds: [
+      { kind: "payment", count: 14 },
+      { kind: "bill", count: 4 },
+      { kind: "delivery", count: 3 },
+      { kind: "parcel", count: 9 },
+      { kind: "task", count: 6 },
+      { kind: "train", count: 5 },
+      { kind: "flight", count: 1 },
+      { kind: "show", count: 2 },
+      { kind: "deadline", count: 3 },
+      { kind: "exam", count: 2 },
+      { kind: "hotel", count: 1 },
+    ],
+  }),
+  search: (wish: string): Promise<AiSearch_Serialize> =>
+    later({
+      query: /luca|giulia/i.test(wish) ? "from:luca newer_than:1y" : "progetto OR esame",
+      meaning: "messaggi sul progetto e sugli esami",
+    }),
+  phoneModels: (): PhoneModel_Serialize[] =>
+    isPhone
+      ? [
+          { id: "auto", state: "ready", name: "nano-v3" },
+          { id: "fast", state: "downloadable", name: null },
+          { id: "full", state: "ready", name: "nano-v3" },
+          { id: "preview", state: "missing", name: null },
+        ]
+      : [],
   eventFields(message: number, which: number): EventFields_Serialize {
     const { what, when } = found.get(message)![which]!;
     return {
       summary: what.title ?? "",
       description: [what.number, what.code, what.seat, what.note].filter(Boolean).join("\n"),
       location: what.place ?? what.from ?? "",
-      when,
+      when: when ?? whole(0),
       recurrence: [],
       attendees: [],
       reminders: null,

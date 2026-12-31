@@ -235,7 +235,7 @@ export function ThreadList() {
               className="self-center text-muted-foreground"
               aria-label="Cerca nella posta"
               title={`Cerca (${MOD}F)`}
-              onClick={() => setSearch("")}
+              onClick={() => useMail.getState().setCommander(true, "", "search")}
             >
               <Search />
             </Button>
@@ -247,10 +247,6 @@ export function ThreadList() {
             onChange={setSearch}
             filters={searching ? results.filters : []}
             ignored={searching ? results.ignored : []}
-            onDown={() => {
-              scrollRef.current?.focus();
-              move(1);
-            }}
           />
         )}
         {search === null && (

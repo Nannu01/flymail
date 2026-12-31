@@ -333,6 +333,10 @@ fn operator(op: &str, value: &str, now: i64) -> Operator {
                 vec![c.as_str().to_owned().into()],
             )
         }),
+        "card" | "tipo" => found_kinds(value).map(|k| {
+            let kinds = serde_json::json!(k).to_string();
+            Cond::Sql(FOUND.into(), vec![kinds.into()])
+        }),
         "before" | "prima" => date(value).map(|d| at("<", LOCAL_MIDNIGHT, d.into())),
         "after" | "dopo" => date(value).map(|d| at(">=", LOCAL_MIDNIGHT, d.into())),
         "older_than" => age(value).map(|ms| at("<", "?", (now - ms).into())),
@@ -432,6 +436,68 @@ fn named_folder(value: &str) -> Option<Cond> {
         format!("{IN_FOLDER} f.name LIKE ? ESCAPE '\\' OR f.name LIKE '%/' || ? ESCAPE '\\')"),
         vec![like(value).into(), like(value).into()],
     ))
+}
+
+/// What the AI recognized in the message (`message_events`), but for what the user put away.
+const FOUND: &str = "EXISTS (SELECT 1 FROM message_events e, json_each(e.found) f
+    WHERE e.message_id = m.id AND json_extract(f.value, '$.what.kind') IN (SELECT value FROM json_each(?))
+      AND json_extract(f.value, '$.state') <> 'dismissed')";
+
+/// The kinds of cards as one looks for them: "biglietti" are those of a train and of a concert.
+/// The name in the app, the one in Italian, the kinds.
+pub const FOUND_GROUPS: &[(&str, &str, &[&str])] = &[
+    ("todo", "dafare", &["task", "deadline"]),
+    ("expenses", "spese", &["bill", "payment"]),
+    ("deliveries", "consegne", &["parcel", "delivery"]),
+    (
+        "tickets",
+        "biglietti",
+        &["train", "flight", "bus", "ferry", "show", "cinema", "sport"],
+    ),
+    ("bookings", "prenotazioni", &["hotel", "restaurant", "car"]),
+    (
+        "plans",
+        "impegni",
+        &["exam", "lesson", "meeting", "health", "other"],
+    ),
+];
+
+/// What `card:` asks for: a group, or a kind alone.
+fn found_kinds(value: &str) -> Option<Vec<&'static str>> {
+    let name = value.to_lowercase();
+    FOUND_GROUPS
+        .iter()
+        .find(|(id, it, _)| name == *id || name == *it)
+        .map(|(_, _, kinds)| kinds.to_vec())
+        .or_else(|| found_kind(&name).map(|k| vec![k]))
+}
+
+/// `card:treno`: the kinds of `src-tauri/src/ai/events.rs`, by the name they have in the app.
+fn found_kind(value: &str) -> Option<&'static str> {
+    Some(match value {
+        "train" | "treno" | "treni" => "train",
+        "flight" | "volo" | "voli" => "flight",
+        "bus" | "autobus" | "pullman" => "bus",
+        "ferry" | "traghetto" | "traghetti" => "ferry",
+        "car" | "auto" | "noleggio" => "car",
+        "hotel" | "soggiorno" | "soggiorni" => "hotel",
+        "restaurant" | "ristorante" | "ristoranti" => "restaurant",
+        "parcel" | "consegna" | "ordine" | "ordini" | "pacco" | "pacchi" => "parcel",
+        "delivery" | "cibo" | "asporto" => "delivery",
+        "show" | "spettacolo" | "spettacoli" | "concerto" | "concerti" => "show",
+        "cinema" => "cinema",
+        "sport" => "sport",
+        "health" | "salute" | "visita" | "visite" => "health",
+        "meeting" | "incontro" | "incontri" | "riunione" | "riunioni" => "meeting",
+        "exam" | "esame" | "esami" => "exam",
+        "lesson" | "lezione" | "lezioni" => "lesson",
+        "deadline" | "scadenza" | "scadenze" => "deadline",
+        "bill" | "bills" | "dapagare" | "da-pagare" | "bolletta" | "bollette" => "bill",
+        "payment" | "pagamento" | "pagamenti" | "ricevuta" | "ricevute" => "payment",
+        "task" | "tasks" | "attività" | "compito" | "compiti" => "task",
+        "other" | "evento" | "eventi" => "other",
+        _ => return None,
+    })
 }
 
 fn category(value: &str) -> Option<Category> {
@@ -562,5 +628,9 @@ mod tests {
         assert_eq!(s.ignored, ["before:domani"]);
         assert!(!s.is_empty());
         assert!(Search::parse("before:domani", 0).is_empty());
+        assert_eq!(
+            Search::parse("card:treni card:boh", 0).ignored,
+            ["card:boh"]
+        );
     }
 }

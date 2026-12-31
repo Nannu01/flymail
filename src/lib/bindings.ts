@@ -272,8 +272,16 @@ export const commands = {
 	findEvents: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<MailFindings_Serialize>("find_events", { id }, options),
 	/**  Writes one of the events of a message in the calendar. */
 	addFoundEvent: (id: Id, which: number, calendar: Id | null, options?: InvokeOptions) => __TAURI_INVOKE<Found_Serialize>("add_found_event", { id, which, calendar }, options),
-	/**  Puts one of them away, or takes it back. */
-	dismissFoundEvent: (id: Id, which: number, away: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("dismiss_found_event", { id, which, away }, options),
+	/**  Puts one of them away, says it is done, or takes it back. */
+	markFoundEvent: (id: Id, which: number, mark: FoundState, options?: InvokeOptions) => __TAURI_INVOKE<null>("mark_found_event", { id, which, mark }, options),
+	/**  The user says what it is, where the AI got it wrong. */
+	changeFoundKind: (id: Id, which: number, kind: FoundKind_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Found_Serialize>("change_found_kind", { id, which, kind }, options),
+	/**  The kinds there are in the mail, for the search. */
+	foundKinds: (options?: InvokeOptions) => __TAURI_INVOKE<FoundCounts_Serialize>("found_kinds", undefined, options),
+	/**  Writes the search for what the user says in their words, and makes sure it finds something. */
+	searchWithAi: (wish: string, options?: InvokeOptions) => __TAURI_INVOKE<AiSearch_Serialize>("search_with_ai", { wish }, options),
+	/**  The models this phone can use; none on a computer, where they are Claude's. */
+	phoneModels: (options?: InvokeOptions) => __TAURI_INVOKE<PhoneModel_Serialize[]>("phone_models", undefined, options),
 	/**  One of them as the event editor wants it, to change it before saving. */
 	foundEventFields: (id: Id, which: number, options?: InvokeOptions) => __TAURI_INVOKE<EventFields_Serialize>("found_event_fields", { id, which }, options),
 	/**  What matters today; `None` if there is nothing to talk about. */
@@ -599,6 +607,8 @@ export type AiCheck_Deserialize = {
 	version?: string | null,
 	answers: boolean,
 	seconds: number,
+	/**  Who really answered, as it is called there. */
+	model?: string | null,
 	problem?: ErrorKind | null,
 	/**  What it said, when it did not work. */
 	detail?: string | null,
@@ -611,6 +621,8 @@ export type AiCheck_Serialize = {
 	version: string | null,
 	answers: boolean,
 	seconds: number,
+	/**  Who really answered, as it is called there. */
+	model: string | null,
 	problem: ErrorKind | null,
 	/**  What it said, when it did not work. */
 	detail: string | null,
@@ -638,6 +650,23 @@ export type AiEngine =
 /**  The model of the phone: the text stays there. */
 "nano";
 
+/**  What to look for, in the language of the search. */
+export type AiSearch = AiSearch_Serialize | AiSearch_Deserialize;
+
+/**  What to look for, in the language of the search. */
+export type AiSearch_Deserialize = {
+	query: string,
+	/**  In a few words, how the wish was understood. */
+	meaning?: string,
+};
+
+/**  What to look for, in the language of the search. */
+export type AiSearch_Serialize = {
+	query: string,
+	/**  In a few words, how the wish was understood. */
+	meaning: string,
+};
+
 /**  Settings → Intelligenza artificiale (`src/ai` of the app). */
 export type AiSettings = AiSettings_Serialize | AiSettings_Deserialize;
 
@@ -650,6 +679,12 @@ export type AiSettings_Deserialize = {
 	/**  The one commands start with; each can have another. */
 	autonomy?: Autonomy,
 	events?: MailEvents,
+	/**  These are of the device: they do not follow the user to the others. */
+	model?: ClaudeModel,
+	effort?: Effort,
+	/**  For what it reads by itself, message after message. */
+	reader?: ClaudeModel,
+	nano?: NanoModel,
 };
 
 /**  Settings → Intelligenza artificiale (`src/ai` of the app). */
@@ -661,6 +696,12 @@ export type AiSettings_Serialize = {
 	/**  The one commands start with; each can have another. */
 	autonomy: Autonomy,
 	events: MailEvents,
+	/**  These are of the device: they do not follow the user to the others. */
+	model: ClaudeModel,
+	effort: Effort,
+	/**  For what it reads by itself, message after message. */
+	reader: ClaudeModel,
+	nano: NanoModel,
 };
 
 export type AiState = "ready" | 
@@ -1034,6 +1075,11 @@ export type CertInfo = {
 	sha256: string,
 };
 
+/**  Which Claude answers, on a computer. */
+export type ClaudeModel = 
+/**  The lightest one that does each thing well. */
+"auto" | "haiku" | "sonnet" | "opus" | "fable";
+
 /**  A program that can use Flymail, and whether it does. */
 export type ClientStatus = ClientStatus_Serialize | ClientStatus_Deserialize;
 
@@ -1399,6 +1445,9 @@ export type Draft_Serialize = {
 	synced: boolean,
 };
 
+/**  How much it thinks before it answers. */
+export type Effort = "auto" | "low" | "medium" | "high" | "xhigh" | "max";
+
 export type ErrorKind = 
 /**  The local database could not be opened (see `DatabaseInfo` for details). */
 "databaseUnavailable" | "database" | 
@@ -1568,6 +1617,18 @@ export type Folder_Serialize = {
 
 export type Found = Found_Serialize | Found_Deserialize;
 
+export type FoundCounts = FoundCounts_Serialize | FoundCounts_Deserialize;
+
+export type FoundCounts_Deserialize = {
+	kinds: KindCount_Deserialize[],
+	groups: GroupCount[],
+};
+
+export type FoundCounts_Serialize = {
+	kinds: KindCount_Serialize[],
+	groups: GroupCount[],
+};
+
 /**  As the model tells it: times are on the clock of the place. */
 export type FoundEvent = FoundEvent_Serialize | FoundEvent_Deserialize;
 
@@ -1590,7 +1651,11 @@ export type FoundEvent_Deserialize = {
 	/**  Who carries, sells or organizes. */
 	company?: string | null,
 	price?: string | null,
+	/**  How it was paid: `PayPal`, `Visa 1234`. */
+	method?: string | null,
 	note?: string | null,
+	/**  Over already: paid, delivered, handed in. */
+	done?: boolean,
 };
 
 /**  As the model tells it: times are on the clock of the place. */
@@ -1612,37 +1677,69 @@ export type FoundEvent_Serialize = {
 	/**  Who carries, sells or organizes. */
 	company: string | null,
 	price: string | null,
+	/**  How it was paid: `PayPal`, `Visa 1234`. */
+	method: string | null,
 	note: string | null,
+	/**  Over already: paid, delivered, handed in. */
+	done: boolean,
 };
 
 /**  What it is about: each has its icon and its way of being shown. */
 export type FoundKind = FoundKind_Serialize | FoundKind_Deserialize;
 
 /**  What it is about: each has its icon and its way of being shown. */
-export type FoundKind_Deserialize = "train" | "flight" | "bus" | "ferry" | "car" | "hotel" | "restaurant" | "parcel" | "show" | "cinema" | "sport" | "health" | "meeting" | "exam" | "lesson" | "deadline" | "payment" | string;
+export type FoundKind_Deserialize = "train" | "flight" | "bus" | "ferry" | "car" | "hotel" | "restaurant" | "parcel" | 
+/**  Food on its way: Glovo, Deliveroo. */
+"delivery" | "show" | "cinema" | "sport" | "health" | "meeting" | "exam" | "lesson" | 
+/**  Something ends, or must be there, by a day. */
+"deadline" | 
+/**  Money to be paid, by a day or without. */
+"bill" | 
+/**  Money already paid, or received. */
+"payment" | 
+/**  Something the user has to do, check or hand in, with a day or without. */
+"task" | string;
 
 /**  What it is about: each has its icon and its way of being shown. */
-export type FoundKind_Serialize = "train" | "flight" | "bus" | "ferry" | "car" | "hotel" | "restaurant" | "parcel" | "show" | "cinema" | "sport" | "health" | "meeting" | "exam" | "lesson" | "deadline" | "payment" | "other";
+export type FoundKind_Serialize = "train" | "flight" | "bus" | "ferry" | "car" | "hotel" | "restaurant" | "parcel" | 
+/**  Food on its way: Glovo, Deliveroo. */
+"delivery" | "show" | "cinema" | "sport" | "health" | "meeting" | "exam" | "lesson" | 
+/**  Something ends, or must be there, by a day. */
+"deadline" | 
+/**  Money to be paid, by a day or without. */
+"bill" | 
+/**  Money already paid, or received. */
+"payment" | 
+/**  Something the user has to do, check or hand in, with a day or without. */
+"task" | "other";
 
 /**  What became of it. */
 export type FoundState = "proposed" | 
 /**  It is in the calendar: put there from here, or by the user before. */
-"added" | "dismissed";
+"added" | "dismissed" | 
+/**  The user did what there was to do. */
+"done";
 
 export type Found_Deserialize = {
 	what: FoundEvent_Deserialize,
-	when: When_Deserialize,
+	/**  `None`: nobody said when. */
+	when?: When_Deserialize | null,
 	state: FoundState,
 	/**  The one in the calendar. */
 	event?: Id | null,
+	/**  What the model had taken it for, before the user said what it is. */
+	was?: FoundKind_Deserialize | null,
 };
 
 export type Found_Serialize = {
 	what: FoundEvent_Serialize,
-	when: When_Serialize,
+	/**  `None`: nobody said when. */
+	when: When_Serialize | null,
 	state: FoundState,
 	/**  The one in the calendar. */
 	event: Id | null,
+	/**  What the model had taken it for, before the user said what it is. */
+	was?: FoundKind_Serialize,
 };
 
 /**  A token just made. It is not kept: this is the only time it is seen. */
@@ -1728,6 +1825,12 @@ export type Grant = {
 	accountId: number,
 	area: Area,
 	level: Level,
+};
+
+/**  The same for a group of kinds (`FOUND_GROUPS` of the search). */
+export type GroupCount = {
+	group: string,
+	count: number,
 };
 
 export type HomeCard = 
@@ -1908,6 +2011,21 @@ export type Invite_Serialize = {
 	eventAt: Millis | null,
 	/**  What else the user has at that time. */
 	conflicts: Occurrence_Serialize[],
+};
+
+/**  How many conversations hold a kind of thing. */
+export type KindCount = KindCount_Serialize | KindCount_Deserialize;
+
+/**  How many conversations hold a kind of thing. */
+export type KindCount_Deserialize = {
+	kind: FoundKind_Deserialize,
+	count: number,
+};
+
+/**  How many conversations hold a kind of thing. */
+export type KindCount_Serialize = {
+	kind: FoundKind_Serialize,
+	count: number,
 };
 
 /**  How many of some conversations have a label. */
@@ -2119,6 +2237,11 @@ export type Millis = number;
 
 export type NameOrder = "given" | "family";
 
+/**  Which Gemini Nano answers, on a phone that has more than one. */
+export type NanoModel = "auto" | "fast" | "full" | 
+/**  The next version, where the phone already has it. */
+"preview";
+
 /**  Where a notification shows the color of the account. */
 export type NoticeStyle = 
 /**  A line next to the name of who wrote. */
@@ -2240,6 +2363,25 @@ export type OtherDevice = {
 export type PageCursor = {
 	at: number,
 	id: Id,
+};
+
+/**  One of the models of a phone. */
+export type PhoneModel = PhoneModel_Serialize | PhoneModel_Deserialize;
+
+/**  One of the models of a phone. */
+export type PhoneModel_Deserialize = {
+	id: NanoModel,
+	state: AiState,
+	/**  As the system calls it. */
+	name?: string | null,
+};
+
+/**  One of the models of a phone. */
+export type PhoneModel_Serialize = {
+	id: NanoModel,
+	state: AiState,
+	/**  As the system calls it. */
+	name: string | null,
 };
 
 /**  Something only the user can allow, in a window of the system. */

@@ -210,6 +210,44 @@ pub enum MailEvents {
     Add,
 }
 
+/// Which Claude answers, on a computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ClaudeModel {
+    /// The lightest one that does each thing well.
+    #[default]
+    Auto,
+    Haiku,
+    Sonnet,
+    Opus,
+    Fable,
+}
+
+/// How much it thinks before it answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Effort {
+    #[default]
+    Auto,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+/// Which Gemini Nano answers, on a phone that has more than one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum NanoModel {
+    #[default]
+    Auto,
+    Fast,
+    Full,
+    /// The next version, where the phone already has it.
+    Preview,
+}
+
 /// Settings → Intelligenza artificiale (`src/ai` of the app).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
@@ -221,6 +259,12 @@ pub struct AiSettings {
     /// The one commands start with; each can have another.
     pub autonomy: Autonomy,
     pub events: MailEvents,
+    /// These are of the device: they do not follow the user to the others.
+    pub model: ClaudeModel,
+    pub effort: Effort,
+    /// For what it reads by itself, message after message.
+    pub reader: ClaudeModel,
+    pub nano: NanoModel,
 }
 
 impl Default for AiSettings {
@@ -230,6 +274,10 @@ impl Default for AiSettings {
             claude: false,
             autonomy: Autonomy::Review,
             events: MailEvents::Ask,
+            model: ClaudeModel::Auto,
+            effort: Effort::Auto,
+            reader: ClaudeModel::Auto,
+            nano: NanoModel::Auto,
         }
     }
 }
@@ -977,7 +1025,8 @@ mod tests {
                 "http": false, "port": 50000, "approvalMinutes": 10, "keepRunning": true
             },
             "ai": {
-                "buttons": false, "claude": true, "autonomy": "careful", "events": "suggest"
+                "buttons": false, "claude": true, "autonomy": "careful", "events": "suggest",
+                "model": "opus", "effort": "xhigh", "reader": "haiku", "nano": "fast"
             },
             "shortcuts": { "custom": [{ "action": "archive", "keys": "y" }] }
         });

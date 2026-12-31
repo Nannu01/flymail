@@ -73,7 +73,7 @@ export function useAppActions(): (id: ShortcutId) => boolean {
           mail.setCommander(true);
           return true;
         case "assistant":
-          mail.setCommander(true, "", true);
+          mail.setCommander(true, "", "ai");
           return true;
         case "search":
           if (mail.section === "contacts") {
@@ -84,9 +84,7 @@ export function useAppActions(): (id: ShortcutId) => boolean {
             mail.setCommander(true);
             return true;
           }
-          mail.setSection("mail");
-          mail.setSearch(mail.search ?? "");
-          document.querySelector<HTMLInputElement>("[data-mail-search]")?.select();
+          mail.setCommander(true, mail.search ?? "", "search");
           return true;
         case "sectionHome":
           mail.setSection("home");

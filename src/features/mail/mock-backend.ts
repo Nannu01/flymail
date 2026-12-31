@@ -153,6 +153,13 @@ function mockCondition(
     case "is":
       if (value === "unread" || value === "nonletto") return (t) => t.unread;
       return value === "starred" || value === "speciale" ? (t) => t.starred : null;
+    case "card":
+      return (t) => t.id % 7 === value.length % 7;
+    case "newer_than": {
+      const days = { d: 1, m: 30, y: 365 }[value.at(-1)!] ?? 1;
+      const from = Date.now() - parseInt(value) * days * 86_400_000;
+      return (t) => t.lastMessageAt > from;
+    }
     default:
       return null;
   }

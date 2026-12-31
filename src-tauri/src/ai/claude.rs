@@ -12,12 +12,13 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use flymail_core::settings::{AiSettings, ClaudeModel, Effort};
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::AsyncWriteExt as _;
 use tokio::process::Command;
 
-use super::{AiCheck, AiEngine, AiState, AiStatus, Question, failed};
+use super::{AiCheck, AiEngine, AiState, AiStatus, Job, PhoneModel, Question, failed};
 use crate::agents::clients::{claude_code, claude_codes};
 use crate::error::{CommandError, CommandResult, ErrorKind};
 
@@ -52,22 +53,56 @@ pub async fn prepare() -> CommandResult<()> {
     Ok(())
 }
 
+/// Only a phone has models of its own: here they are Claude's.
+#[allow(clippy::unused_async, reason = "the phone has to ask the system")]
+pub async fn models() -> CommandResult<Vec<PhoneModel>> {
+    Ok(vec![])
+}
+
 /// How it is started. An option Claude Code does not know is taken away, but for the ones that
 /// keep it harmless.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Arguments(Vec<Vec<String>>);
 
 /// Older versions work without these.
-const SPARE: [&str; 5] = [
+const SPARE: [&str; 6] = [
     "--safe-mode",
     "--setting-sources",
     "--disable-slash-commands",
     "--no-session-persistence",
+    "--effort",
     "--model",
 ];
 
+/// The model and the effort for a job: the user's, or the lightest that does it well.
+fn chosen(job: Job, ai: AiSettings) -> (&'static str, Option<&'static str>) {
+    let own = if job == Job::Read {
+        ai.reader
+    } else {
+        ai.model
+    };
+    let model = match (own, job) {
+        (ClaudeModel::Haiku, _) | (ClaudeModel::Auto, Job::Quick) => "haiku",
+        (ClaudeModel::Sonnet | ClaudeModel::Auto, _) => "sonnet",
+        (ClaudeModel::Opus, _) => "opus",
+        (ClaudeModel::Fable, _) => "fable",
+    };
+    let effort = match ai.effort {
+        // Many and short: there is little to think about.
+        _ if job == Job::Read => Some("low"),
+        Effort::Auto => (job == Job::Quick).then_some("low"),
+        Effort::Low => Some("low"),
+        Effort::Medium => Some("medium"),
+        Effort::High => Some("high"),
+        Effort::Xhigh => Some("xhigh"),
+        Effort::Max => Some("max"),
+    };
+    (model, effort)
+}
+
 impl Arguments {
-    fn new(question: &Question, tools: Option<&Path>) -> Self {
+    fn new(question: &Question, tools: Option<&Path>, ai: AiSettings) -> Self {
+        let (model, effort) = chosen(question.job, ai);
         let one = |name: &str| vec![name.to_owned()];
         let two = |name: &str, value: &str| vec![name.to_owned(), value.to_owned()];
         let mut list = vec![one("-p")];
@@ -86,9 +121,12 @@ impl Arguments {
             two("--tools", ""),
             one("--no-session-persistence"),
             two("--output-format", "json"),
-            two("--model", if question.careful { "sonnet" } else { "haiku" }),
+            two("--model", model),
             two("--system-prompt", &question.rules),
         ]);
+        if let Some(effort) = effort {
+            list.push(two("--effort", effort));
+        }
         Self(list)
     }
 
@@ -246,8 +284,8 @@ impl Start<'_> {
     }
 
     /// Asks, without the options this version does not know.
-    async fn ask(&self, question: &Question, tools: Option<&Path>) -> CommandResult<String> {
-        let mut args = Arguments::new(question, tools);
+    async fn ask(&self, question: &Question, tools: Option<&Path>) -> CommandResult<Reply> {
+        let mut args = Arguments::new(question, tools, super::choice());
         loop {
             let done = self.run(args.list(), &question.text).await?;
             if let Some(option) = unknown_option(&done.problems) {
@@ -267,7 +305,7 @@ impl Start<'_> {
             if answer.api_error_status == Some(404) && args.drop("--model") {
                 continue;
             }
-            return answer.text();
+            return answer.reply();
         }
     }
 }
@@ -323,7 +361,7 @@ async fn reach(
     question: &Question,
     tools: Option<Tools<'_>>,
     limit: Duration,
-) -> CommandResult<String> {
+) -> CommandResult<Reply> {
     let mut first = None;
     let mut late = false;
     // First as it is, then as the user's terminal would do.
@@ -343,7 +381,7 @@ async fn reach(
             };
             let used = || tools.is_some_and(|t| t.used.load(Ordering::Acquire));
             match start.ask(question, tools.map(|t| t.config)).await {
-                Ok(text) => return Ok(text),
+                Ok(reply) => return Ok(reply),
                 Err(e) if try_again(&e) && !used() => {
                     tracing::warn!(
                         program = %program.display(), terminal, kind = ?e.kind, why = %e.message,
@@ -368,7 +406,7 @@ async fn reach(
 }
 
 pub async fn ask(question: Question) -> CommandResult<String> {
-    reach(&question, None, TIMEOUT).await
+    Ok(reach(&question, None, TIMEOUT).await?.text)
 }
 
 /// Lets Claude use the tools of Flymail for one command: `token` opens only that.
@@ -393,7 +431,7 @@ pub async fn work(question: Question, token: &str, used: &AtomicBool) -> Command
         token,
         used,
     };
-    reach(&question, Some(tools), WORK).await
+    Ok(reach(&question, Some(tools), WORK).await?.text)
 }
 
 /// Tries it from beginning to end, for the settings.
@@ -418,10 +456,14 @@ pub async fn check() -> AiCheck {
     let question = Question {
         rules: "Rispondi solo con la parola: pronto".into(),
         text: "Sei pronto?".into(),
-        careful: false,
+        // The one the user chose.
+        job: Job::Write,
     };
-    match ask(question).await {
-        Ok(_) => check.answers = true,
+    match reach(&question, None, TIMEOUT).await {
+        Ok(reply) => {
+            check.answers = true;
+            check.model = reply.model;
+        }
         Err(e) => {
             check.problem = Some(e.kind);
             check.detail = Some(e.message);
@@ -442,6 +484,16 @@ struct Answer {
     api_error: Option<String>,
     #[serde(default)]
     api_error_status: Option<u16>,
+    /// By model.
+    #[serde(default, rename = "modelUsage")]
+    used: HashMap<String, Value>,
+}
+
+/// What it said, and which model did.
+#[derive(Debug)]
+struct Reply {
+    text: String,
+    model: Option<String>,
 }
 
 /// With "verbose" in the user's settings it is the last of a list; a wrapper or a warning may
@@ -469,9 +521,15 @@ fn answer(out: &[u8]) -> Option<Answer> {
 }
 
 impl Answer {
-    fn text(self) -> CommandResult<String> {
+    fn reply(self) -> CommandResult<Reply> {
         if !self.is_error {
-            return Ok(self.result);
+            // Small ones may help with the housekeeping: who wrote the most is the one.
+            let words = |v: &Value| v.get("outputTokens").and_then(Value::as_u64).unwrap_or(0);
+            let model = self.used.iter().max_by_key(|(_, v)| words(v));
+            return Ok(Reply {
+                model: model.map(|(name, _)| name.clone()),
+                text: self.result,
+            });
         }
         let said = self.result.to_lowercase();
         let kind = match (self.api_error.as_deref(), self.api_error_status) {
@@ -495,14 +553,18 @@ mod tests {
     use super::*;
 
     fn arguments() -> Arguments {
-        Arguments::new(&super::super::summary("a", "b", "c", "d"), None)
+        Arguments::new(
+            &super::super::summary("a", "b", "c", "d"),
+            None,
+            AiSettings::default(),
+        )
     }
 
     #[test]
     fn never_has_other_tools() {
         for tools in [None, Some(Path::new("tools.json"))] {
             let q = super::super::summary("a", "b", "c", "d");
-            let mut args = Arguments::new(&q, tools);
+            let mut args = Arguments::new(&q, tools, AiSettings::default());
             let harmless = |args: &Arguments| {
                 let all: Vec<_> = args.list().map(String::as_str).collect();
                 let at = all.iter().position(|a| *a == "--tools").unwrap();
@@ -519,6 +581,20 @@ mod tests {
             assert!(!args.drop("--tools") && !args.drop("--strict-mcp-config"));
             assert!(!args.drop("--output-format"));
         }
+    }
+
+    #[test]
+    fn the_user_chooses_who_answers() {
+        let mut ai = AiSettings::default();
+        assert_eq!(chosen(Job::Quick, ai), ("haiku", Some("low")));
+        assert_eq!(chosen(Job::Write, ai), ("sonnet", None));
+        ai.model = ClaudeModel::Opus;
+        ai.effort = Effort::High;
+        assert_eq!(chosen(Job::Quick, ai), ("opus", Some("high")));
+        // What it reads by itself does not follow: it would eat the limits of the plan.
+        assert_eq!(chosen(Job::Read, ai), ("sonnet", Some("low")));
+        ai.reader = ClaudeModel::Haiku;
+        assert_eq!(chosen(Job::Read, ai), ("haiku", Some("low")));
     }
 
     #[test]
@@ -582,7 +658,7 @@ mod tests {
 
     #[test]
     fn reads_every_shape_of_answer() {
-        let text = |s: &str| answer(s.as_bytes()).unwrap().text().unwrap();
+        let text = |s: &str| answer(s.as_bytes()).unwrap().reply().unwrap().text;
         assert_eq!(text(r#"{"is_error":false,"result":"Ecco"}"#), "Ecco");
         // "verbose": true in the user's settings.
         assert_eq!(
@@ -599,7 +675,7 @@ mod tests {
 
     #[test]
     fn tells_why_there_is_no_answer() {
-        let error = |s: &str| answer(s.as_bytes()).unwrap().text().unwrap_err();
+        let error = |s: &str| answer(s.as_bytes()).unwrap().reply().unwrap_err();
         assert_eq!(
             error(
                 r#"{"is_error":true,"api_error":"no_credential","api_error_status":null,"result":"Not logged in"}"#

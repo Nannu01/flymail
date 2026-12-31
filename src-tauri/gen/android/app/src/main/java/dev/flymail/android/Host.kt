@@ -51,9 +51,16 @@ object Host {
             "phone.alwaysOn" -> done { AlwaysOn.set(app, ask.getBoolean("on")) }
             "phone.noticeStyle" -> done { Notices.setStyle(app, ask.getString("style")) }
             "phone.every" -> done { Work.setEvery(app, ask.getInt("minutes")) }
-            "ai.status" -> Ai.status()
-            "ai.prepare" -> done { Ai.prepare() }
-            "ai.ask" -> Ai.ask(ask.getString("rules"), ask.getString("text"), ask.getInt("most"))
+            "ai.status" -> Ai.status(ask.getString("model"))
+            "ai.models" -> Ai.models()
+            "ai.prepare" -> done { Ai.prepare(ask.getString("model")) }
+            "ai.ask" ->
+                Ai.ask(
+                    ask.getString("model"),
+                    ask.getString("rules"),
+                    ask.getString("text"),
+                    ask.getInt("most"),
+                )
             else -> throw IllegalArgumentException("unknown request $name")
         }
     }

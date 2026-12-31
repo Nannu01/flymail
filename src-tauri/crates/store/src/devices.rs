@@ -26,7 +26,7 @@ type Result<T> = std::result::Result<T, StoreError>;
 
 /// They depend on the screen or on the computer, or open it to its agents. The last two name
 /// accounts and calendars by local numbers: they travel in records of their own.
-const LOCAL_SETTINGS: [&str; 9] = [
+const LOCAL_SETTINGS: [&str; 13] = [
     "agents.",
     "updates.",
     "appearance.uiScale",
@@ -36,6 +36,10 @@ const LOCAL_SETTINGS: [&str; 9] = [
     "general.detailedLogs",
     "calendar.defaultCalendar",
     "notifications.muted",
+    "ai.model",
+    "ai.effort",
+    "ai.reader",
+    "ai.nano",
 ];
 
 const DAY: i64 = 24 * 3600 * 1000;

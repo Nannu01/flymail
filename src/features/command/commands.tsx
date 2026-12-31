@@ -453,7 +453,7 @@ export function useCommands(
                 icon: Sparkles,
                 magic: true,
                 stays: true,
-                run: () => useMail.getState().setCommander(true, text, true),
+                run: () => useMail.getState().setCommander(true, text, "ai"),
               },
             ]
           : [],
@@ -467,11 +467,8 @@ export function useCommands(
             id: "search-mail",
             label: `Cerca «${text}» nella posta`,
             icon: Search,
-            run: () => {
-              const mail = useMail.getState();
-              mail.setSection("mail");
-              mail.setSearch(text);
-            },
+            stays: true,
+            run: () => useMail.getState().setCommander(true, text, "search"),
           },
         ],
       },

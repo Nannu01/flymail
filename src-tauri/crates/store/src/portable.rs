@@ -17,8 +17,17 @@ type Result<T> = std::result::Result<T, StoreError>;
 
 pub const FORMAT: u32 = 1;
 
-/// They name accounts and calendars of this computer, or open it to its agents.
-const LOCAL: [&str; 3] = ["calendar.defaultCalendar", "notifications.muted", "agents."];
+/// They name accounts and calendars of this computer, open it to its agents, or choose the
+/// model that answers on it.
+const LOCAL: [&str; 7] = [
+    "calendar.defaultCalendar",
+    "notifications.muted",
+    "agents.",
+    "ai.model",
+    "ai.effort",
+    "ai.reader",
+    "ai.nano",
+];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

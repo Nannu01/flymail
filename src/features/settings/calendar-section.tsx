@@ -137,7 +137,7 @@ export function CalendarSection() {
           size="sm"
           variant="outline"
           onClick={() =>
-            useMail.getState().setSettingsOpen(true, "ai", "Leggi le mail e trova gli eventi")
+            useMail.getState().setSettingsOpen(true, "ai", "Leggi le mail e prepara le card")
           }
         >
           Cambia

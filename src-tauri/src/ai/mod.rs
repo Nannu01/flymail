@@ -12,18 +12,22 @@ pub mod events;
 pub mod finder;
 #[cfg(mobile)]
 mod nano;
+pub mod search;
 
 #[cfg(desktop)]
 use claude as engine;
 #[cfg(mobile)]
 use nano as engine;
 
+use std::sync::RwLock;
+
+use flymail_core::settings::{AiSettings, NanoModel};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::error::{CommandError, CommandResult, ErrorKind};
 
-pub use engine::{prepare, status};
+pub use engine::{models, prepare, status};
 
 /// Who answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -55,6 +59,16 @@ pub struct AiStatus {
     pub megabytes: Option<u32>,
 }
 
+/// One of the models of a phone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PhoneModel {
+    pub id: NanoModel,
+    pub state: AiState,
+    /// As the system calls it.
+    pub name: Option<String>,
+}
+
 /// How a try from beginning to end went, for the settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -64,6 +78,8 @@ pub struct AiCheck {
     pub version: Option<String>,
     pub answers: bool,
     pub seconds: u32,
+    /// Who really answered, as it is called there.
+    pub model: Option<String>,
     pub problem: Option<ErrorKind>,
     /// What it said, when it did not work.
     pub detail: Option<String>,
@@ -105,8 +121,35 @@ pub struct Question {
     /// On one line: on Windows it may go through a batch file, which takes no more.
     pub rules: String,
     pub text: String,
-    /// Quick answers for the summaries, better ones for the messages.
-    pub careful: bool,
+    pub job: Job,
+}
+
+/// What a question is for: each has the model that suits it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Job {
+    /// Summaries, proposals: quick and light.
+    Quick,
+    /// What people will read, and commands: better, and slower.
+    Write,
+    /// Messages read by themselves, one after the other.
+    Read,
+}
+
+/// The models the user chose for this device.
+static CHOICE: RwLock<Option<AiSettings>> = RwLock::new(None);
+
+/// Whenever the settings are read or saved.
+pub fn choose(ai: AiSettings) {
+    *CHOICE
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ai);
+}
+
+fn choice() -> AiSettings {
+    CHOICE
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .unwrap_or_default()
 }
 
 /// What is known of the message being written.
@@ -150,7 +193,7 @@ pub fn summary(subject: &str, from: &str, date: &str, body: &str) -> Question {
                 &format!("Da: {from}\nData: {date}\nOggetto: {subject}\n\n{body}")
             )
         ),
-        careful: false,
+        job: Job::Quick,
     }
 }
 
@@ -214,7 +257,7 @@ pub fn writing(task: AiTask, wish: &str, w: &Writing) -> Question {
     Question {
         rules,
         text: parts.join("\n\n"),
-        careful: true,
+        job: Job::Write,
     }
 }
 
@@ -230,7 +273,7 @@ pub fn translation(body: &str) -> Question {
             "{}\n\nTraduci questa email in italiano.",
             wrapped("email", body)
         ),
-        careful: true,
+        job: Job::Write,
     }
 }
 
@@ -257,7 +300,7 @@ pub fn replies(subject: &str, from: &str, date: &str, body: &str, name: Option<&
                 &format!("Da: {from}\nData: {date}\nOggetto: {subject}\n\n{body}")
             )
         ),
-        careful: false,
+        job: Job::Quick,
     }
 }
 
@@ -371,12 +414,13 @@ pub async fn check() -> AiCheck {
     let asked = ask(Question {
         rules: "Rispondi solo con la parola: pronto".into(),
         text: "Sei pronto?".into(),
-        careful: false,
+        job: Job::Quick,
     })
     .await;
     AiCheck {
         answers: asked.is_ok(),
         seconds: u32::try_from(started.elapsed().as_secs()).unwrap_or(u32::MAX),
+        model: nano::name().await,
         problem: asked.as_ref().err().map(|e| e.kind),
         detail: asked.err().map(|e| e.message),
         ..AiCheck::default()

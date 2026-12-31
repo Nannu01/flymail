@@ -31,6 +31,44 @@ pub fn save_events<T: Serialize>(tx: &Transaction<'_>, message: i64, all: &[T]) 
     Ok(())
 }
 
+/// Which conversations hold each kind of thing, without the ones the user put away and those in
+/// the trash or spam.
+pub fn kinds(conn: &Connection) -> Result<Vec<(String, i64)>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT DISTINCT json_extract(f.value, '$.what.kind'), m.thread_id
+         FROM message_events e JOIN messages m ON m.id = e.message_id, json_each(e.found) f
+         WHERE json_extract(f.value, '$.state') <> 'dismissed'
+           AND m.account_id IN (SELECT id FROM accounts WHERE use_mail)
+           AND m.id NOT IN (SELECT mf.message_id FROM message_folders mf
+                 JOIN folders d ON d.id = mf.folder_id WHERE d.role IN ('trash', 'spam'))",
+    )?;
+    let all = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(all)
+}
+
+/// Sender, subject and findings of the last messages where the user corrected a kind.
+pub fn corrected<T: DeserializeOwned>(
+    conn: &Connection,
+    most: u32,
+) -> Result<Vec<(String, String, Vec<T>)>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT COALESCE(NULLIF(m.from_name, ''), m.from_addr, ''), m.subject, e.found
+         FROM message_events e JOIN messages m ON m.id = e.message_id
+         WHERE EXISTS (SELECT 1 FROM json_each(e.found) f
+                       WHERE json_extract(f.value, '$.was') IS NOT NULL)
+         ORDER BY e.looked_at DESC LIMIT ?1",
+    )?;
+    let rows: Vec<(String, String, String)> = stmt
+        .query_map([most], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(from, subject, all)| Some((from, subject, serde_json::from_str(&all).ok()?)))
+        .collect())
+}
+
 /// When somebody looked at a message for the last time.
 pub fn looked_at(conn: &Connection, message: i64) -> Result<Option<i64>> {
     Ok(conn

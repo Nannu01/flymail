@@ -547,7 +547,7 @@ impl Session {
             let answer = super::ask(Question {
                 rules: format!("{} {HAND}", rules(self.autonomy)),
                 text: format!("{about}{done}\n\nRispondi con un solo oggetto JSON."),
-                careful: true,
+                job: super::Job::Write,
             })
             .await?;
             let Ok(next) = json::<Map<String, Value>>(&answer) else {
@@ -601,7 +601,7 @@ impl Session {
             let question = Question {
                 rules: rules(self.autonomy),
                 text: about.to_owned(),
-                careful: true,
+                job: super::Job::Write,
             };
             return super::claude::work(question, &invitation.token, &self.used).await;
         }
@@ -715,7 +715,7 @@ fn brief(args: &Map<String, Value>) -> String {
 const HAND: &str = "Non hai strumenti tuoi: per usarne uno rispondi solo con \
     {\"tool\":\"nome\",\"args\":{…}} e riceverai il risultato; quando hai finito rispondi solo con \
     {\"answer\":\"…\"}. Strumenti: \
-    search_mail {query} (parole, from:, subject:, is:unread, category:newsletters, newer_than:7d); \
+    search_mail {query} (parole, from:, subject:, is:unread, category:newsletters, card:payment|parcel|task|deadline, newer_than:7d); \
     get_thread {thread_id}; \
     send_message {to:[email], subject, body_text}; \
     create_draft {to:[email], subject, body_text}; \
@@ -992,7 +992,7 @@ mod tests {
         let question = Question {
             rules: rules(Autonomy::Review),
             text: s.about(&command).await.unwrap(),
-            careful: true,
+            job: super::super::Job::Write,
         };
         let answer = super::super::claude::work(question, &invitation.token, &s.used)
             .await

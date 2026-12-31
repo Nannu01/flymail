@@ -34,6 +34,7 @@ export type BulkQuestion = {
   verb: string;
   run: () => void;
 };
+export type CommanderMode = "commands" | "ai" | "search";
 export type QuickFilter = "all" | "unread" | "attachments";
 
 type MailState = {
@@ -61,8 +62,8 @@ type MailState = {
   settingsSection: string | null;
   /** Label of the setting to point at. */
   setting: string | null;
-  /** The commander (⌘K), the text it opens with, and whether the AI is the one listening. */
-  commander: { open: boolean; text: string; ai: boolean };
+  /** The window of ⌘K, ⌘J and ⌘F: who is listening in it, and the text it opens with. */
+  commander: { open: boolean; text: string; mode: CommanderMode };
   /** The add-account wizard; `reconnect` is the account to sign in again. */
   wizard: { open: boolean; reconnect: number | null; from: AccountElsewhere_Serialize | null };
   setSection: (s: Section) => void;
@@ -78,7 +79,7 @@ type MailState = {
   setCategory: (c: Category | null) => void;
   setSearch: (text: string | null) => void;
   setSettingsOpen: (open: boolean, section?: string, setting?: string) => void;
-  setCommander: (open: boolean, text?: string, ai?: boolean) => void;
+  setCommander: (open: boolean, text?: string, mode?: CommanderMode) => void;
   /** `from` is an account another device has: only its sign-in is missing. */
   openWizard: (reconnect?: number, from?: AccountElsewhere_Serialize) => void;
   closeWizard: () => void;
@@ -103,7 +104,7 @@ export const useMail = create<MailState>((set, get) => ({
   settingsOpen: false,
   settingsSection: null,
   setting: null,
-  commander: { open: false, text: "", ai: false },
+  commander: { open: false, text: "", mode: "commands" },
   wizard: { open: false, reconnect: null, from: null },
   setSection: (section) => set({ section }),
   setFolder: (folderId) =>
@@ -138,7 +139,11 @@ export const useMail = create<MailState>((set, get) => ({
   setSearch: (search) => set({ search }),
   setSettingsOpen: (settingsOpen, section, setting) =>
     set({ settingsOpen, settingsSection: section ?? null, setting: setting ?? null }),
-  setCommander: (open, text = "", ai = false) => set({ commander: { open, text, ai } }),
+  setCommander: (open, text = "", mode) =>
+    // While it closes it stays what it was.
+    set((s) => ({
+      commander: { open, text, mode: mode ?? (open ? "commands" : s.commander.mode) },
+    })),
   openWizard: (reconnect, from) =>
     set({ wizard: { open: true, reconnect: reconnect ?? null, from: from ?? null } }),
   closeWizard: () => set({ wizard: { open: false, reconnect: null, from: null } }),
