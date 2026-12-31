@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-found-event-fields"
+description = "Enables the found_event_fields command without any pre-configured scope."
+commands.allow = ["found_event_fields"]
+
+[[permission]]
+identifier = "deny-found-event-fields"
+description = "Denies the found_event_fields command without any pre-configured scope."
+commands.deny = ["found_event_fields"]

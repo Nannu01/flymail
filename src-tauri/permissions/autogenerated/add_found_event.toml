@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-found-event"
+description = "Enables the add_found_event command without any pre-configured scope."
+commands.allow = ["add_found_event"]
+
+[[permission]]
+identifier = "deny-add-found-event"
+description = "Denies the add_found_event command without any pre-configured scope."
+commands.deny = ["add_found_event"]

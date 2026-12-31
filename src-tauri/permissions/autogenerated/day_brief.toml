@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-day-brief"
+description = "Enables the day_brief command without any pre-configured scope."
+commands.allow = ["day_brief"]
+
+[[permission]]
+identifier = "deny-day-brief"
+description = "Denies the day_brief command without any pre-configured scope."
+commands.deny = ["day_brief"]

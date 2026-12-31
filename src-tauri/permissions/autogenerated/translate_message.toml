@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-translate-message"
+description = "Enables the translate_message command without any pre-configured scope."
+commands.allow = ["translate_message"]
+
+[[permission]]
+identifier = "deny-translate-message"
+description = "Denies the translate_message command without any pre-configured scope."
+commands.deny = ["translate_message"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-message-events"
+description = "Enables the message_events command without any pre-configured scope."
+commands.allow = ["message_events"]
+
+[[permission]]
+identifier = "deny-message-events"
+description = "Denies the message_events command without any pre-configured scope."
+commands.deny = ["message_events"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-find-events"
+description = "Enables the find_events command without any pre-configured scope."
+commands.allow = ["find_events"]
+
+[[permission]]
+identifier = "deny-find-events"
+description = "Denies the find_events command without any pre-configured scope."
+commands.deny = ["find_events"]

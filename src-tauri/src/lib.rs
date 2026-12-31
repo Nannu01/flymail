@@ -477,6 +477,8 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     /// Regenerates `src/lib/bindings.ts`. CI runs this and fails if the file changed,
     /// so frontend types never drift from the Rust commands.
     #[test]
@@ -492,5 +494,35 @@ mod tests {
             serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
         assert_eq!(conf["identifier"], "dev.flymail.desktop");
         assert_eq!(flymail_auth::SERVICE, "dev.flymail.desktop");
+    }
+
+    /// A command must be in three places: the registry, the list of `build.rs` and the
+    /// permissions of the window. Where one is missing Tauri refuses the call, and neither the
+    /// compiler nor the preview in the browser notices.
+    #[test]
+    fn the_window_may_call_every_command() {
+        let quoted = |text: &str| -> BTreeSet<String> {
+            text.split('"').skip(1).step_by(2).map(Into::into).collect()
+        };
+        let source = include_str!("lib.rs");
+        let (_, registry) = source.split_once("collect_commands![").unwrap();
+        let (registry, _) = registry.split_once("])").unwrap();
+        let registered: BTreeSet<String> = registry
+            .split(',')
+            .filter_map(|c| Some(c.trim().rsplit_once("::")?.1.to_owned()))
+            .collect();
+        let (list, _) = include_str!("../build.rs").split_once("];").unwrap();
+        let listed = quoted(list);
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let allowed: BTreeSet<String> = conf["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| Some(p.as_str()?.strip_prefix("allow-")?.replace('-', "_")))
+            .collect();
+        assert!(registered.len() > 100);
+        assert_eq!(registered, listed, "build.rs");
+        assert_eq!(registered, allowed, "capabilities/default.json");
     }
 }
