@@ -1,9 +1,9 @@
 /** UI state of the mail section (selection, filters, open dialogs). Data lives in `data.ts`. */
 import { create } from "zustand";
 
-import type { AccountElsewhere_Serialize } from "@/lib/bindings";
+import type { AccountElsewhere_Serialize, Unsubscribe } from "@/lib/bindings";
 
-import type { Category } from "./types";
+import type { Category, Message } from "./types";
 
 export type Section = "home" | "mail" | "calendar" | "contacts";
 /** What the picker window chooses for some conversations. */
@@ -16,6 +16,15 @@ export type Undoable = {
   snoozed?: number[];
   /** A change of category. */
   category?: number;
+};
+/** The mailing list the user is about to leave (`unsubscribe.tsx`). */
+export type Leaving = {
+  /** Tells two requests apart. */
+  key: number;
+  message: Message;
+  list: Unsubscribe;
+  /** The address it writes to. */
+  account: string;
 };
 /** A question before touching many conversations. */
 export type BulkQuestion = {
@@ -40,6 +49,7 @@ type MailState = {
   leaving: ReadonlySet<number>;
   picker: Picker | null;
   confirm: BulkQuestion | null;
+  unsubscribing: Leaving | null;
   undo: Undoable[];
   filter: QuickFilter;
   /** Smart Inbox: the category tab, or the section opened with "Mostra tutti". */
@@ -85,6 +95,7 @@ export const useMail = create<MailState>((set, get) => ({
   leaving: NONE,
   picker: null,
   confirm: null,
+  unsubscribing: null,
   undo: [],
   filter: "all",
   category: null,

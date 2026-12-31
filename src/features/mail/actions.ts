@@ -9,9 +9,7 @@ import { toast } from "sonner";
 
 import type { AfterAction, CategoryScope, SwipeAction, ThreadAction } from "@/lib/bindings";
 import { currentSettings } from "@/lib/settings";
-import { api, openExternal } from "@/lib/tauri";
-
-import { refreshDrafts } from "@/features/compose/data";
+import { api } from "@/lib/tauri";
 
 import { CATEGORY_INFO } from "./categories";
 import { invalidateMail, mailKeys } from "./data";
@@ -19,7 +17,6 @@ import { listController } from "./list-controller";
 import { snoozeWhen } from "./snooze";
 import { useMail, type Undoable } from "./store";
 import {
-  personOf,
   type Category,
   type Folder,
   type FolderRole,
@@ -316,65 +313,11 @@ async function readAll(
 }
 
 /** Asks, then leaves the mailing list of a message, the way its sender says to. */
-function unsubscribe(client: QueryClient, m: Message, account: string) {
-  const { unsubscribe: list } = m;
-  if (!list) return;
-  const sender = personOf(m.from, true).name;
-  const text = {
-    oneClick: `Flymail chiede a ${list.to} di non scriverti più. Potrebbero volerci alcuni giorni.`,
-    mail: `Flymail invia la richiesta a ${list.to} per posta, da ${account}. Potrebbero volerci alcuni giorni.`,
-    page: `Si apre nel browser una pagina di ${list.to}: la disiscrizione si conferma lì.`,
-  }[list.way];
-  const go = async () => {
-    try {
-      const r = await api.mail.unsubscribe(m.id);
-      switch (r.outcome) {
-        case "done":
-          toast.success(`Hai chiesto a «${sender}» di non scriverti più`);
-          return;
-        case "sending":
-          toast(`Richiesta a «${sender}» in partenza`, {
-            action: {
-              label: "Annulla",
-              onClick: () =>
-                void api.compose
-                  .cancelSend(r.draft)
-                  .then((back) =>
-                    back ? api.compose.discard(r.draft) : void toast("La richiesta è già partita"),
-                  )
-                  .then(() => refreshDrafts(client))
-                  .catch(() => toast.error("Non è stato possibile annullare")),
-            },
-          });
-          void refreshDrafts(client);
-          return;
-        case "page":
-          openExternal(r.url);
-          return;
-        case "refused": {
-          const { page } = r;
-          toast.error(`${list.to} non ha accettato la richiesta`, {
-            ...(page && {
-              description: "Puoi provare dalla sua pagina.",
-              action: { label: "Apri", onClick: () => openExternal(page) },
-            }),
-          });
-        }
-      }
-    } catch {
-      toast.error("La richiesta non è partita", {
-        description: "Controlla la connessione e riprova tra poco.",
-      });
-    }
-  };
-  useMail.setState({
-    confirm: {
-      question: `Disiscriverti da «${sender}»?`,
-      text,
-      verb: list.way === "page" ? "Apri la pagina" : "Disiscriviti",
-      run: () => void go(),
-    },
-  });
+let requests = 0;
+
+function unsubscribe(message: Message, account: string) {
+  const { unsubscribe: list } = message;
+  if (list) useMail.setState({ unsubscribing: { key: ++requests, message, list, account } });
 }
 
 export function useMailActions() {
@@ -388,7 +331,7 @@ export function useMailActions() {
         categorize(client, threads, category, scope),
       readAll: (folder: Folder, category: Category | null, count: number) =>
         readAll(client, folder, category, count),
-      unsubscribe: (m: Message, account: string) => unsubscribe(client, m, account),
+      unsubscribe: (m: Message, account: string) => unsubscribe(m, account),
       snooze: (threads: number[], until: number) => snooze(client, threads, until),
       unsnooze: (threads: number[]) => unsnooze(client, threads),
       toggleRead: (t: ThreadSummary) => run(client, [t.id], { kind: t.unread ? "read" : "unread" }),

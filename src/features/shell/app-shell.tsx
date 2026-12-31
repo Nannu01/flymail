@@ -15,6 +15,7 @@ import { ConfirmBulk } from "@/features/mail/confirm-bulk";
 import { PickerDialog } from "@/features/mail/picker";
 import { Reader } from "@/features/mail/reader";
 import { useMail } from "@/features/mail/store";
+import { UnsubscribeDialog } from "@/features/mail/unsubscribe";
 import { ThreadList } from "@/features/mail/thread-list";
 import { SettingsDialog } from "@/features/settings/settings-dialog";
 import { useSettings } from "@/lib/settings";
@@ -59,6 +60,7 @@ export function AppShell() {
       </main>
       <PickerDialog />
       <ConfirmBulk />
+      <UnsubscribeDialog />
       <ScopeDialog />
       <Commander />
       <SettingsDialog />

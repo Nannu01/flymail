@@ -35,6 +35,7 @@ import { useFolders, useMailAccounts } from "@/features/mail/data";
 import { PickerDialog } from "@/features/mail/picker";
 import { Reader } from "@/features/mail/reader";
 import { useMail } from "@/features/mail/store";
+import { UnsubscribeDialog } from "@/features/mail/unsubscribe";
 import { ThreadList } from "@/features/mail/thread-list";
 import { SettingsDialog } from "@/features/settings/settings-dialog";
 import { SECTIONS } from "@/features/shell/sections";
@@ -90,6 +91,7 @@ export function PhoneShell() {
       <SideMenu />
       <PickerDialog />
       <ConfirmBulk />
+      <UnsubscribeDialog />
       <ScopeDialog />
       <Commander />
       <SettingsDialog />
