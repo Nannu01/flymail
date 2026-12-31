@@ -30,12 +30,13 @@ export function useDayDrag() {
   const begin = (e: React.PointerEvent, event: Occurrence | null) => {
     // A finger scrolls, and opens what it touches.
     if (e.button !== 0 || e.pointerType === "touch") return;
+    if (!e.currentTarget.contains(e.target as Node)) return;
     const day = dayAt(e.clientX, e.clientY);
     if (!day || (event && !event.editable)) return;
     start.current = { x: e.clientX, y: e.clientY, moved: false };
     setDrag({ event, from: day, to: day });
+    // Without stopping the press: what is open must know that it has to close.
     e.currentTarget.setPointerCapture(e.pointerId);
-    e.stopPropagation();
   };
   const handlers = (event: Occurrence | null) => ({
     onPointerDown: (e: React.PointerEvent) => begin(e, event),

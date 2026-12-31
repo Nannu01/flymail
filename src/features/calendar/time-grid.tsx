@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSettings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
+import { useClosingClick } from "./closing-click";
 import { useCalendarActions, type Calendar, type Occurrence } from "./data";
 import { useDayDrag } from "./day-drag";
 import { EventBlock, EventLine } from "./event-chip";
@@ -81,7 +82,9 @@ export function TimeGrid({
   const scroll = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const down = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const taken = useRef<Event | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const closing = useClosingClick();
   const editor = useCalendar((s) => s.editor);
 
   // Opens on the working hours.
@@ -113,7 +116,10 @@ export function TimeGrid({
   const begin = (e: React.PointerEvent, kind: Drag["kind"], event: Occurrence | null) => {
     // A finger scrolls, and opens what it touches.
     if (e.button !== 0 || e.pointerType === "touch") return;
-    e.stopPropagation();
+    // From an event up to the grid under it, or from what opens over them: already taken care of.
+    // The press itself must go on, or what is open would not know it has to close.
+    if (taken.current === e.nativeEvent || !grid.current!.contains(e.target as Node)) return;
+    taken.current = e.nativeEvent;
     if (event && !event.editable) return;
     down.current = { x: e.clientX, y: e.clientY, moved: false };
     const at = pointAt(e);
@@ -207,6 +213,7 @@ export function TimeGrid({
                 "linear-gradient(to bottom, var(--border) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in oklch, var(--border) 45%, transparent) 1px, transparent 1px)",
               backgroundSize: `100% ${HOUR_PX}px, 100% ${HOUR_PX / 2}px`,
             }}
+            onPointerDownCapture={closing.note}
             onPointerDown={(e) => begin(e, "create", null)}
             onPointerMove={onMove}
             onPointerUp={onUp}
@@ -218,6 +225,7 @@ export function TimeGrid({
               const target = e.target as Element;
               // What opens over the grid reaches it through React.
               if (target.closest("[data-event]") || !e.currentTarget.contains(target)) return;
+              if (closing.just()) return;
               const at = pointAt(e as unknown as React.PointerEvent);
               const start = atMinutes(days[at.column]!, Math.floor(at.minutes / 30) * 30);
               useCalendar

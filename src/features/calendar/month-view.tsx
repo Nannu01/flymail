@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useSettings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
+import { useClosingClick } from "./closing-click";
 import type { Calendar, Occurrence } from "./data";
 import { useDayDrag } from "./day-drag";
 import { EventLine } from "./event-chip";
@@ -64,6 +65,7 @@ export function MonthView({
   }, [weeks.length]);
   const drag = useDayDrag();
   const startNew = useCalendar((s) => s.startNew);
+  const closing = useClosingClick();
   const steps = useRef<ReturnType<typeof wheelSteps>>(null);
   // From one month to another. Lists that open over the calendar scroll by themselves.
   const onWheel = (e: React.WheelEvent) => {
@@ -102,7 +104,9 @@ export function MonthView({
                   key={d.getTime()}
                   data-day={dateField(d)}
                   {...drag.handlers(null)}
+                  onPointerDownCapture={closing.note}
                   onDoubleClick={() => {
+                    if (closing.just()) return;
                     const start = atMinutes(d, dayStart * 60 + 60);
                     startNew({ start, end: start + duration * MINUTE, allDay: false });
                   }}
