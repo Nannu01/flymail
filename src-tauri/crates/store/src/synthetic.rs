@@ -226,6 +226,7 @@ fn record(rng: &mut Rng, n: usize, total: usize) -> MessageRecord {
         is_draft: false,
         has_calendar_invite: false,
         list_unsubscribe: None,
+        one_click_unsubscribe: false,
         list_id: None,
         is_automated: category != Category::People,
         category,

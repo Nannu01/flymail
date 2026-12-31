@@ -9,6 +9,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use flymail_core::mail::{Address, AttachmentKind, Category, CategorySource, Services};
 use flymail_core::settings::RemoteImages;
 use flymail_mail::sanitize::without_trackers;
+use flymail_mail::unsubscribe::{Way, ways};
 use flymail_store::lessons;
 use flymail_store::mail::{self as repo, AttachmentRow, MessageRow, ThreadQuery, ThreadRow};
 use flymail_store::search::Search;
@@ -109,6 +110,10 @@ pub struct AttachmentPreview {
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each one shows something of its own"
+)]
 pub struct Thread {
     pub id: Id,
     pub account_id: Id,
@@ -129,6 +134,9 @@ pub struct Thread {
     #[specta(type = Option<Number>)]
     pub snoozed_until: Option<i64>,
     pub reminded: bool,
+    /// The reminder is about an answer: until then the conversation stays where it is, and
+    /// `reminded` means that nobody answered.
+    pub waiting_reply: bool,
 }
 
 fn count(n: i64) -> u32 {
@@ -161,6 +169,7 @@ impl From<ThreadRow> for Thread {
             category: t.category,
             snoozed_until: t.snoozed_until,
             reminded: t.snooze_returned,
+            waiting_reply: t.waiting_reply,
         }
     }
 }
@@ -231,6 +240,46 @@ impl From<AttachmentRow> for Attachment {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum UnsubscribeWay {
+    /// A request to the site of the sender, without opening it.
+    OneClick,
+    /// A message to an address.
+    Mail,
+    /// A page to open in the browser.
+    Page,
+}
+
+/// How to leave the mailing list of a message.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Unsubscribe {
+    pub way: UnsubscribeWay,
+    /// The site, or the address of the message.
+    pub to: String,
+}
+
+impl From<Way> for Unsubscribe {
+    fn from(w: Way) -> Self {
+        let host = |u: &url::Url| u.host_str().unwrap_or_default().to_owned();
+        match &w {
+            Way::OneClick(u) => Self {
+                way: UnsubscribeWay::OneClick,
+                to: host(u),
+            },
+            Way::Mail { to, .. } => Self {
+                way: UnsubscribeWay::Mail,
+                to: to.clone(),
+            },
+            Way::Page(u) => Self {
+                way: UnsubscribeWay::Page,
+                to: host(u),
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 #[allow(clippy::struct_excessive_bools, reason = "mirrors the message flags")]
@@ -250,7 +299,7 @@ pub struct Message {
     pub is_starred: bool,
     pub is_draft: bool,
     pub has_calendar_invite: bool,
-    pub list_unsubscribe: Option<String>,
+    pub unsubscribe: Option<Unsubscribe>,
     pub category: Category,
     pub category_source: CategorySource,
     /// Why the classifier chose the category, e.g. `heuristic:list-unsubscribe`.
@@ -275,7 +324,10 @@ impl From<MessageRow> for Message {
             is_starred: m.is_starred,
             is_draft: m.is_draft,
             has_calendar_invite: m.has_calendar_invite,
-            list_unsubscribe: m.list_unsubscribe,
+            unsubscribe: m
+                .list_unsubscribe
+                .and_then(|h| ways(&h, m.one_click_unsubscribe).into_iter().next())
+                .map(Into::into),
             category: m.category,
             category_source: m.category_source,
             category_reason: m.category_reason,
@@ -930,16 +982,25 @@ pub struct CategoryRule {
     pub category: Category,
 }
 
-/// Moves a thread to another Smart Inbox category (`docs/UI_SPEC.md` §4.2). Local only:
-/// nothing changes on the server. Returns how many threads moved.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryChange {
+    /// How many threads moved.
+    pub moved: u32,
+    /// For `undo_category`.
+    pub undo: Id,
+}
+
+/// Moves threads to another Smart Inbox category (`docs/UI_SPEC.md` §4.2). Local only:
+/// nothing changes on the server.
 #[tauri::command]
 #[specta::specta]
-pub async fn set_thread_category(
+pub async fn set_category(
     state: State<'_, AppState>,
-    thread: Id,
+    threads: Vec<Id>,
     category: Category,
     scope: CategoryScope,
-) -> CommandResult<u32> {
+) -> CommandResult<CategoryChange> {
     let store = state.store()?.clone();
     let scope = match scope {
         CategoryScope::Message => "message",
@@ -947,10 +1008,50 @@ pub async fn set_thread_category(
         CategoryScope::Sender => "sender",
         CategoryScope::Domain => "domain",
     };
-    let n = store
-        .write(move |tx| repo::set_thread_category(tx, thread.0, category, scope))
+    let (moved, before) = store
+        .write(move |tx| {
+            let mut moved = 0;
+            let mut before = Vec::new();
+            for thread in threads {
+                before.extend(repo::category_before(tx, thread.0, scope)?);
+                moved += repo::set_thread_category(tx, thread.0, category, scope)?;
+            }
+            Ok((moved, before))
+        })
         .await?;
-    Ok(u32::try_from(n).unwrap_or(u32::MAX))
+    let undo = state
+        .category_undo
+        .lock()
+        .map(|mut u| u.push(before))
+        .unwrap_or_default();
+    Ok(CategoryChange {
+        moved: count(i64::try_from(moved).unwrap_or(i64::MAX)),
+        undo: Id(undo),
+    })
+}
+
+/// Takes back a change of category, with what it taught. False if it was too long ago.
+#[tauri::command]
+#[specta::specta]
+pub async fn undo_category(state: State<'_, AppState>, change: Id) -> CommandResult<bool> {
+    let store = state.store()?.clone();
+    let before = state
+        .category_undo
+        .lock()
+        .ok()
+        .and_then(|mut u| u.take(change.0));
+    let Some(before) = before else {
+        return Ok(false);
+    };
+    store
+        .write(move |tx| {
+            for b in before.iter().rev() {
+                repo::restore_category(tx, b)?;
+            }
+            Ok(())
+        })
+        .await?;
+    Ok(true)
 }
 
 #[tauri::command]

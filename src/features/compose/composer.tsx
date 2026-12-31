@@ -7,6 +7,7 @@ import {
   CalendarClock,
   ChevronDown,
   Clock,
+  Hourglass,
   LayoutTemplate,
   Maximize2,
   Minimize2,
@@ -80,7 +81,15 @@ import {
   type ComposeWindow,
   type Draft,
 } from "./store";
-import { fill, laterChoices, mentionsAttachment, unresolved, variablesFor } from "./templates";
+import {
+  fill,
+  FOLLOW_UPS,
+  followUpText,
+  laterChoices,
+  mentionsAttachment,
+  unresolved,
+  variablesFor,
+} from "./templates";
 
 const SAVE_AFTER = 700;
 
@@ -97,6 +106,7 @@ const formOf = (d: Draft): Form => ({
   keepQuote: d.quoteHtml !== "",
   attachments: d.attachments,
   signatureId: d.signatureId,
+  followUpDays: d.followUpDays,
 });
 
 const time = new Intl.DateTimeFormat("it-IT", {
@@ -673,7 +683,7 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
           files={form.attachments}
           onRemove={(f) => update({ attachments: form.attachments.filter((x) => x !== f) })}
         />
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 phone:gap-0">
           <div className="flex">
             <Button
               className="rounded-r-none"
@@ -681,7 +691,8 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
               title={`Invia${hint("send")}`}
               onClick={() => void send(null)}
             >
-              <Send /> Invia
+              {/* On a phone everything must fit in 360 pixels. */}
+              <Send className="phone:hidden" /> Invia
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -777,6 +788,10 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          <FollowUp
+            days={form.followUpDays}
+            onChange={(followUpDays) => update({ followUpDays })}
+          />
           <Button
             variant="ghost"
             size="icon-sm"
@@ -823,6 +838,54 @@ export function Composer({ window: w }: { window: ComposeWindow }) {
         onPick={(at) => void send(at)}
       />
     </div>
+  );
+}
+
+/** "Tell me if nobody answers within…". */
+function FollowUp({
+  days,
+  onChange,
+}: {
+  days: number | null;
+  onChange: (days: number | null) => void;
+}) {
+  const label = days === null ? "Avvisami se non rispondono" : followUpText(days);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={label}
+          title={label}
+          className={cn(days !== null && "bg-selection text-primary hover:text-primary")}
+        >
+          <Hourglass />
+          {days !== null && (
+            <span className="tabular">
+              {days}
+              <span className="phone:hidden"> g</span>
+            </span>
+          )}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="top" className="max-w-72">
+        <DropdownMenuLabel className="text-xs text-muted-foreground">
+          Avvisami se nessuno risponde
+        </DropdownMenuLabel>
+        {FOLLOW_UPS.map((c) => (
+          <DropdownMenuItem key={c.days} onSelect={() => onChange(c.days)}>
+            <span className={cn(c.days === days && "font-semibold")}>{c.label}</span>
+          </DropdownMenuItem>
+        ))}
+        {days !== null && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => onChange(null)}>Non avvisarmi</DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

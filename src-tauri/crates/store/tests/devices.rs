@@ -147,6 +147,7 @@ impl Device {
             is_draft: false,
             has_calendar_invite: false,
             list_unsubscribe: None,
+            one_click_unsubscribe: false,
             list_id: None,
             is_automated: false,
             category: Category::People,
@@ -354,6 +355,26 @@ async fn reminders_follow_the_message_not_the_local_numbers() {
     b.write(move |tx| snooze::unsnooze(tx, &[thread_b])).await;
     a.pull(&b).await;
     assert!(a.read(snooze::list).await.is_empty());
+
+    // Waiting for an answer is another thing, and one takes the place of the other.
+    let kind = |d: &Vec<mail::ThreadRow>| {
+        d.iter()
+            .map(|t| (t.waiting_reply, t.snoozed_until))
+            .collect::<Vec<_>>()
+    };
+    a.write(move |tx| snooze::follow_up(tx, on_a, "m1/x@test", until))
+        .await;
+    b.pull(&a).await;
+    assert_eq!(kind(&b.read(snooze::list).await), [(true, Some(until))]);
+    b.quiet().await;
+    b.write(move |tx| snooze::snooze(tx, &[thread_b], until + 5))
+        .await;
+    a.pull(&b).await;
+    assert_eq!(
+        kind(&a.read(snooze::list).await),
+        [(false, Some(until + 5))]
+    );
+    a.quiet().await;
 }
 
 #[tokio::test]

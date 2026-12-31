@@ -12,7 +12,7 @@ use std::time::Duration;
 pub use names::resolver;
 pub use probe::{Attempt, ProbeResult, Weakness, probe};
 pub use tls::{BoxStream, ConnectError, Connection, Stream, connect, open_tcp};
-pub use untrusted::{Fetched, Untrusted, is_public};
+pub use untrusted::{Fetched, Posted, Untrusted, is_public};
 
 /// Installs the `ring` rustls provider once per process. reqwest is built without a default
 /// provider so that the whole app uses the same one.

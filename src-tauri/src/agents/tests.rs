@@ -49,6 +49,7 @@ fn message(id: &str, thread: &str, at: i64, from: &str, labels: &[&str]) -> Mess
         is_draft: false,
         has_calendar_invite: false,
         list_unsubscribe: None,
+        one_click_unsubscribe: false,
         list_id: None,
         is_automated: false,
         category: Category::People,
@@ -161,6 +162,7 @@ impl Test {
             pending_auth: Mutex::default(),
             waiting: Mutex::default(),
             images_once: Mutex::default(),
+            category_undo: Mutex::default(),
             attachments: Mutex::default(),
             avatars: crate::avatars::AvatarService::new(),
         });

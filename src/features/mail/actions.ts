@@ -9,14 +9,23 @@ import { toast } from "sonner";
 
 import type { AfterAction, CategoryScope, SwipeAction, ThreadAction } from "@/lib/bindings";
 import { currentSettings } from "@/lib/settings";
-import { api } from "@/lib/tauri";
+import { api, openExternal } from "@/lib/tauri";
+
+import { refreshDrafts } from "@/features/compose/data";
 
 import { CATEGORY_INFO } from "./categories";
 import { invalidateMail, mailKeys } from "./data";
 import { listController } from "./list-controller";
 import { snoozeWhen } from "./snooze";
 import { useMail, type Undoable } from "./store";
-import type { Category, FolderRole, ThreadSummary } from "./types";
+import {
+  personOf,
+  type Category,
+  type Folder,
+  type FolderRole,
+  type Message,
+  type ThreadSummary,
+} from "./types";
 
 const EXIT_MS = 170;
 /** From here on it is a bulk action, which may ask first. */
@@ -121,12 +130,21 @@ async function undoLast(client: QueryClient, chosen?: Undoable) {
   if (entry.toast !== null) toast.dismiss(entry.toast);
   try {
     if (entry.snoozed) await api.actions.unsnooze(entry.snoozed);
-    else await api.actions.undo(entry.operations);
+    else if (entry.category !== undefined) {
+      if (!(await api.mail.undoCategory(entry.category))) throw new Error("too late");
+    } else await api.actions.undo(entry.operations);
     if (!chosen) toast("Azione annullata", { duration: 1500 });
   } catch {
     toast.error("Non è stato possibile annullare");
   }
   invalidateMail(client);
+  if (entry.category !== undefined) refreshLearned(client);
+}
+
+/** What the settings show of what the user taught. */
+function refreshLearned(client: QueryClient) {
+  void client.invalidateQueries({ queryKey: mailKeys.rules });
+  void client.invalidateQueries({ queryKey: mailKeys.lessons });
 }
 
 /** Slides the rows out and opens the next conversation. */
@@ -141,10 +159,16 @@ function takeAway(client: QueryClient, threads: number[], animate = true) {
 }
 
 /** Says what was done, with a way back. */
-function offerUndo(client: QueryClient, message: string | null, what: Omit<Undoable, "toast">) {
+function offerUndo(
+  client: QueryClient,
+  message: string | null,
+  what: Omit<Undoable, "toast">,
+  description?: string,
+) {
   const entry: Undoable = { ...what, toast: null };
   if (message)
     entry.toast = toast(message, {
+      description,
       action: { label: "Annulla", onClick: () => void undoLast(client, entry) },
     });
   useMail.getState().pushUndo(entry);
@@ -248,18 +272,109 @@ export async function categorize(
 ) {
   const where = CATEGORY_INFO[category].label;
   try {
-    let moved = 0;
-    for (const id of threads) moved += await api.mail.setThreadCategory(id, category, scope);
-    toast.success(
+    const { moved, undo } = await api.mail.setCategory(threads, category, scope);
+    offerUndo(
+      client,
       moved > 1 ? `${moved} conversazioni spostate in ${where}` : `Spostato in ${where}`,
-      scope === "similar" ? { description: "Vale anche per i prossimi messaggi simili." } : {},
+      { operations: [], category: undo },
+      scope === "similar" ? "Vale anche per i prossimi messaggi simili." : undefined,
     );
   } catch {
     toast.error("Non è stato possibile cambiare la categoria");
   }
   invalidateMail(client);
-  void client.invalidateQueries({ queryKey: mailKeys.rules });
-  void client.invalidateQueries({ queryKey: mailKeys.lessons });
+  refreshLearned(client);
+}
+
+/** Marks as read all the mail of a folder, or a category of it. `count` is for the question. */
+async function readAll(
+  client: QueryClient,
+  folder: Folder,
+  category: Category | null,
+  count: number,
+  sure = false,
+) {
+  if (!sure && count >= BULK && currentSettings(client).general.confirmBulk) {
+    const what = category ? CATEGORY_INFO[category].label : folder.name;
+    useMail.setState({
+      confirm: {
+        question: `Segnare come lette ${count.toLocaleString("it-IT")} conversazioni di «${what}»?`,
+        verb: "Segna come lette",
+        run: () => void readAll(client, folder, category, count, true),
+      },
+    });
+    return;
+  }
+  try {
+    const operations = await api.actions.readAll(folder.folderIds, category);
+    if (operations.length > 0) offerUndo(client, "Segnate tutte come lette", { operations });
+    else toast("Non c'era niente da leggere", { duration: 2000 });
+  } catch {
+    toast.error("Azione non riuscita");
+  }
+  invalidateMail(client);
+}
+
+/** Asks, then leaves the mailing list of a message, the way its sender says to. */
+function unsubscribe(client: QueryClient, m: Message, account: string) {
+  const { unsubscribe: list } = m;
+  if (!list) return;
+  const sender = personOf(m.from, true).name;
+  const text = {
+    oneClick: `Flymail chiede a ${list.to} di non scriverti più. Potrebbero volerci alcuni giorni.`,
+    mail: `Flymail invia la richiesta a ${list.to} per posta, da ${account}. Potrebbero volerci alcuni giorni.`,
+    page: `Si apre nel browser una pagina di ${list.to}: la disiscrizione si conferma lì.`,
+  }[list.way];
+  const go = async () => {
+    try {
+      const r = await api.mail.unsubscribe(m.id);
+      switch (r.outcome) {
+        case "done":
+          toast.success(`Hai chiesto a «${sender}» di non scriverti più`);
+          return;
+        case "sending":
+          toast(`Richiesta a «${sender}» in partenza`, {
+            action: {
+              label: "Annulla",
+              onClick: () =>
+                void api.compose
+                  .cancelSend(r.draft)
+                  .then((back) =>
+                    back ? api.compose.discard(r.draft) : void toast("La richiesta è già partita"),
+                  )
+                  .then(() => refreshDrafts(client))
+                  .catch(() => toast.error("Non è stato possibile annullare")),
+            },
+          });
+          void refreshDrafts(client);
+          return;
+        case "page":
+          openExternal(r.url);
+          return;
+        case "refused": {
+          const { page } = r;
+          toast.error(`${list.to} non ha accettato la richiesta`, {
+            ...(page && {
+              description: "Puoi provare dalla sua pagina.",
+              action: { label: "Apri", onClick: () => openExternal(page) },
+            }),
+          });
+        }
+      }
+    } catch {
+      toast.error("La richiesta non è partita", {
+        description: "Controlla la connessione e riprova tra poco.",
+      });
+    }
+  };
+  useMail.setState({
+    confirm: {
+      question: `Disiscriverti da «${sender}»?`,
+      text,
+      verb: list.way === "page" ? "Apri la pagina" : "Disiscriviti",
+      run: () => void go(),
+    },
+  });
 }
 
 export function useMailActions() {
@@ -271,6 +386,9 @@ export function useMailActions() {
       undo: () => undoLast(client),
       categorize: (threads: number[], category: Category, scope: CategoryScope) =>
         categorize(client, threads, category, scope),
+      readAll: (folder: Folder, category: Category | null, count: number) =>
+        readAll(client, folder, category, count),
+      unsubscribe: (m: Message, account: string) => unsubscribe(client, m, account),
       snooze: (threads: number[], until: number) => snooze(client, threads, until),
       unsnooze: (threads: number[]) => unsnooze(client, threads),
       toggleRead: (t: ThreadSummary) => run(client, [t.id], { kind: t.unread ? "read" : "unread" }),

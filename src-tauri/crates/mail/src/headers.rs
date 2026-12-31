@@ -5,6 +5,7 @@ use mail_parser::{HeaderValue, MessageParser};
 
 /// The headers Flymail stores or uses to classify a message.
 #[derive(Debug, Clone, Default)]
+#[allow(clippy::struct_excessive_bools, reason = "each one is a header")]
 pub struct Headers {
     pub subject: String,
     pub from: Option<Address>,
@@ -18,6 +19,8 @@ pub struct Headers {
     pub in_reply_to: Option<String>,
     pub references: Vec<String>,
     pub list_unsubscribe: Option<String>,
+    /// `List-Unsubscribe-Post` (RFC 8058), believed only if the sender is not forged.
+    pub one_click_unsubscribe: bool,
     pub list_id: Option<String>,
     pub list_post: bool,
     pub auto_submitted: Option<String>,
@@ -42,6 +45,7 @@ pub const WANTED: &[&str] = &[
     "In-Reply-To",
     "References",
     "List-Unsubscribe",
+    "List-Unsubscribe-Post",
     "List-Id",
     "List-Post",
     "Auto-Submitted",
@@ -187,8 +191,9 @@ pub fn parse<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Headers
     };
     let first = |v: Vec<String>| v.into_iter().next();
     let from = first_address(msg.header("From"));
+    let authenticated = from.as_ref().is_some_and(|f| authenticated(f, &results));
     Headers {
-        authenticated: from.as_ref().is_some_and(|f| authenticated(f, &results)),
+        authenticated,
         subject: msg.subject().unwrap_or_default().trim().to_owned(),
         from,
         to: msg.header("To").map(addresses).unwrap_or_default(),
@@ -200,6 +205,9 @@ pub fn parse<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Headers
         in_reply_to: first(ids(msg.in_reply_to())),
         references: ids(msg.references()),
         list_unsubscribe: text("List-Unsubscribe"),
+        one_click_unsubscribe: authenticated
+            && text("List-Unsubscribe-Post")
+                .is_some_and(|v| v.to_lowercase().contains("one-click")),
         list_id: text("List-Id").map(|v| normalize_list_id(&v)),
         list_post: text("List-Post").is_some_and(|v| !v.eq_ignore_ascii_case("no")),
         auto_submitted: text("Auto-Submitted").map(|v| v.to_lowercase()),
@@ -297,6 +305,26 @@ mod tests {
         ));
         assert!(!check("news@shop.it", &[]));
         assert!(!check("news@shop.it", &["mail.x.it; none"]));
+    }
+
+    #[test]
+    fn leaves_a_list_with_one_request_only_for_who_really_wrote() {
+        let one_click = |results: &str, post: &str| {
+            parse([
+                ("From", "news@shop.it"),
+                ("Authentication-Results", results),
+                ("List-Unsubscribe", "<https://shop.it/u>"),
+                ("List-Unsubscribe-Post", post),
+            ])
+            .one_click_unsubscribe
+        };
+        let good = "mx.google.com; dmarc=pass header.from=shop.it";
+        assert!(one_click(good, "List-Unsubscribe=One-Click"));
+        assert!(!one_click(good, ""));
+        assert!(!one_click(
+            "mx.google.com; dmarc=fail",
+            "List-Unsubscribe=One-Click"
+        ));
     }
 
     #[test]

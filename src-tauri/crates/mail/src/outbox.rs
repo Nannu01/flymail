@@ -11,6 +11,7 @@ use flymail_store::Store;
 use flymail_store::compose::{self as drafts, DraftRow, File};
 use flymail_store::mail::{self as repo, AttachmentRecord};
 use flymail_store::ops::{self, Op, Payload};
+use flymail_store::snooze;
 
 use crate::compose::{self, Attached, Outgoing, QUOTE_OPEN};
 use crate::gmail::api::GmailError;
@@ -20,6 +21,7 @@ use crate::sanitize;
 use crate::smtp::SmtpError;
 use crate::sync::{Drained, EventSink, SyncError, SyncEvent};
 
+const DAY: i64 = 24 * 3600 * 1000;
 /// Server errors on the same operation before giving up on it.
 const MAX_SERVER_ERRORS: u32 = 10;
 /// Largest inline image taken from a remote draft into the editor.
@@ -157,14 +159,24 @@ pub(crate) async fn mark_started<R: Remote>(
     Ok(())
 }
 
-/// The message left: its draft goes away, here and on Gmail.
-pub(crate) async fn sent<R: Remote>(r: &R, draft: &DraftRow) -> Result<(), SyncError> {
+/// The message left: its draft goes away, here and on Gmail, and the wait for an answer starts.
+pub(crate) async fn sent<R: Remote>(
+    r: &R,
+    draft: &DraftRow,
+    message_id: &str,
+) -> Result<(), SyncError> {
     let account = r.ctx().account;
     let id = draft.id;
     let remote = draft.remote_draft_id.clone();
+    let wait = draft.follow_up_days;
+    let message_id = message_id.to_owned();
     r.ctx()
         .store
         .write(move |tx| {
+            if let Some(days) = wait {
+                let until = repo::now_ms() + i64::from(days) * DAY;
+                snooze::follow_up(tx, account, &message_id, until)?;
+            }
             if let Some(remote) = remote {
                 ops::enqueue(tx, account, &Payload::DeleteDraft { remote }, 0)?;
             }

@@ -5,6 +5,7 @@
 import type {
   Account_Serialize,
   Category,
+  CategoryChange,
   CategoryCount,
   CategoryRule,
   Lessons,
@@ -20,6 +21,7 @@ import type {
   Thread_Serialize,
   ThreadDetail_Serialize,
   ThreadListQuery_Deserialize,
+  Unsubscribed,
 } from "@/lib/bindings";
 
 import { FAKE_ACCOUNTS, generateThreads, type FakeThread } from "./fake-data";
@@ -115,11 +117,12 @@ function toBackend(t: FakeThread): Thread_Serialize {
     category: t.category,
     snoozedUntil: putOff.get(t.id) ?? null,
     reminded: (putOff.get(t.id) ?? Infinity) <= Date.now(),
+    waitingReply: waiting.has(t.id),
   };
 }
 
 function inFolders(t: FakeThread, folders: Set<number>): boolean {
-  const away = (putOff.get(t.id) ?? 0) > Date.now();
+  const away = (putOff.get(t.id) ?? 0) > Date.now() && !waiting.has(t.id);
   for (const f of load().folderOf.get(t.id) ?? [])
     if (folders.has(f) && !(away && ROLES[f % 10]![0] === "inbox")) return true;
   return false;
@@ -171,6 +174,14 @@ const MOCK_PDF = [
 type Snapshot = { id: number; unread: boolean; starred: boolean; folders: Set<number> };
 const history = new Map<number, Snapshot[]>();
 const putOff = new Map<number, number>();
+/** Those put off until somebody answers. */
+const waiting = new Set<number>();
+/** How things were before each change of category. */
+const corrections: {
+  categories: Map<number, Category>;
+  rules: CategoryRule[];
+  lessons: Lessons["categories"];
+}[] = [];
 
 function applyAction(t: FakeThread, set: Set<number>, action: ThreadAction): void {
   const acc = accountNumber(t.accountId);
@@ -256,11 +267,17 @@ export const mockMail = {
   },
 
   async snooze(ids: number[], until: number): Promise<void> {
-    for (const id of ids) putOff.set(id, until);
+    for (const id of ids) {
+      putOff.set(id, until);
+      waiting.delete(id);
+    }
   },
 
   async unsnooze(ids: number[]): Promise<void> {
-    for (const id of ids) putOff.delete(id);
+    for (const id of ids) {
+      putOff.delete(id);
+      waiting.delete(id);
+    }
   },
 
   async snoozed(): Promise<Thread_Serialize[]> {
@@ -390,7 +407,13 @@ export const mockMail = {
         isStarred: t.starred,
         isDraft: false,
         hasCalendarInvite: false,
-        listUnsubscribe: null,
+        unsubscribe:
+          t.category === "newsletters"
+            ? {
+                way: id % 3 === 2 ? ("page" as const) : ("oneClick" as const),
+                to: (t.participants[0]!.email.split("@")[1] ?? "").toLowerCase(),
+              }
+            : null,
         category: t.category,
         categorySource: "heuristic" as const,
         categoryReason: "heuristic:mock",
@@ -411,44 +434,90 @@ export const mockMail = {
     return { thread, messages };
   },
 
-  async setThreadCategory(id: number, category: Category, scope: CategoryScope): Promise<number> {
+  async setCategory(
+    ids: number[],
+    category: Category,
+    scope: CategoryScope,
+  ): Promise<CategoryChange> {
     const { threads } = load();
-    const target = threads.find((t) => t.id === id);
-    if (!target) return 0;
-    const sender = target.participants[0]!.email;
-    const domain = sender.split("@")[1] ?? "";
-    const matches = (t: FakeThread) => {
-      const from = t.participants[0]!.email;
-      if (scope === "message" || scope === "similar") return t.id === id;
-      if (scope === "sender") return from === sender;
-      return from.endsWith(`@${domain}`);
+    const before = {
+      categories: new Map<number, Category>(),
+      rules: [...rules],
+      lessons: [...lessons.categories],
     };
-    if (scope === "similar") {
-      const subject =
-        target.subject
-          .toLowerCase()
-          .match(/\p{L}{4,}/gu)
-          ?.join(" ") ?? "";
-      lessons.categories = lessons.categories.filter(
-        (l) => l.sender !== sender || l.subject !== subject,
-      );
-      lessons.categories.unshift({ id: Date.now(), sender, subject, category });
-    } else if (scope !== "message") {
-      rules.unshift({
-        id: rules.length + 1,
-        scope,
-        value: scope === "sender" ? sender : domain,
-        category,
-      });
-    }
-    let n = 0;
-    for (const t of threads) {
-      if (matches(t)) {
+    let moved = 0;
+    for (const id of ids) {
+      const target = threads.find((t) => t.id === id);
+      if (!target) continue;
+      const sender = target.participants[0]!.email;
+      const domain = sender.split("@")[1] ?? "";
+      const matches = (t: FakeThread) => {
+        const from = t.participants[0]!.email;
+        if (scope === "message" || scope === "similar") return t.id === id;
+        if (scope === "sender") return from === sender;
+        return from.endsWith(`@${domain}`);
+      };
+      if (scope === "similar") {
+        const subject =
+          target.subject
+            .toLowerCase()
+            .match(/\p{L}{4,}/gu)
+            ?.join(" ") ?? "";
+        lessons.categories = lessons.categories.filter(
+          (l) => l.sender !== sender || l.subject !== subject,
+        );
+        lessons.categories.unshift({ id: Date.now(), sender, subject, category });
+      } else if (scope !== "message") {
+        rules.unshift({
+          id: rules.length + 1,
+          scope,
+          value: scope === "sender" ? sender : domain,
+          category,
+        });
+      }
+      for (const t of threads) {
+        if (!matches(t)) continue;
+        if (!before.categories.has(t.id)) before.categories.set(t.id, t.category);
         t.category = category;
-        n++;
+        moved++;
       }
     }
-    return n;
+    corrections.push(before);
+    return { moved, undo: corrections.length - 1 };
+  },
+
+  async undoCategory(change: number): Promise<boolean> {
+    const before = corrections[change];
+    if (!before) return false;
+    for (const t of load().threads) t.category = before.categories.get(t.id) ?? t.category;
+    rules.splice(0, rules.length, ...before.rules);
+    lessons.categories = before.lessons;
+    return true;
+  },
+
+  async markAllRead(folderIds: number[], category: Category | null): Promise<number[]> {
+    const folders = new Set(folderIds);
+    const ids = load()
+      .threads.filter(
+        (t) => t.unread && inFolders(t, folders) && (category === null || t.category === category),
+      )
+      .map((t) => t.id);
+    return ids.length === 0 ? [] : mockMail.act(ids, { kind: "read" });
+  },
+
+  async unsubscribe(message: number): Promise<Unsubscribed> {
+    await new Promise((r) => setTimeout(r, 400));
+    // Each of the ways it can end, to see them all in the preview.
+    const n = Math.floor(message / 100) % 3;
+    if (n === 0) return { outcome: "done" };
+    if (n === 1) return { outcome: "refused", page: "https://example.com/preferenze" };
+    return { outcome: "page", url: "https://example.com/preferenze" };
+  },
+
+  /** What an answered request would leave, without waiting for days. */
+  waitReply(id: number, until: number): void {
+    putOff.set(id, until);
+    waiting.add(id);
   },
 
   /** A small part of the real syntax (`crates/store/src/search.rs`), enough for the preview. */

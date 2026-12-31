@@ -39,6 +39,8 @@ pub struct DraftRow {
     pub quote_html: String,
     pub attachments: Vec<File>,
     pub signature_id: Option<i64>,
+    /// Tell the user if nobody answers within these days.
+    pub follow_up_days: Option<u32>,
     /// `editing`, `queued`, `sending` or `failed`.
     pub state: String,
     pub send_at: Option<i64>,
@@ -50,7 +52,7 @@ pub struct DraftRow {
 
 const COLUMNS: &str = "id, account_id, mode, source_message_id, to_list, cc_list, bcc_list,
     subject, body_html, quote_html, attachments, signature_id, state, send_at, updated_at,
-    last_error, remote_draft_id, remote_message_id";
+    last_error, remote_draft_id, remote_message_id, follow_up_days";
 
 fn draft_from_row(r: &Row<'_>) -> rusqlite::Result<DraftRow> {
     let list = |i: usize| -> rusqlite::Result<Vec<Address>> {
@@ -75,6 +77,7 @@ fn draft_from_row(r: &Row<'_>) -> rusqlite::Result<DraftRow> {
         last_error: r.get(15)?,
         remote_draft_id: r.get(16)?,
         remote_message_id: r.get(17)?,
+        follow_up_days: r.get(18)?,
     })
 }
 
@@ -82,8 +85,9 @@ fn draft_from_row(r: &Row<'_>) -> rusqlite::Result<DraftRow> {
 pub fn insert_draft(tx: &Transaction<'_>, d: &DraftRow) -> Result<i64> {
     tx.execute(
         "INSERT INTO drafts (account_id, mode, source_message_id, to_list, cc_list, bcc_list,
-            subject, body_html, quote_html, attachments, signature_id, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            subject, body_html, quote_html, attachments, signature_id, updated_at,
+            follow_up_days)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             d.account_id,
             d.mode,
@@ -96,7 +100,8 @@ pub fn insert_draft(tx: &Transaction<'_>, d: &DraftRow) -> Result<i64> {
             d.quote_html,
             serde_json::to_string(&d.attachments)?,
             d.signature_id,
-            now_ms()
+            now_ms(),
+            d.follow_up_days
         ],
     )?;
     Ok(tx.last_insert_rowid())
@@ -107,7 +112,7 @@ pub fn update_draft(tx: &Transaction<'_>, d: &DraftRow) -> Result<bool> {
     Ok(tx.execute(
         "UPDATE drafts SET account_id = ?2, to_list = ?3, cc_list = ?4, bcc_list = ?5,
             subject = ?6, body_html = ?7, quote_html = ?8, attachments = ?9, signature_id = ?10,
-            updated_at = ?11, state = 'editing', last_error = NULL
+            updated_at = ?11, state = 'editing', last_error = NULL, follow_up_days = ?12
          WHERE id = ?1 AND state IN ('editing', 'failed')",
         params![
             d.id,
@@ -120,7 +125,8 @@ pub fn update_draft(tx: &Transaction<'_>, d: &DraftRow) -> Result<bool> {
             d.quote_html,
             serde_json::to_string(&d.attachments)?,
             d.signature_id,
-            now_ms()
+            now_ms(),
+            d.follow_up_days
         ],
     )? > 0)
 }

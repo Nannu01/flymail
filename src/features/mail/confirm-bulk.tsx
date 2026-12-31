@@ -1,4 +1,6 @@
-/** "Archiviare 34 conversazioni?" (Settings → Generale). */
+/** "Archiviare 34 conversazioni?" (Settings → Generale), and the other questions about mail. */
+import { useState } from "react";
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,17 +16,22 @@ import { useMail } from "./store";
 
 export function ConfirmBulk() {
   const asked = useMail((s) => s.confirm);
+  // What it says must not change while it fades away.
+  const [shown, setShown] = useState(asked);
+  if (asked && asked !== shown) setShown(asked);
   const close = () => useMail.setState({ confirm: null });
   return (
     <AlertDialog open={asked !== null} onOpenChange={(open) => !open && close()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{asked?.question}</AlertDialogTitle>
-          <AlertDialogDescription>Subito dopo puoi ancora annullare.</AlertDialogDescription>
+          <AlertDialogTitle>{shown?.question}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {shown?.text ?? "Subito dopo puoi ancora annullare."}
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Annulla</AlertDialogCancel>
-          <AlertDialogAction onClick={() => asked?.run()}>{asked?.verb}</AlertDialogAction>
+          <AlertDialogAction onClick={() => asked?.run()}>{shown?.verb}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

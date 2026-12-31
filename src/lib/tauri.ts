@@ -62,6 +62,7 @@ import {
   type Settings_Serialize,
   type UpdateCheck_Serialize,
   type Category,
+  type CategoryChange,
   type CategoryCount,
   type CategoryRule,
   type Lessons,
@@ -86,6 +87,7 @@ import {
   type Template_Serialize,
   type ThreadAction,
   type Thread_Serialize,
+  type Unsubscribed,
   type ThreadDetail_Serialize,
   type ThreadListQuery_Deserialize,
   type UpdateInfo_Serialize,
@@ -210,13 +212,21 @@ export const api = {
       if (!isTauri) return { outcome: "cancelled" };
       return commands.saveAttachment(id, force);
     },
-    async setThreadCategory(
-      thread: number,
+    async setCategory(
+      threads: number[],
       category: Category,
       scope: CategoryScope,
-    ): Promise<number> {
-      if (isTauri) return commands.setThreadCategory(thread, category, scope);
-      return mockMail.setThreadCategory(thread, category, scope);
+    ): Promise<CategoryChange> {
+      return isTauri
+        ? commands.setCategory(threads, category, scope)
+        : mockMail.setCategory(threads, category, scope);
+    },
+    /** False if it is too late. */
+    async undoCategory(change: number): Promise<boolean> {
+      return isTauri ? commands.undoCategory(change) : mockMail.undoCategory(change);
+    },
+    async unsubscribe(message: number): Promise<Unsubscribed> {
+      return isTauri ? commands.unsubscribe(message) : mockMail.unsubscribe(message);
     },
     async categoryRules(): Promise<CategoryRule[]> {
       return isTauri ? commands.listCategoryRules() : mockMail.listCategoryRules();
@@ -264,6 +274,12 @@ export const api = {
     /** Applies an action to conversations; the result undoes it. */
     async run(threads: number[], action: ThreadAction): Promise<number[]> {
       return isTauri ? commands.actOnThreads(threads, action) : mockMail.act(threads, action);
+    },
+    /** Marks as read everything in some folders, or only a category of theirs. */
+    async readAll(folders: number[], category: Category | null): Promise<number[]> {
+      return isTauri
+        ? commands.markAllRead(folders, category)
+        : mockMail.markAllRead(folders, category);
     },
     async undo(operations: number[]): Promise<void> {
       if (isTauri) await commands.undoActions(operations);

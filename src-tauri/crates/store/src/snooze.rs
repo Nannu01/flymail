@@ -16,18 +16,32 @@ pub struct Snooze {
     pub last_message_at: i64,
     /// The moment has come: the conversation is back in the inbox.
     pub returned: bool,
+    /// It is about an answer: the conversation stays where it is, and `until` matters only if
+    /// nobody answers before.
+    pub waiting_reply: bool,
+}
+
+/// What the user did with a conversation that has a reminder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Dealt {
+    /// Archived, or put somewhere: an answer still to come matters all the same.
+    Away,
+    /// In the trash or in the spam: nothing matters any more.
+    Gone,
 }
 
 pub(crate) fn get(conn: &Connection, thread: i64) -> Result<Option<Snooze>> {
     Ok(conn
         .prepare_cached(
-            "SELECT until, last_message_at, returned FROM snoozes WHERE thread_id = ?1",
+            "SELECT until, last_message_at, returned, waiting_reply FROM snoozes
+             WHERE thread_id = ?1",
         )?
         .query_row([thread], |r| {
             Ok(Snooze {
                 until: r.get(0)?,
                 last_message_at: r.get(1)?,
                 returned: r.get(2)?,
+                waiting_reply: r.get(3)?,
             })
         })
         .optional()?)
@@ -40,7 +54,7 @@ pub fn snooze(tx: &Transaction<'_>, threads: &[i64], until: i64) -> Result<()> {
             "INSERT INTO snoozes (thread_id, until, last_message_at, created_at)
              SELECT id, ?2, last_message_at, ?3 FROM threads WHERE id = ?1
              ON CONFLICT (thread_id) DO UPDATE SET until = ?2, returned = 0, created_at = ?3,
-               last_message_at = excluded.last_message_at",
+               waiting_reply = 0, last_message_at = excluded.last_message_at",
             params![thread, until, now_ms()],
         )?;
     }
@@ -57,6 +71,77 @@ pub fn unsnooze(tx: &Transaction<'_>, threads: &[i64]) -> Result<BTreeSet<i64>> 
     }
     mail::refresh_threads(tx, &found)?;
     Ok(found)
+}
+
+/// The conversations have been dealt with: their reminders end, but for those about an answer
+/// that may still come.
+pub(crate) fn dealt_with(tx: &Transaction<'_>, thread: i64, how: Dealt) -> Result<()> {
+    let waiting = get(tx, thread)?.is_some_and(|s| s.waiting_reply && !s.returned);
+    if how == Dealt::Gone || !waiting {
+        unsnooze(tx, &[thread])?;
+    }
+    Ok(())
+}
+
+/// A message has left: tell the user at `until` if nobody has answered. Its conversation may
+/// not be here yet.
+pub fn follow_up(tx: &Transaction<'_>, account: i64, message_id: &str, until: i64) -> Result<()> {
+    tx.execute(
+        "INSERT OR REPLACE INTO follow_ups (account_id, message_id, until) VALUES (?1, ?2, ?3)",
+        params![account, message_id, until],
+    )?;
+    // Those of messages that never showed up among the sent ones.
+    tx.execute(
+        "DELETE FROM follow_ups WHERE until < ?1",
+        [now_ms() - 30 * 24 * 3600 * 1000],
+    )?;
+    let here: BTreeSet<i64> = tx
+        .prepare_cached(
+            "SELECT thread_id FROM messages WHERE account_id = ?1 AND message_id_hdr = ?2",
+        )?
+        .query_map(params![account, message_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    mail::refresh_threads(tx, &here)
+}
+
+/// Turns the requests about the messages of a thread into its reminder.
+pub(crate) fn follow_sent(tx: &Transaction<'_>, thread: i64) -> Result<()> {
+    let found: Vec<(i64, String, i64, i64)> = tx
+        .prepare_cached(
+            "SELECT f.account_id, f.message_id, f.until, m.received_at FROM follow_ups f
+             JOIN messages m ON m.account_id = f.account_id AND m.message_id_hdr = f.message_id
+             WHERE m.thread_id = ?1 AND NOT m.is_draft ORDER BY m.received_at",
+        )?
+        .query_map([thread], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    for (account, message, until, sent_at) in found {
+        wait_reply(tx, thread, until, sent_at)?;
+        tx.execute(
+            "DELETE FROM follow_ups WHERE account_id = ?1 AND message_id = ?2",
+            params![account, message],
+        )?;
+    }
+    Ok(())
+}
+
+/// Waits until `until` for an answer to what was sent at `sent_at`. The thread has to be
+/// refreshed.
+pub(crate) fn wait_reply(
+    tx: &Transaction<'_>,
+    thread: i64,
+    until: i64,
+    sent_at: i64,
+) -> Result<()> {
+    tx.execute(
+        "INSERT INTO snoozes (thread_id, until, last_message_at, created_at, waiting_reply)
+         VALUES (?1, ?2, ?3, ?4, 1)
+         ON CONFLICT (thread_id) DO UPDATE SET until = ?2, last_message_at = ?3, created_at = ?4,
+           waiting_reply = 1, returned = 0",
+        params![thread, until, sent_at, now_ms()],
+    )?;
+    Ok(())
 }
 
 /// Brings back the conversations whose moment has come, and returns them.

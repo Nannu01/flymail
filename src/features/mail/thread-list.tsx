@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 
 import { Outbox } from "@/features/compose/outbox";
 
+import { useMailActions } from "./actions";
 import { BulkBar } from "./bulk-bar";
 import { CATEGORY_INFO, CATEGORY_ORDER } from "./categories";
 import {
@@ -36,7 +37,7 @@ import { listController } from "./list-controller";
 import { PullToRefresh } from "./pull-to-refresh";
 import { rowHeight } from "./row-height";
 import { SearchBar } from "./search-bar";
-import { SectionsView } from "./smart-inbox";
+import { ReadAllButton, SectionsView } from "./smart-inbox";
 import { useSticky } from "./sticky";
 import { useMail, type QuickFilter } from "./store";
 import { ThreadRow } from "./thread-row";
@@ -182,6 +183,10 @@ export function ThreadList() {
   }, [move, moveSection, sections, threads, role, client]);
 
   const unreadCount = folder?.unread ?? 0;
+  const actions = useMailActions();
+  const counts = useCategoryCounts(folder);
+  /** What "all read" is about: the category on screen, or the whole folder. */
+  const toRead = activeCategory ? (counts.get(activeCategory)?.unread ?? 0) : unreadCount;
   const total = folder?.total ?? threads.length;
 
   return (
@@ -210,11 +215,18 @@ export function ThreadList() {
                   `${unreadCount.toLocaleString("it-IT")}${isPhone ? "" : " da leggere"}`
                 : `${total.toLocaleString("it-IT")} ${total === 1 ? "conversazione" : "conversazioni"}`}
           </span>
+          <span className="ml-auto" />
+          {/* With the sections each one has its own. */}
+          {search === null && !sections && filter !== "attachments" && folder && toRead > 0 && (
+            <span className="flex self-center">
+              <ReadAllButton onClick={() => void actions.readAll(folder, activeCategory, toRead)} />
+            </span>
+          )}
           {search === null && (
             <Button
               variant="ghost"
               size="icon-xs"
-              className="ml-auto self-center text-muted-foreground"
+              className="self-center text-muted-foreground"
               aria-label="Cerca nella posta"
               title={`Cerca (${MOD}F)`}
               onClick={() => setSearch("")}

@@ -887,6 +887,14 @@ async fn replies_keep_the_thread_and_are_never_sent_twice() {
     let f = fixture().await;
     with_inbox(&f).await;
     let draft = new_draft(&f, Some("m1@mail")).await;
+    // "Tell me if nobody answers within three days."
+    f.store
+        .write(|tx| {
+            tx.execute("UPDATE drafts SET follow_up_days = 3", [])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
     queue_send(&f, draft).await;
     // The answer to the first request is lost (a server error after the message left).
     let upload = "/upload/gmail/v1/users/me/messages/send";
@@ -944,6 +952,19 @@ async fn replies_keep_the_thread_and_are_never_sent_twice() {
         .await
         .unwrap();
     assert!(left.is_empty());
+    let (message, days): (String, f64) = f
+        .store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT message_id, (until - ?1) / 86400000.0 FROM follow_ups",
+                [repo::now_ms()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(message, "unico@gmail.com");
+    assert!((2.9..=3.0).contains(&days), "{days}");
 }
 
 #[tokio::test]

@@ -57,3 +57,14 @@ export function laterChoices(now: Date = new Date()): { label: string; at: Date 
   if (monday > 1) out.push({ label: "Lunedì mattina", at: at(monday, 8) });
   return out;
 }
+
+/** How long to wait for an answer before saying that nobody gave one. */
+export const FOLLOW_UPS: { label: string; days: number }[] = [
+  { label: "Entro un giorno", days: 1 },
+  { label: "Entro 3 giorni", days: 3 },
+  { label: "Entro una settimana", days: 7 },
+  { label: "Entro due settimane", days: 14 },
+];
+
+export const followUpText = (days: number) =>
+  `Ti avviso se nessuno risponde entro ${days === 1 ? "un giorno" : `${days} giorni`}`;

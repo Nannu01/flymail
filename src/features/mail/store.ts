@@ -14,9 +14,17 @@ export type Undoable = {
   toast: string | number | null;
   /** Conversations put off with "Ricorda dopo". */
   snoozed?: number[];
+  /** A change of category. */
+  category?: number;
 };
 /** A question before touching many conversations. */
-export type BulkQuestion = { question: string; verb: string; run: () => void };
+export type BulkQuestion = {
+  question: string;
+  /** What will happen; by default, that it can be undone. */
+  text?: string;
+  verb: string;
+  run: () => void;
+};
 export type QuickFilter = "all" | "unread" | "attachments";
 
 type MailState = {

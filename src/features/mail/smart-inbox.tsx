@@ -3,12 +3,15 @@
  * a few recent threads each, then all the read ones gathered at the bottom.
  */
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronDown, MailOpen, type LucideIcon } from "lucide-react";
+import { CheckCheck, ChevronDown, MailOpen, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import type { Appearance, Gestures, Inbox } from "@/lib/settings-model";
+import { isPhone } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
+import { useMailActions } from "./actions";
 import { CATEGORY_INFO, CATEGORY_ORDER } from "./categories";
 import { useCategoryCounts, useSectionThreads, useThreads } from "./data";
 import { useSticky } from "./sticky";
@@ -76,6 +79,7 @@ function Section({
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const setCategory = useMail((s) => s.setCategory);
+  const actions = useMailActions();
   // Opening a message marks it as read: it stays where it is while it is open.
   const threads = useSticky(
     useSectionThreads(props.folder, category, filter, props.inbox.perSection),
@@ -94,12 +98,16 @@ function Section({
         collapsed={collapsed}
         onToggle={() => setCollapsed((c) => !c)}
       >
+        {unread > 0 && props.folder && (
+          <ReadAllButton onClick={() => void actions.readAll(props.folder!, category, unread)} />
+        )}
         {count > threads.length && !collapsed && (
           <button
             onClick={() => setCategory(category)}
             className="shrink-0 rounded-full px-2 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-foreground"
           >
-            Mostra tutti ({count.toLocaleString("it-IT")})
+            {/* On a phone the name of the section needs the room. */}
+            {isPhone ? "Tutti" : "Mostra tutti"} ({count.toLocaleString("it-IT")})
           </button>
         )}
       </SectionHeader>
@@ -239,6 +247,21 @@ function SectionRow({
       gestures={gestures}
       role="inbox"
     />
+  );
+}
+
+export function ReadAllButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      aria-label="Segna tutte come lette"
+      title="Segna tutte come lette"
+      onClick={onClick}
+      className="shrink-0 text-muted-foreground"
+    >
+      <CheckCheck />
+    </Button>
   );
 }
 

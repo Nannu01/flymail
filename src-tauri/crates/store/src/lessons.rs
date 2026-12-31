@@ -192,14 +192,56 @@ pub fn forget(tx: &Transaction<'_>, id: i64) -> Result<bool> {
     Ok(tx.execute("DELETE FROM lessons WHERE id = ?1", [id])? == 1)
 }
 
-/// "Always" is the last word on a sender or a domain.
-pub(crate) fn superseded(tx: &Transaction<'_>, scope: &str, value: &str) -> Result<()> {
-    let filter = if scope == "domain" {
+fn filter(scope: &str) -> &'static str {
+    if scope == "domain" {
         "sender LIKE '%@' || ?1"
     } else {
         "sender = ?1"
-    };
-    tx.execute(&format!("DELETE FROM lessons WHERE {filter}"), [value])?;
+    }
+}
+
+/// "Always" is the last word on a sender or a domain.
+pub(crate) fn superseded(tx: &Transaction<'_>, scope: &str, value: &str) -> Result<()> {
+    tx.execute(
+        &format!("DELETE FROM lessons WHERE {}", filter(scope)),
+        [value],
+    )?;
+    Ok(())
+}
+
+/// The lessons about a sender, or about everybody in a domain.
+pub(crate) fn about(conn: &Connection, scope: &str, value: &str) -> Result<Vec<Lesson>> {
+    let rows = conn
+        .prepare(&format!(
+            "SELECT {COLUMNS} FROM lessons WHERE {}",
+            filter(scope)
+        ))?
+        .query_map([value], parse_lesson)?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+/// Puts the lessons about a sender or a domain back to how they were.
+pub(crate) fn restore(
+    tx: &Transaction<'_>,
+    scope: &str,
+    value: &str,
+    lessons: &[Lesson],
+) -> Result<()> {
+    superseded(tx, scope, value)?;
+    for l in lessons {
+        tx.execute(
+            "INSERT INTO lessons (sender, subject, category, was, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                l.sender,
+                l.subject,
+                l.category.as_str(),
+                l.was.map(Category::as_str),
+                l.created_at
+            ],
+        )?;
+    }
     Ok(())
 }
 

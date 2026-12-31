@@ -21,8 +21,10 @@ import { useNow } from "@/features/calendar/now";
 import { keyOfEvent, useCalendar } from "@/features/calendar/store";
 import {
   addDays,
+  callNow,
   capital,
   dayText,
+  nextUp,
   startOfDay,
   timeText,
   touches,
@@ -334,6 +336,7 @@ function MailRow({
   const account = accounts.find((a) => a.id === t.accountId);
   const from = t.participants[0]!;
   const { icon: Icon, label, tone } = CATEGORY_INFO[t.category];
+  const reminder = folder === "all:snoozed";
   return (
     <li>
       <button
@@ -366,10 +369,16 @@ function MailRow({
             <span
               className={cn(
                 "shrink-0 text-xs tabular",
-                t.snoozedUntil ? "text-later" : "text-muted-foreground",
+                t.snoozedUntil !== null && (reminder || t.reminded || !t.waitingReply)
+                  ? "text-later"
+                  : "text-muted-foreground",
               )}
             >
-              {t.snoozedUntil ? snoozeWhen(t.snoozedUntil) : listDate(t.lastMessageAt)}
+              {t.snoozedUntil === null || (t.waitingReply && !t.reminded && !reminder)
+                ? listDate(t.lastMessageAt)
+                : t.waitingReply && t.reminded
+                  ? "Nessuna risposta"
+                  : `${t.waitingReply ? "Se non rispondono, " : ""}${snoozeWhen(t.snoozedUntil)}`}
             </span>
           </span>
           <span className="block truncate text-sm">{t.subject}</span>
@@ -481,7 +490,8 @@ function Coming({
 }) {
   const { calendars } = useCalendars();
   const today = startOfDay(now);
-  const next = events.find((e) => !e.allDay && e.status !== "cancelled");
+  const next = nextUp(events, now);
+  const call = callNow(events, now);
   const openCalendar = () => {
     useMail.getState().setSection("calendar");
     useCalendar.getState().setDay(today);
@@ -509,13 +519,13 @@ function Coming({
         </Empty>
       ) : (
         <div className="flex flex-col gap-2">
-          {next?.conferenceUrl && next.start - now < 15 * 60_000 && (
+          {call && (
             <Button
               size="sm"
               className="mx-2 justify-start"
-              onClick={() => openExternal(next.conferenceUrl!)}
+              onClick={() => openExternal(call.conferenceUrl!)}
             >
-              <Video /> Partecipa a «{next.summary || "Senza titolo"}» ({timeText(next.start)})
+              <Video /> Partecipa a «{call.summary || "Senza titolo"}» ({timeText(call.start)})
             </Button>
           )}
           {days.map((g) => (

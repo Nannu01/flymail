@@ -371,7 +371,7 @@ impl ImapSync {
         if started.is_some() {
             // The answer to the last attempt was lost: only the server knows how it ended.
             return if self.is_among_sent(message_id).await? {
-                outbox::sent(self, &draft).await
+                outbox::sent(self, &draft, message_id).await
             } else {
                 Err(SmtpError::Uncertain.into())
             };
@@ -407,15 +407,18 @@ impl ImapSync {
         }
         smtp.quit().await;
         let key = format!("sent-{}", compose::random_id());
-        let message_id = message_id.to_owned();
+        let stored = Payload::StoreSent {
+            key: key.clone(),
+            message_id: message_id.to_owned(),
+        };
         self.store()
             .write(move |tx| {
                 drafts::put_blob(tx, &key, &mime)?;
-                ops::enqueue(tx, account, &Payload::StoreSent { key, message_id }, 0)?;
+                ops::enqueue(tx, account, &stored, 0)?;
                 Ok(())
             })
             .await?;
-        outbox::sent(self, &draft).await
+        outbox::sent(self, &draft, message_id).await
     }
 
     async fn is_among_sent(&self, message_id: &str) -> Result<bool, SyncError> {

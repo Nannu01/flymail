@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::StoreError;
 use crate::mail::{self, now_ms};
+use crate::snooze::Dealt;
 
 type Result<T> = std::result::Result<T, StoreError>;
 
@@ -613,7 +614,12 @@ pub fn act(tx: &Transaction<'_>, threads: &[i64], action: &Action) -> Result<Vec
             action,
             Action::Archive | Action::Trash | Action::Spam | Action::ToInbox | Action::MoveTo(_)
         ) {
-            crate::snooze::unsnooze(tx, &[thread])?;
+            let how = if matches!(action, Action::Trash | Action::Spam) {
+                Dealt::Gone
+            } else {
+                Dealt::Away
+            };
+            crate::snooze::dealt_with(tx, thread, how)?;
         }
         let messages = messages_of(tx, thread)?;
         if matches!(action, Action::Trash | Action::Spam) {

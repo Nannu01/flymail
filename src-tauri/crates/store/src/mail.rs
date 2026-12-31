@@ -397,7 +397,7 @@ pub fn list_folders(conn: &Connection) -> Result<Vec<FolderRow>> {
              FROM snoozes s JOIN messages m ON m.thread_id = s.thread_id
              JOIN message_folders mf ON mf.message_id = m.id
              JOIN folders i ON i.id = mf.folder_id AND i.role = 'inbox'
-             WHERE s.returned = 0 GROUP BY mf.folder_id, m.thread_id)
+             WHERE s.returned = 0 AND s.waiting_reply = 0 GROUP BY mf.folder_id, m.thread_id)
            GROUP BY folder_id) z ON z.folder_id = f.id
          WHERE a.enabled = 1 AND a.use_mail
          ORDER BY a.sort_order, a.id, f.name COLLATE NOCASE",
@@ -458,6 +458,8 @@ pub struct MessageRecord {
     pub is_draft: bool,
     pub has_calendar_invite: bool,
     pub list_unsubscribe: Option<String>,
+    /// See [`MessageRow::one_click_unsubscribe`].
+    pub one_click_unsubscribe: bool,
     pub list_id: Option<String>,
     pub is_automated: bool,
     pub category: Category,
@@ -531,9 +533,9 @@ pub fn upsert_message(
             references_hdr, subject, from_name, from_addr, to_list, cc_list, bcc_list, reply_to,
             sent_at, received_at, snippet, size_bytes, is_read, is_starred, is_draft,
             has_attachments, has_calendar_invite, list_unsubscribe, list_id, is_automated,
-            category, category_source, category_reason)
+            category, category_source, category_reason, one_click_unsubscribe)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
-                 ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)
+                 ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)
          ON CONFLICT (account_id, remote_id) DO UPDATE SET
             thread_id = ?2, message_id_hdr = ?4, in_reply_to = ?5, references_hdr = ?6,
             subject = ?7, from_name = ?8, from_addr = ?9, to_list = ?10, cc_list = ?11,
@@ -541,7 +543,7 @@ pub fn upsert_message(
             size_bytes = ?17, is_read = ?18, is_starred = ?19, is_draft = ?20,
             has_attachments = ?21, has_calendar_invite = ?22, list_unsubscribe = ?23,
             list_id = ?24, is_automated = ?25, category = ?26, category_source = ?27,
-            category_reason = ?28",
+            category_reason = ?28, one_click_unsubscribe = ?29",
         params![
             account,
             thread,
@@ -571,6 +573,7 @@ pub fn upsert_message(
             category,
             source,
             reason,
+            m.one_click_unsubscribe,
         ],
     )?;
     let id: i64 = tx.query_row(
@@ -762,6 +765,7 @@ struct Agg {
     category: String,
     sent_by_me: bool,
     is_draft: bool,
+    is_automated: bool,
 }
 
 #[allow(clippy::too_many_lines, reason = "one pass over the thread's messages")]
@@ -771,7 +775,8 @@ fn refresh_thread(tx: &Transaction<'_>, thread: i64) -> Result<()> {
             "SELECT m.id, m.from_name, m.from_addr, m.subject, m.snippet, m.received_at,
                     m.is_read, m.is_starred, m.category, m.is_draft,
                     EXISTS(SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder_id
-                           WHERE mf.message_id = m.id AND f.role = 'sent')
+                           WHERE mf.message_id = m.id AND f.role = 'sent'),
+                    m.is_automated
              FROM messages m WHERE m.thread_id = ?1 ORDER BY m.received_at, m.id",
         )?;
         stmt.query_map([thread], |r| {
@@ -788,6 +793,7 @@ fn refresh_thread(tx: &Transaction<'_>, thread: i64) -> Result<()> {
                     category: r.get(8)?,
                     is_draft: r.get(9)?,
                     sent_by_me: r.get(10)?,
+                    is_automated: r.get(11)?,
                 },
             ))
         })?
@@ -883,17 +889,20 @@ fn refresh_thread(tx: &Transaction<'_>, thread: i64) -> Result<()> {
             last_sender,
         ],
     )?;
+    crate::snooze::follow_sent(tx, thread)?;
     let mut snooze = crate::snooze::get(tx, thread)?;
     if let Some(s) = snooze
-        && messages
-            .iter()
-            .any(|(_, m)| m.received_at > s.last_message_at && !m.sent_by_me && !m.is_draft)
+        && messages.iter().any(|(_, m)| {
+            // "I am out of the office" is not the answer the user is waiting for.
+            let counts = !s.waiting_reply || !m.is_automated;
+            m.received_at > s.last_message_at && !m.sent_by_me && !m.is_draft && counts
+        })
     {
         // Someone wrote again: there is nothing left to wait for.
         tx.execute("DELETE FROM snoozes WHERE thread_id = ?1", [thread])?;
         snooze = None;
     }
-    let hidden = snooze.is_some_and(|s| !s.returned);
+    let hidden = snooze.is_some_and(|s| !s.returned && !s.waiting_reply);
     // A reminder comes back on top of the list.
     let listed_at = snooze
         .filter(|s| s.returned)
@@ -924,6 +933,20 @@ fn refresh_thread(tx: &Transaction<'_>, thread: i64) -> Result<()> {
             .chain(ids.iter().map(|&i| rusqlite::types::Value::from(i))),
         ),
     )?;
+    if snooze.is_some_and(|s| s.returned && s.waiting_reply) {
+        // Nobody answered: it is shown in the inbox even if it only has what the user sent. On
+        // Gmail that gets the label; on IMAP it cannot leave the folder of the sent messages.
+        tx.execute(
+            "INSERT OR IGNORE INTO thread_folders (thread_id, folder_id, last_message_at, unread, category)
+             SELECT t.id, f.id, ?2, ?3, t.category FROM threads t
+             JOIN folders f ON f.account_id = t.account_id AND f.role = 'inbox'
+             JOIN accounts a ON a.id = t.account_id AND a.provider <> 'gmail'
+             WHERE t.id = ?1 AND NOT EXISTS (
+               SELECT 1 FROM thread_folders tf JOIN folders g ON g.id = tf.folder_id
+               WHERE tf.thread_id = t.id AND g.role IN ('trash', 'spam'))",
+            params![thread, listed_at, unread > 0],
+        )?;
+    }
     Ok(())
 }
 
@@ -1090,6 +1113,8 @@ pub struct ThreadRow {
     /// "Ricorda dopo": when it comes (or came) back to the inbox.
     pub snoozed_until: Option<i64>,
     pub snooze_returned: bool,
+    /// That reminder is about an answer that did not come (or has not come yet).
+    pub waiting_reply: bool,
 }
 
 const THREAD_COLUMNS: &str = "t.id, t.account_id, t.subject, t.snippet, t.participants,
@@ -1097,7 +1122,8 @@ const THREAD_COLUMNS: &str = "t.id, t.account_id, t.subject, t.snippet, t.partic
     EXISTS(SELECT 1 FROM messages mi WHERE mi.thread_id = t.id AND mi.has_calendar_invite = 1),
     t.attachment_count, t.attachment_preview, t.category, t.last_sender_addr,
     (SELECT s.until FROM snoozes s WHERE s.thread_id = t.id),
-    COALESCE((SELECT s.returned FROM snoozes s WHERE s.thread_id = t.id), 0)";
+    COALESCE((SELECT s.returned FROM snoozes s WHERE s.thread_id = t.id), 0),
+    COALESCE((SELECT s.waiting_reply FROM snoozes s WHERE s.thread_id = t.id), 0)";
 
 fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadRow> {
     let participants: String = r.get(4)?;
@@ -1121,6 +1147,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadRow> {
         last_sender: r.get(14)?,
         snoozed_until: r.get(15)?,
         snooze_returned: r.get(16)?,
+        waiting_reply: r.get(17)?,
     })
 }
 
@@ -1194,6 +1221,29 @@ pub fn threads_by_id(conn: &Connection, ids: &[i64]) -> Result<Vec<ThreadRow>> {
     Ok(out)
 }
 
+/// The unread threads of some folders, or only those of a category.
+pub fn unread_threads(
+    conn: &Connection,
+    folders: &[i64],
+    category: Option<Category>,
+) -> Result<Vec<i64>> {
+    let rows = conn
+        .prepare_cached(
+            "SELECT DISTINCT thread_id FROM thread_folders
+             WHERE unread = 1 AND folder_id IN (SELECT value FROM json_each(?1))
+               AND (?2 IS NULL OR category = ?2)",
+        )?
+        .query_map(
+            params![
+                serde_json::to_string(folders)?,
+                category.map(Category::as_str)
+            ],
+            |r| r.get(0),
+        )?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
 /// Number of threads per category in the given folders (Smart Inbox headers and tabs).
 pub fn category_counts(conn: &Connection, folders: &[i64]) -> Result<Vec<(Category, i64, i64)>> {
     if folders.is_empty() {
@@ -1255,6 +1305,8 @@ pub struct MessageRow {
     pub is_draft: bool,
     pub has_calendar_invite: bool,
     pub list_unsubscribe: Option<String>,
+    /// A request to the address of `list_unsubscribe` is enough (RFC 8058).
+    pub one_click_unsubscribe: bool,
     pub category: Category,
     pub category_source: CategorySource,
     pub category_reason: Option<String>,
@@ -1274,7 +1326,7 @@ pub struct StoredBody {
 const MESSAGE_COLUMNS: &str = "id, account_id, thread_id, remote_id, subject, from_name,
     from_addr, to_list, cc_list, reply_to, sent_at, received_at, snippet, is_read, is_starred,
     is_draft, has_calendar_invite, list_unsubscribe, category, category_source,
-    category_reason, body_state";
+    category_reason, body_state, one_click_unsubscribe";
 
 fn message_from_row(r: &Row<'_>) -> rusqlite::Result<MessageRow> {
     let from_addr: Option<String> = r.get(6)?;
@@ -1308,6 +1360,7 @@ fn message_from_row(r: &Row<'_>) -> rusqlite::Result<MessageRow> {
         category_source: CategorySource::parse(&source).unwrap_or(CategorySource::Heuristic),
         category_reason: r.get(20)?,
         body_state: r.get(21)?,
+        one_click_unsubscribe: r.get(22)?,
         attachments: Vec::new(),
     })
 }
@@ -1645,18 +1698,12 @@ pub struct CategoryRule {
     pub created_at: i64,
 }
 
-/// Moves a thread to `category`, judged by its latest message from someone else.
-///
-/// `scope` is `message` (only that message), `similar` (that message, and the next ones like it:
-/// see [`lessons`]), `sender` or `domain`: the latter two save a rule and apply it at once to
-/// every cached message from that sender or domain. Returns how many threads changed.
-pub fn set_thread_category(
-    tx: &Transaction<'_>,
-    thread: i64,
-    category: Category,
-    scope: &str,
-) -> Result<usize> {
-    let latest = tx
+/// `(id, sender, subject, category, where the category came from)`.
+type Received = (i64, Option<String>, String, String, String);
+
+/// The latest message of a thread that the user did not send.
+fn latest_received(conn: &Connection, thread: i64) -> Result<Option<Received>> {
+    Ok(conn
         .query_row(
             "SELECT m.id, lower(m.from_addr), COALESCE(m.subject, ''), m.category,
                     m.category_source FROM messages m
@@ -1675,7 +1722,119 @@ pub fn set_thread_category(
                 ))
             },
         )
-        .optional()?;
+        .optional()?)
+}
+
+/// What a change of category is about to touch, to take it back with [`restore_category`].
+#[derive(Debug, Clone)]
+pub struct CategoryBefore {
+    /// `(id, category, category_source, category_reason)`.
+    messages: Vec<(i64, String, String, Option<String>)>,
+    /// `sender` or `domain`, and which one.
+    about: Option<(&'static str, String)>,
+    lessons: Vec<lessons::Lesson>,
+    /// The category and the date of the rule there was.
+    rule: Option<(String, i64)>,
+}
+
+/// Call it right before [`set_thread_category`], with the same arguments.
+pub fn category_before(
+    tx: &Transaction<'_>,
+    thread: i64,
+    scope: &str,
+) -> Result<Option<CategoryBefore>> {
+    const COLUMNS: &str = "SELECT id, category, category_source, category_reason FROM messages";
+
+    let Some((message, from, ..)) = latest_received(tx, thread)? else {
+        return Ok(None);
+    };
+    let about = from
+        .filter(|f| !f.is_empty() && scope != "message")
+        .map(|from| match from.rsplit_once('@') {
+            Some((_, domain)) if scope == "domain" => ("domain", domain.to_owned()),
+            _ => ("sender", from),
+        });
+    let read = |r: &Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?));
+    let messages = match &about {
+        // A rule touches everything that came from there.
+        Some((kind, value)) if scope != "similar" => tx
+            .prepare(&format!(
+                "{COLUMNS} WHERE lower(from_addr) {}",
+                if *kind == "domain" {
+                    "LIKE '%@' || ?1"
+                } else {
+                    "= ?1"
+                }
+            ))?
+            .query_map([value], read)?
+            .collect::<rusqlite::Result<_>>()?,
+        _ => tx
+            .prepare(&format!("{COLUMNS} WHERE id = ?1"))?
+            .query_map([message], read)?
+            .collect::<rusqlite::Result<_>>()?,
+    };
+    let (lessons, rule) = match &about {
+        Some((kind, value)) => (
+            lessons::about(tx, kind, value)?,
+            tx.query_row(
+                "SELECT category, created_at FROM category_rules WHERE scope = ?1 AND value = ?2",
+                params![kind, value],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?,
+        ),
+        None => (Vec::new(), None),
+    };
+    Ok(Some(CategoryBefore {
+        messages,
+        about,
+        lessons,
+        rule,
+    }))
+}
+
+/// Takes back a change of category, with what it taught.
+pub fn restore_category(tx: &Transaction<'_>, before: &CategoryBefore) -> Result<()> {
+    let mut threads = BTreeSet::new();
+    for (id, category, source, reason) in &before.messages {
+        let thread: Option<i64> = tx
+            .prepare_cached(
+                "UPDATE messages SET category = ?2, category_source = ?3, category_reason = ?4
+                 WHERE id = ?1 RETURNING thread_id",
+            )?
+            .query_row(params![id, category, source, reason], |r| r.get(0))
+            .optional()?;
+        threads.extend(thread);
+    }
+    if let Some((kind, value)) = &before.about {
+        lessons::restore(tx, kind, value, &before.lessons)?;
+        tx.execute(
+            "DELETE FROM category_rules WHERE scope = ?1 AND value = ?2",
+            params![kind, value],
+        )?;
+        if let Some((category, at)) = &before.rule {
+            tx.execute(
+                "INSERT INTO category_rules (scope, value, category, created_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![kind, value, category, at],
+            )?;
+        }
+    }
+    refresh_threads(tx, &threads)
+}
+
+/// Moves a thread to `category`, judged by its latest message from someone else.
+///
+/// `scope` is `message` (only that message), `similar` (that message, and the next ones like it:
+/// see [`lessons`]), `sender` or `domain`: the latter two save a rule and apply it at once to
+/// every cached message from that sender or domain. Returns how many threads changed.
+pub fn set_thread_category(
+    tx: &Transaction<'_>,
+    thread: i64,
+    category: Category,
+    scope: &str,
+) -> Result<usize> {
+    let latest = latest_received(tx, thread)?;
     let Some((message, from, subject, current, source)) = latest else {
         return Ok(0);
     };

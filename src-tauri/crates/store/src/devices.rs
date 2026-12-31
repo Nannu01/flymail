@@ -450,7 +450,7 @@ fn present(tx: &Transaction<'_>) -> Result<BTreeMap<String, Value>> {
 
     // A conversation is known by the message it had when it was put off.
     let mut stmt = tx.prepare_cached(
-        "SELECT t.account_id, s.until,
+        "SELECT t.account_id, s.until, s.waiting_reply,
                 (SELECT m.message_id_hdr FROM messages m
                  WHERE m.thread_id = s.thread_id AND m.message_id_hdr <> '' AND m.is_draft = 0
                    AND m.received_at <= s.last_message_at
@@ -461,13 +461,15 @@ fn present(tx: &Transaction<'_>) -> Result<BTreeMap<String, Value>> {
         Ok((
             r.get::<_, i64>(0)?,
             r.get::<_, i64>(1)?,
-            r.get::<_, Option<String>>(2)?,
+            r.get::<_, bool>(2)?,
+            r.get::<_, Option<String>>(3)?,
         ))
     })?;
     for row in rows {
-        let (account, until, header) = row?;
+        let (account, until, waiting, header) = row?;
         if let (Some(name), Some(header)) = (names.get(&account), header) {
-            out.insert(format!("snooze/{name}/{}", piece(&header)), json!(until));
+            let kind = if waiting { "waiting" } else { "snooze" };
+            out.insert(format!("{kind}/{name}/{}", piece(&header)), json!(until));
         }
     }
     let mut stmt = tx.prepare_cached(
@@ -558,7 +560,7 @@ fn lost(tx: &Transaction<'_>, key: &str) -> Result<bool> {
     let (kind, rest) = split(key);
     Ok(match kind {
         "account" | "servers" | "calendar" | "muted" => locate(tx, rest)?.is_none(),
-        "snooze" | "category" => match locate(tx, rest)? {
+        "snooze" | "waiting" | "category" => match locate(tx, rest)? {
             Some((account, header)) => message_thread(tx, account, &header)?.is_none(),
             None => true,
         },
@@ -667,7 +669,7 @@ fn joined(first: &[String], second: &[String]) -> Vec<String> {
 fn expired(r: &Record, now: i64) -> bool {
     match &r.value {
         None => r.stamp > 0 && r.stamp < now - TOMBSTONES,
-        Some(v) if r.key.starts_with("snooze/") => {
+        Some(v) if matches!(split(&r.key).0, "snooze" | "waiting") => {
             v.as_i64().is_none_or(|until| until < now - PAST_REMINDERS)
         }
         Some(_) => false,
@@ -799,7 +801,7 @@ pub fn put_file(tx: &Transaction<'_>, sha: &str, data: &[u8]) -> Result<bool> {
 // Applying
 
 /// The order matters: accounts name signatures, everything else names accounts.
-const KINDS: [&str; 16] = [
+const KINDS: [&str; 17] = [
     "settings",
     "signature",
     "account",
@@ -815,6 +817,7 @@ const KINDS: [&str; 16] = [
     "images",
     "category",
     "snooze",
+    "waiting",
     "",
 ];
 
@@ -846,7 +849,9 @@ pub fn apply(tx: &Transaction<'_>, clean: &dyn Fn(&str) -> String) -> Result<App
                     "account" | ORDER => applied.accounts = true,
                     "muted" | DEFAULT_CALENDAR => applied.settings = true,
                     "calendar" => applied.calendars = true,
-                    "rule" | "lesson" | "spam" | "category" | "snooze" => applied.mail = true,
+                    "rule" | "lesson" | "spam" | "category" | "snooze" | "waiting" => {
+                        applied.mail = true;
+                    }
                     _ => {}
                 }
             }
@@ -1105,7 +1110,8 @@ fn apply_one(
             )?;
             threads.insert(thread);
         }
-        "snooze" => {
+        "snooze" | "waiting" => {
+            let waiting = kind == "waiting";
             let found = match locate(tx, rest)? {
                 Some((account, header)) => message_thread(tx, account, &header)?,
                 None => None,
@@ -1115,7 +1121,15 @@ fn apply_one(
             };
             match value.and_then(Value::as_i64) {
                 None => {
-                    snooze::unsnooze(tx, &[thread])?;
+                    // The other kind of reminder may have taken its place.
+                    if snooze::get(tx, thread)?.is_some_and(|s| s.waiting_reply == waiting) {
+                        snooze::unsnooze(tx, &[thread])?;
+                    }
+                }
+                Some(until) if waiting => {
+                    if until > now_ms() || snooze::get(tx, thread)?.is_some() {
+                        snooze::wait_reply(tx, thread, until, at)?;
+                    }
                 }
                 // It came back while this device was off: there is nothing to put off.
                 Some(until) if until <= now_ms() && snooze::get(tx, thread)?.is_none() => {}

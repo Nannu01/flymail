@@ -49,10 +49,12 @@ export const commands = {
 	 */
 	saveAllAttachments: (message: Id, options?: InvokeOptions) => __TAURI_INVOKE<SaveAllOutcome>("save_all_attachments", { message }, options),
 	/**
-	 *  Moves a thread to another Smart Inbox category (`docs/UI_SPEC.md` §4.2). Local only:
-	 *  nothing changes on the server. Returns how many threads moved.
+	 *  Moves threads to another Smart Inbox category (`docs/UI_SPEC.md` §4.2). Local only:
+	 *  nothing changes on the server.
 	 */
-	setThreadCategory: (thread: Id, category: Category, scope: CategoryScope, options?: InvokeOptions) => __TAURI_INVOKE<number>("set_thread_category", { thread, category, scope }, options),
+	setCategory: (threads: Id[], category: Category, scope: CategoryScope, options?: InvokeOptions) => __TAURI_INVOKE<CategoryChange>("set_category", { threads, category, scope }, options),
+	/**  Takes back a change of category, with what it taught. False if it was too long ago. */
+	undoCategory: (change: Id, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("undo_category", { change }, options),
 	listCategoryRules: (options?: InvokeOptions) => __TAURI_INVOKE<CategoryRule[]>("list_category_rules", undefined, options),
 	deleteCategoryRule: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_category_rule", { id }, options),
 	listLessons: (options?: InvokeOptions) => __TAURI_INVOKE<Lessons>("list_lessons", undefined, options),
@@ -85,6 +87,13 @@ export const commands = {
 	discardDraft: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("discard_draft", { id }, options),
 	/**  Sends a draft: at `at` (milliseconds), or after the time to undo. Returns when it leaves. */
 	sendDraft: (id: Id, at: Millis | null, options?: InvokeOptions) => __TAURI_INVOKE<Millis>("send_draft", { id, at }, options),
+	/**  Asks the sender of a message to write no more, the way it says to (`Message::unsubscribe`). */
+	unsubscribe: (message: Id, options?: InvokeOptions) => __TAURI_INVOKE<Unsubscribed_Serialize>("unsubscribe", { message }, options),
+	/**
+	 *  Marks as read everything in some folders, or only a category of theirs. Returns the
+	 *  operations, for `undo_actions`.
+	 */
+	markAllRead: (folders: Id[], category: Category | null, options?: InvokeOptions) => __TAURI_INVOKE<Id[]>("mark_all_read", { folders, category }, options),
 	/**  Takes back a message that has not left yet. False if it is too late. */
 	cancelSend: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("cancel_send", { id }, options),
 	/**  Stores a file to attach (`data` in base64). */
@@ -811,6 +820,13 @@ export type Call =
 /**  Smart Inbox categories (`docs/UI_SPEC.md` §4.2). */
 export type Category = "people" | "communications" | "notifications" | "newsletters";
 
+export type CategoryChange = {
+	/**  How many threads moved. */
+	moved: number,
+	/**  For `undo_category`. */
+	undo: Id,
+};
+
 export type CategoryCount = {
 	category: Category,
 	total: number,
@@ -1135,6 +1151,7 @@ export type DraftInput_Deserialize = {
 	keepQuote: boolean,
 	attachments: DraftFile_Deserialize[],
 	signatureId?: Id | null,
+	followUpDays?: number | null,
 };
 
 /**  What the editor saves. */
@@ -1150,6 +1167,7 @@ export type DraftInput_Serialize = {
 	keepQuote: boolean,
 	attachments: DraftFile_Serialize[],
 	signatureId: Id | null,
+	followUpDays: number | null,
 };
 
 export type DraftMode = "new" | "reply" | "replyAll" | "forward";
@@ -1168,6 +1186,8 @@ export type Draft_Deserialize = {
 	quoteHtml: string,
 	attachments: DraftFile_Deserialize[],
 	signatureId?: Id | null,
+	/**  Tell the user if nobody answers within these days. */
+	followUpDays?: number | null,
 	/**  `editing`, `queued`, `sending` or `failed`. */
 	state: string,
 	/**  When a queued message leaves (milliseconds). */
@@ -1192,6 +1212,8 @@ export type Draft_Serialize = {
 	quoteHtml: string,
 	attachments: DraftFile_Serialize[],
 	signatureId: Id | null,
+	/**  Tell the user if nobody answers within these days. */
+	followUpDays: number | null,
 	/**  `editing`, `queued`, `sending` or `failed`. */
 	state: string,
 	/**  When a queued message leaves (milliseconds). */
@@ -1767,7 +1789,7 @@ export type Message_Deserialize = {
 	isStarred: boolean,
 	isDraft: boolean,
 	hasCalendarInvite: boolean,
-	listUnsubscribe?: string | null,
+	unsubscribe?: Unsubscribe | null,
 	category: Category,
 	categorySource: CategorySource,
 	/**  Why the classifier chose the category, e.g. `heuristic:list-unsubscribe`. */
@@ -1790,7 +1812,7 @@ export type Message_Serialize = {
 	isStarred: boolean,
 	isDraft: boolean,
 	hasCalendarInvite: boolean,
-	listUnsubscribe: string | null,
+	unsubscribe: Unsubscribe | null,
 	category: Category,
 	categorySource: CategorySource,
 	/**  Why the classifier chose the category, e.g. `heuristic:list-unsubscribe`. */
@@ -2443,6 +2465,11 @@ export type Thread_Deserialize = {
 	/**  "Ricorda dopo": when it comes back to the inbox, or came back if `reminded`. */
 	snoozedUntil?: number | null,
 	reminded: boolean,
+	/**
+	 *  The reminder is about an answer: until then the conversation stays where it is, and
+	 *  `reminded` means that nobody answered.
+	 */
+	waitingReply: boolean,
 };
 
 export type Thread_Serialize = {
@@ -2463,6 +2490,11 @@ export type Thread_Serialize = {
 	/**  "Ricorda dopo": when it comes back to the inbox, or came back if `reminded`. */
 	snoozedUntil: number | null,
 	reminded: boolean,
+	/**
+	 *  The reminder is about an answer: until then the conversation stays where it is, and
+	 *  `reminded` means that nobody answered.
+	 */
+	waitingReply: boolean,
 };
 
 /**  What the last connection negotiated. */
@@ -2503,6 +2535,42 @@ export type TlsReport_Serialize = {
 };
 
 export type TlsVersion = "tls10" | "tls11" | "tls12" | "tls13";
+
+/**  How to leave the mailing list of a message. */
+export type Unsubscribe = {
+	way: UnsubscribeWay,
+	/**  The site, or the address of the message. */
+	to: string,
+};
+
+export type UnsubscribeWay = 
+/**  A request to the site of the sender, without opening it. */
+"oneClick" | 
+/**  A message to an address. */
+"mail" | 
+/**  A page to open in the browser. */
+"page";
+
+/**  How a request to leave a mailing list ended. */
+export type Unsubscribed = Unsubscribed_Serialize | Unsubscribed_Deserialize;
+
+/**  How a request to leave a mailing list ended. */
+export type Unsubscribed_Deserialize = { outcome: "done" } | 
+/**  The message that asks for it is leaving. */
+{ outcome: "sending"; draft: Id } | 
+/**  The user has to finish on this page. */
+{ outcome: "page"; url: string } | 
+/**  The site did not take the request; there may be a page to try. */
+{ outcome: "refused"; page?: string | null };
+
+/**  How a request to leave a mailing list ended. */
+export type Unsubscribed_Serialize = { outcome: "done" } | 
+/**  The message that asks for it is leaving. */
+{ outcome: "sending"; draft: Id } | 
+/**  The user has to finish on this page. */
+{ outcome: "page"; url: string } | 
+/**  The site did not take the request; there may be a page to try. */
+{ outcome: "refused"; page: string | null };
 
 export type UpdateCheck = UpdateCheck_Serialize | UpdateCheck_Deserialize;
 

@@ -78,6 +78,7 @@ export const mockCompose = {
         : "",
       attachments: [],
       signatureId: signatureId ?? null,
+      followUpDays: null,
       state: "editing",
       sendAt: null,
       updatedAt: Date.now(),

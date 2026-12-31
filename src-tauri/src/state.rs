@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use flymail_auth::SystemStore;
+use flymail_store::mail::CategoryBefore;
 use flymail_store::{KeyStatus, Store, StoreError, provision_key};
 use serde::Serialize;
 use specta::Type;
@@ -38,6 +39,33 @@ pub struct AppState {
     /// Recently downloaded attachments, so previews and saves do not download twice.
     pub attachments: Mutex<AttachmentCache>,
     pub avatars: crate::avatars::AvatarService,
+    pub category_undo: Mutex<CategoryUndo>,
+}
+
+/// The last changes of category, to take them back.
+#[derive(Debug, Default)]
+pub struct CategoryUndo {
+    entries: VecDeque<(i64, Vec<CategoryBefore>)>,
+    last: i64,
+}
+
+impl CategoryUndo {
+    /// As many as the interface remembers.
+    const LIMIT: usize = 20;
+
+    pub fn push(&mut self, before: Vec<CategoryBefore>) -> i64 {
+        self.last += 1;
+        self.entries.push_back((self.last, before));
+        if self.entries.len() > Self::LIMIT {
+            self.entries.pop_front();
+        }
+        self.last
+    }
+
+    pub fn take(&mut self, id: i64) -> Option<Vec<CategoryBefore>> {
+        let at = self.entries.iter().position(|(i, _)| *i == id)?;
+        self.entries.remove(at).map(|(_, before)| before)
+    }
 }
 
 /// Bytes of recently used attachments, in memory only (never written to disk in clear).

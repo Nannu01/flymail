@@ -58,6 +58,7 @@ fn message(id: &str, thread: &str, at: i64, from: &str, labels: &[&str]) -> Mess
         is_draft: false,
         has_calendar_invite: false,
         list_unsubscribe: None,
+        one_click_unsubscribe: false,
         list_id: None,
         is_automated: false,
         category: Category::People,
@@ -1518,4 +1519,255 @@ async fn settings_travel_and_the_rest_stays() {
     assert_eq!(s.agents.port, 40_000, "each computer has its own agents");
     assert_eq!(s.inbox.per_section, 5, "as in the file: not changed there");
     assert_eq!(signatures[0].body_html, "<p>Ciao</p>");
+}
+
+async fn thread_id(store: &Store, remote: &'static str) -> i64 {
+    store
+        .read(move |c| {
+            Ok(c.query_row(
+                "SELECT id FROM threads WHERE remote_thread_id = ?1",
+                [remote],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap()
+}
+
+/// `(subject, waiting for an answer, came back)` of what a folder lists.
+async fn listed(store: &Store, account: i64, folder: &'static str) -> Vec<(String, bool, bool)> {
+    store
+        .read(move |c| {
+            let folders = mail::folder_ids(c, account)?;
+            mail::list_threads(
+                c,
+                &ThreadQuery {
+                    folders: vec![folders[folder]],
+                    limit: 50,
+                    ..ThreadQuery::default()
+                },
+            )
+        })
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|t| (t.subject, t.waiting_reply, t.snooze_returned))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_message_nobody_answers_comes_to_the_inbox() {
+    use flymail_store::snooze;
+    for provider in ["gmail", "imap"] {
+        let (_dir, store) = open();
+        let acc = account(&store).await;
+        store
+            .write(move |tx| {
+                tx.execute("UPDATE accounts SET provider = ?1", [provider])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let past = mail::now_ms() - 1;
+        // The request comes before the message is among the sent ones.
+        store
+            .write(move |tx| snooze::follow_up(tx, acc, "m1@test", past))
+            .await
+            .unwrap();
+        write(
+            &store,
+            acc,
+            vec![
+                message("m1", "t1", 1000, "me@gmail.com", &["SENT"]),
+                message("m2", "t2", 2000, "anna@x.it", &["INBOX"]),
+            ],
+        )
+        .await;
+        assert_eq!(
+            listed(&store, acc, "SENT").await,
+            [("Oggetto t1".into(), true, false)]
+        );
+        assert_eq!(store.read(snooze::list).await.unwrap().len(), 1);
+
+        // Putting it away does not mean that the answer does not matter.
+        let t1 = thread_id(&store, "t1").await;
+        store
+            .write(move |tx| ops::act(tx, &[t1], &Action::Archive))
+            .await
+            .unwrap();
+        let woken = store
+            .write(|tx| {
+                let woken = snooze::wake_due(tx)?;
+                ops::act(tx, &woken, &Action::Remind)?;
+                Ok(woken)
+            })
+            .await
+            .unwrap();
+        assert_eq!(woken, [t1], "{provider}");
+        assert_eq!(
+            listed(&store, acc, "INBOX").await,
+            [
+                ("Oggetto t1".into(), true, true),
+                ("Oggetto t2".into(), false, false)
+            ],
+            "{provider}"
+        );
+
+        // Now it is dealt with.
+        store
+            .write(move |tx| ops::act(tx, &[t1], &Action::Archive))
+            .await
+            .unwrap();
+        assert_eq!(listed(&store, acc, "INBOX").await.len(), 1, "{provider}");
+        assert_eq!(
+            listed(&store, acc, "SENT").await,
+            [("Oggetto t1".into(), false, false)]
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_answer_ends_the_wait_but_an_automatic_one_does_not() {
+    use flymail_store::snooze;
+    let (_dir, store) = open();
+    let acc = account(&store).await;
+    write(
+        &store,
+        acc,
+        vec![
+            message("m1", "t1", 1000, "anna@x.it", &["INBOX"]),
+            message("m2", "t1", 2000, "me@gmail.com", &["SENT"]),
+        ],
+    )
+    .await;
+    let later = mail::now_ms() + 3_600_000;
+    store
+        .write(move |tx| snooze::follow_up(tx, acc, "m2@test", later))
+        .await
+        .unwrap();
+    // It stays in the inbox while it waits.
+    assert_eq!(
+        listed(&store, acc, "INBOX").await,
+        [("Oggetto t1".into(), true, false)]
+    );
+    let mut away = message("m3", "t1", 3000, "anna@x.it", &["INBOX"]);
+    away.is_automated = true;
+    write(&store, acc, vec![away]).await;
+    assert_eq!(store.read(snooze::list).await.unwrap().len(), 1);
+    write(
+        &store,
+        acc,
+        vec![message("m4", "t1", 4000, "anna@x.it", &["INBOX"])],
+    )
+    .await;
+    assert!(store.read(snooze::list).await.unwrap().is_empty());
+
+    // In the trash nothing is expected any more.
+    let t1 = thread_id(&store, "t1").await;
+    with_trash(&store, acc).await;
+    store
+        .write(move |tx| {
+            snooze::follow_up(tx, acc, "m4@test", later)?;
+            ops::act(tx, &[t1], &Action::Trash)
+        })
+        .await
+        .unwrap();
+    assert!(store.read(snooze::list).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_change_of_category_can_be_taken_back_with_what_it_taught() {
+    let (_dir, store) = open();
+    let acc = account(&store).await;
+    write(
+        &store,
+        acc,
+        vec![
+            message("m1", "t1", 1000, "shop@x.it", &["INBOX"]),
+            message("m2", "t2", 2000, "shop@x.it", &["INBOX"]),
+        ],
+    )
+    .await;
+    let state = || async {
+        store
+            .read(|c| {
+                let categories: Vec<String> = c
+                    .prepare("SELECT category || ' ' || category_source FROM messages ORDER BY id")?
+                    .query_map([], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?;
+                let lessons: Vec<_> = lessons::list(c)?
+                    .into_iter()
+                    .map(|l| (l.subject, l.category))
+                    .collect();
+                let rules: Vec<_> = mail::list_category_rules(c)?
+                    .into_iter()
+                    .map(|r| (r.value, r.category))
+                    .collect();
+                Ok((categories, lessons, rules))
+            })
+            .await
+            .unwrap()
+    };
+    let t1 = thread_id(&store, "t1").await;
+    let mut seen = vec![state().await];
+    let mut before = Vec::new();
+    for (category, scope) in [
+        (Category::Newsletters, "similar"),
+        (Category::Notifications, "message"),
+        (Category::Newsletters, "sender"),
+        (Category::Communications, "sender"),
+        (Category::People, "domain"),
+    ] {
+        let b = store
+            .write(move |tx| {
+                let b = mail::category_before(tx, t1, scope)?.unwrap();
+                mail::set_thread_category(tx, t1, category, scope)?;
+                Ok(b)
+            })
+            .await
+            .unwrap();
+        before.push(b);
+        seen.push(state().await);
+        assert_ne!(seen[seen.len() - 2], seen[seen.len() - 1], "{scope}");
+    }
+    for b in before.into_iter().rev() {
+        seen.pop();
+        store
+            .write(move |tx| mail::restore_category(tx, &b))
+            .await
+            .unwrap();
+        assert_eq!(&state().await, seen.last().unwrap());
+    }
+}
+
+#[tokio::test]
+async fn unread_threads_of_a_category() {
+    let (_dir, store) = open();
+    let acc = account(&store).await;
+    let mut news = message("m3", "t3", 3000, "news@x.it", &["INBOX", "UNREAD"]);
+    news.category = Category::Newsletters;
+    write(
+        &store,
+        acc,
+        vec![
+            message("m1", "t1", 1000, "a@x.it", &["INBOX", "UNREAD"]),
+            message("m2", "t2", 2000, "b@x.it", &["INBOX"]),
+            news,
+            message("m4", "t4", 4000, "c@x.it", &["Label_1", "UNREAD"]),
+        ],
+    )
+    .await;
+    let (t1, t3) = (thread_id(&store, "t1").await, thread_id(&store, "t3").await);
+    let (all, newsletters) = store
+        .read(move |c| {
+            let inbox = [mail::folder_ids(c, acc)?["INBOX"]];
+            Ok((
+                mail::unread_threads(c, &inbox, None)?,
+                mail::unread_threads(c, &inbox, Some(Category::Newsletters))?,
+            ))
+        })
+        .await
+        .unwrap();
+    assert_eq!(BTreeSet::from_iter(all), BTreeSet::from([t1, t3]));
+    assert_eq!(newsletters, [t3]);
 }

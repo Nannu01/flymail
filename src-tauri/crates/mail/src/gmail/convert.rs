@@ -201,6 +201,7 @@ pub fn prepare(msg: &Message) -> Option<Prepared> {
         is_draft: has("DRAFT"),
         has_calendar_invite,
         list_unsubscribe: headers.list_unsubscribe.clone(),
+        one_click_unsubscribe: headers.one_click_unsubscribe,
         list_id: headers.list_id.clone(),
         is_automated,
         category: Category::People,

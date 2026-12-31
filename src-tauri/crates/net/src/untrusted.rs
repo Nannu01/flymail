@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use reqwest::redirect::Policy;
 use reqwest::{StatusCode, header};
 use url::{Host, Url};
 
@@ -34,11 +35,22 @@ pub enum Fetched {
     Failed,
 }
 
+/// The answer to a request that asks for something to be done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Posted {
+    Done,
+    Refused,
+    /// No answer, or the server has a problem: worth another try.
+    Failed,
+}
+
 /// Client for untrusted addresses: public hosts only, no cookies, no referrer, a generic
 /// user agent, some redirects, bounded size and time.
 #[derive(Debug, Clone)]
 pub struct Untrusted {
     http: reqwest::Client,
+    /// Follows no redirect.
+    direct: reqwest::Client,
     public_only: bool,
 }
 
@@ -55,27 +67,53 @@ impl Untrusted {
     }
 
     fn build(public_only: bool) -> Self {
-        let mut builder = crate::client_builder()
-            .user_agent(USER_AGENT)
-            .referer(false)
-            .connect_timeout(Duration::from_secs(8))
-            .timeout(Duration::from_secs(40));
-        if public_only {
-            builder = builder.dns_resolver(Arc::new(PublicResolver)).redirect(
-                reqwest::redirect::Policy::custom(|attempt| {
-                    if attempt.previous().len() > MAX_REDIRECTS || !is_allowed(attempt.url()) {
-                        attempt.stop()
-                    } else {
-                        attempt.follow()
-                    }
-                }),
-            );
-        }
-        Self {
-            http: builder
+        let build = |redirects| {
+            let mut builder = crate::client_builder()
+                .user_agent(USER_AGENT)
+                .referer(false)
+                .connect_timeout(Duration::from_secs(8))
+                .timeout(Duration::from_secs(40))
+                .redirect(redirects);
+            if public_only {
+                builder = builder.dns_resolver(Arc::new(PublicResolver));
+            }
+            builder
                 .build()
-                .expect("the HTTP client configuration is static and valid"),
+                .expect("the HTTP client configuration is static and valid")
+        };
+        Self {
+            http: build(Policy::custom(move |attempt| {
+                if attempt.previous().len() > MAX_REDIRECTS
+                    || (public_only && !is_allowed(attempt.url()))
+                {
+                    attempt.stop()
+                } else {
+                    attempt.follow()
+                }
+            })),
+            direct: build(Policy::none()),
             public_only,
+        }
+    }
+
+    /// Sends a form, already encoded, over HTTPS only. What it answers is not read. A redirect
+    /// is a refusal: the page it leads to says nothing about the request (RFC 8058 forbids it).
+    pub async fn post_form(&self, url: Url, body: &'static str) -> Posted {
+        if self.public_only && (url.scheme() != "https" || !is_allowed(&url)) {
+            return Posted::Refused;
+        }
+        let answer = self
+            .direct
+            .post(url)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(body)
+            .send()
+            .await;
+        match answer.map(|r| r.status()) {
+            Ok(s) if s.is_success() => Posted::Done,
+            Ok(s) if s.is_server_error() || s == StatusCode::TOO_MANY_REQUESTS => Posted::Failed,
+            Ok(_) => Posted::Refused,
+            Err(_) => Posted::Failed,
         }
     }
 
@@ -263,6 +301,45 @@ mod tests {
             Untrusted::new().get(url, "*/*", 10).await,
             Fetched::Missing
         ));
+    }
+
+    #[tokio::test]
+    async fn a_form_is_sent_and_the_answer_understood() {
+        let server = MockServer::start().await;
+        for (p, status) in [("/ok", 202), ("/none", 404), ("/down", 503)] {
+            Mock::given(path(p))
+                .and(wiremock::matchers::method("POST"))
+                .and(wiremock::matchers::body_string("a=b"))
+                .respond_with(ResponseTemplate::new(status))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        Mock::given(path("/moved"))
+            .respond_with(ResponseTemplate::new(302).insert_header("Location", "/page"))
+            .mount(&server)
+            .await;
+        Mock::given(path("/page"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let client = Untrusted::reaching_private_addresses();
+        for (p, expected) in [
+            ("/ok", Posted::Done),
+            ("/none", Posted::Refused),
+            ("/moved", Posted::Refused),
+            ("/down", Posted::Failed),
+        ] {
+            let url = Url::parse(&format!("{}{p}", server.uri())).unwrap();
+            assert_eq!(client.post_form(url, "a=b").await, expected);
+        }
+        // Not in clear, nor to this computer.
+        let url = Url::parse(&format!("{}/ok", server.uri())).unwrap();
+        assert_eq!(
+            Untrusted::new().post_form(url, "a=b").await,
+            Posted::Refused
+        );
     }
 
     #[tokio::test]

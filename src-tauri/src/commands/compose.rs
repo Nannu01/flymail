@@ -5,9 +5,11 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use flymail_core::mail::Address;
+use flymail_core::mail::{Address, Category};
 use flymail_mail::compose as mime;
 use flymail_mail::sanitize::text_to_html;
+use flymail_mail::unsubscribe::{self, Way, ways};
+use flymail_net::{Posted, Untrusted};
 use flymail_store::compose::{self as repo, DraftRow, File, SignatureRow, TemplateRow};
 use flymail_store::lessons;
 use flymail_store::mail::{self, MessageRow, now_ms};
@@ -155,6 +157,8 @@ pub struct Draft {
     pub quote_html: String,
     pub attachments: Vec<DraftFile>,
     pub signature_id: Option<Id>,
+    /// Tell the user if nobody answers within these days.
+    pub follow_up_days: Option<u32>,
     /// `editing`, `queued`, `sending` or `failed`.
     pub state: String,
     /// When a queued message leaves (milliseconds).
@@ -181,6 +185,7 @@ impl From<DraftRow> for Draft {
             quote_html: rewrite_sources(&d.quote_html, false),
             attachments: d.attachments.into_iter().map(Into::into).collect(),
             signature_id: d.signature_id.map(Id),
+            follow_up_days: d.follow_up_days,
             state: d.state,
             send_at: d.send_at,
             updated_at: d.updated_at,
@@ -205,6 +210,7 @@ pub struct DraftInput {
     pub keep_quote: bool,
     pub attachments: Vec<DraftFile>,
     pub signature_id: Option<Id>,
+    pub follow_up_days: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -264,6 +270,27 @@ pub async fn act_on_threads(
         .write(move |tx| {
             lessons::note_action(tx, &threads, &action)?;
             ops::act(tx, &threads, &action)
+        })
+        .await?;
+    flush(&state);
+    Ok(ids.into_iter().map(Id).collect())
+}
+
+/// Marks as read everything in some folders, or only a category of theirs. Returns the
+/// operations, for `undo_actions`.
+#[tauri::command]
+#[specta::specta]
+pub async fn mark_all_read(
+    state: State<'_, AppState>,
+    folders: Vec<Id>,
+    category: Option<Category>,
+) -> CommandResult<Vec<Id>> {
+    let folders: Vec<i64> = folders.iter().map(|f| f.0).collect();
+    let ids = state
+        .store()?
+        .write(move |tx| {
+            let threads = mail::unread_threads(tx, &folders, category)?;
+            ops::act(tx, &threads, &Action::Read)
         })
         .await?;
     flush(&state);
@@ -632,6 +659,7 @@ pub async fn save_draft(state: State<'_, AppState>, draft: DraftInput) -> Comman
                 },
                 attachments: draft.attachments.into_iter().map(Into::into).collect(),
                 signature_id: draft.signature_id.map(|s| s.0),
+                follow_up_days: draft.follow_up_days.filter(|d| (1..=365).contains(d)),
                 ..old.clone()
             };
             if !repo::update_draft(tx, &row)? {
@@ -800,6 +828,82 @@ fn same(a: &DraftRow, b: &DraftRow) -> bool {
         && a.quote_html == b.quote_html
         && a.attachments == b.attachments
         && a.state == b.state
+}
+
+/// How a request to leave a mailing list ended.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "outcome"
+)]
+pub enum Unsubscribed {
+    Done,
+    /// The message that asks for it is leaving.
+    Sending {
+        draft: Id,
+    },
+    /// The user has to finish on this page.
+    Page {
+        url: String,
+    },
+    /// The site did not take the request; there may be a page to try.
+    Refused {
+        page: Option<String>,
+    },
+}
+
+/// Asks the sender of a message to write no more, the way it says to (`Message::unsubscribe`).
+#[tauri::command]
+#[specta::specta]
+pub async fn unsubscribe(state: State<'_, AppState>, message: Id) -> CommandResult<Unsubscribed> {
+    let m = state
+        .store()?
+        .read(move |c| mail::get_message(c, message.0))
+        .await?
+        .ok_or_else(|| not_found("message"))?;
+    let header = m.list_unsubscribe.as_deref().unwrap_or_default();
+    let mut ways = ways(header, m.one_click_unsubscribe).into_iter();
+    let first = ways
+        .next()
+        .ok_or_else(|| not_found("a way to unsubscribe"))?;
+    match first {
+        Way::Page(url) => Ok(Unsubscribed::Page { url: url.into() }),
+        Way::OneClick(url) => match unsubscribe::one_click(&Untrusted::new(), url).await {
+            Posted::Done => Ok(Unsubscribed::Done),
+            Posted::Failed => Err(CommandError::new(ErrorKind::Network, "no answer")),
+            Posted::Refused => Ok(Unsubscribed::Refused {
+                page: ways.find_map(|w| match w {
+                    Way::Page(url) => Some(url.into()),
+                    _ => None,
+                }),
+            }),
+        },
+        Way::Mail { to, subject, body } => {
+            let draft = DraftRow {
+                account_id: m.account_id,
+                mode: DraftMode::New.as_str().into(),
+                to: vec![Address {
+                    name: None,
+                    email: to,
+                }],
+                subject,
+                body_html: text_to_html(&body),
+                ..DraftRow::default()
+            };
+            let row = state
+                .store()?
+                .write(move |tx| {
+                    let id = repo::insert_draft(tx, &draft)?;
+                    repo::get_draft(tx, id)
+                })
+                .await?
+                .ok_or_else(|| not_found("draft"))?;
+            let id = row.id;
+            send(&state, row, 0, false).await?;
+            Ok(Unsubscribed::Sending { draft: Id(id) })
+        }
+    }
 }
 
 /// Takes back a message that has not left yet. False if it is too late.
@@ -1045,6 +1149,7 @@ mod tests {
             is_draft: false,
             has_calendar_invite: false,
             list_unsubscribe: None,
+            one_click_unsubscribe: false,
             category: Category::People,
             category_source: CategorySource::Heuristic,
             category_reason: None,

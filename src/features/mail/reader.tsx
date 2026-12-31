@@ -7,11 +7,13 @@ import {
   Download,
   Folder,
   Forward,
+  Hourglass,
   ImageOff,
   Inbox,
   Layers,
   Loader2,
   Mail,
+  MailMinus,
   MailOpen,
   Moon,
   MoreHorizontal,
@@ -436,6 +438,11 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
   const { newestFirst } = useSettings().inbox;
   const account = accounts.find((a) => a.id === thread.accountId);
   const last = messages[messages.length - 1];
+  const actions = useMailActions();
+  const folderId = useMail((s) => s.folderId);
+  const role = useFolders().find((f) => f.key === folderId)?.role;
+  // Never from the spam: it would only tell them that somebody reads.
+  const list = messages.findLast((m) => m.unsubscribe !== null);
   // The last message and the unread ones start open; the others are one line each.
   const [open, setOpen] = useState<Set<number>>(
     () =>
@@ -527,9 +534,22 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
           </Badge>
           {thread.snoozedUntil !== null && (
             <Badge variant="secondary" className="gap-1 rounded-full font-normal text-primary">
-              <AlarmClock className="size-3" />
-              {thread.reminded ? "Promemoria" : `Torna ${snoozeWhen(thread.snoozedUntil)}`}
+              {thread.waitingReply && !thread.reminded ? (
+                <Hourglass className="size-3" />
+              ) : (
+                <AlarmClock className="size-3" />
+              )}
+              {reminderText(thread, thread.snoozedUntil)}
             </Badge>
+          )}
+          {list && role !== "spam" && role !== "trash" && (
+            <button
+              type="button"
+              onClick={() => actions.unsubscribe(list, account?.email ?? "")}
+              className="flex h-5.5 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground hover:bg-hover hover:text-foreground phone:h-8 phone:border phone:px-3"
+            >
+              <MailMinus className="size-3" /> Disiscriviti
+            </button>
           )}
         </div>
       </header>
@@ -537,6 +557,12 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
       {newestFirst ? shown.reverse() : shown}
     </article>
   );
+}
+
+function reminderText(t: ThreadSummary, until: number): string {
+  if (t.waitingReply)
+    return t.reminded ? "Nessuna risposta" : `Se non rispondono ti avviso ${snoozeWhen(until)}`;
+  return t.reminded ? "Promemoria" : `Torna ${snoozeWhen(until)}`;
 }
 
 function CollapsedMessage({ message: m, onOpen }: { message: Message; onOpen: () => void }) {

@@ -391,13 +391,15 @@ async function announceReminders(threads: number[]) {
   const [first] = threads;
   if (first === undefined) return;
   let text = `${threads.length} conversazioni da ricordare`;
+  let description = "Mi avevi chiesto di ricordartelo ora.";
   if (threads.length === 1) {
     const detail = await api.mail.thread(first).catch(() => null);
     if (!detail) return;
     text = detail.thread.subject || "(nessun oggetto)";
+    if (detail.thread.waitingReply) description = "Nessuno ha ancora risposto.";
   }
   toast(text, {
-    description: "Mi avevi chiesto di ricordartelo ora.",
+    description,
     duration: 15_000,
     action: {
       label: "Apri",

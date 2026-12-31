@@ -14,5 +14,6 @@ pub mod sanitize;
 mod sasl;
 pub mod smtp;
 pub mod sync;
+pub mod unsubscribe;
 
 pub use provider::Provider;

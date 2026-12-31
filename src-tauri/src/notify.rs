@@ -411,9 +411,14 @@ pub async fn about_reminders(store: &Store, threads: Vec<i64>) -> Option<Notice>
         [t] => ("Una conversazione".to_owned(), Target::Thread { id: t.id }),
         many => (format!("{} conversazioni", many.len()), Target::Reminders),
     };
+    let title = if rows.iter().all(|t| t.waiting_reply) {
+        "Nessuno ha risposto"
+    } else {
+        "Te lo ricordo adesso"
+    };
     Some(Notice {
         topic: Topic::Reminders,
-        title: "Te lo ricordo adesso".into(),
+        title: title.into(),
         body,
         sound: s.sound,
         target,

@@ -75,6 +75,8 @@ export type ThreadSummary = {
   /** "Ricorda dopo": when it comes back to the inbox, or came back if `reminded`. */
   snoozedUntil: number | null;
   reminded: boolean;
+  /** The reminder is about an answer: `reminded` means that nobody answered. */
+  waitingReply: boolean;
   /** Place in the lists: a reminder counts as new when it comes back. */
   listedAt: number;
 };
@@ -110,6 +112,7 @@ export function toSummary(t: BackendThread): ThreadSummary {
     attachments: t.attachments,
     snoozedUntil: t.snoozedUntil,
     reminded: t.reminded,
+    waitingReply: t.waitingReply,
     listedAt: listedAt(t),
   };
 }

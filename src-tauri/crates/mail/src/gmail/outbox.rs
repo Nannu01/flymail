@@ -264,7 +264,7 @@ impl GmailSync {
                 tokio::time::sleep(std::time::Duration::from_millis(wait.unsigned_abs())).await;
             }
             if self.already_sent(&draft, message_id, at).await? {
-                return outbox::sent(self, &draft).await;
+                return outbox::sent(self, &draft, message_id).await;
             }
         }
         self.store
@@ -279,7 +279,7 @@ impl GmailSync {
             result = self.client.send(&mime, None).await;
         }
         match result {
-            Ok(()) => outbox::sent(self, &draft).await,
+            Ok(()) => outbox::sent(self, &draft, message_id).await,
             Err(e) => {
                 // Refused before leaving: no doubt about it, the next attempt just sends.
                 if matches!(e, GmailError::RateLimited(_) | GmailError::Auth(_)) {

@@ -81,6 +81,7 @@ export function useCommands(
   const run = useAppActions();
   const actions = useMailActions();
   const section = useMail((s) => s.section);
+  const folderId = useMail((s) => s.folderId);
   const { accounts } = useMailAccounts();
   const folders = useFolders();
   const templates = useTemplates();
@@ -184,6 +185,22 @@ export function useCommands(
         ],
       });
     }
+
+    const shown = section === "mail" ? folders.find((f) => f.key === folderId) : undefined;
+    if (shown && shown.unread > 0)
+      out.push({
+        heading: shown.name,
+        items: [
+          {
+            id: "readAll",
+            label: "Segna tutto come letto",
+            icon: CheckCheck,
+            hint: `${shown.unread.toLocaleString("it-IT")} da leggere`,
+            words: "lette leggi tutte",
+            run: () => void actions.readAll(shown, null, shown.unread),
+          },
+        ],
+      });
 
     const elsewhere = (s: string) => section !== s;
     out.push({
@@ -363,6 +380,7 @@ export function useCommands(
     run,
     actions,
     section,
+    folderId,
     accounts,
     hasAgents,
     stopAgents,

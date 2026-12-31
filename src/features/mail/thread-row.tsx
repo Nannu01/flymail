@@ -5,6 +5,7 @@ import {
   CalendarCheck,
   Check,
   FolderInput,
+  Hourglass,
   Inbox,
   Mail,
   MailOpen,
@@ -163,7 +164,7 @@ export const ThreadRow = memo(function ThreadRow({
     <SwipeRow
       thread={t}
       gestures={gestures}
-      leavesOnArchive={role === "inbox" || role === "snoozed"}
+      leavesOnArchive={role === "inbox" || (role === "snoozed" && !t.waitingReply)}
       onSwipe={(thread, a) => void actions.swipe(thread, a)}
     >
       <CategoryMenu thread={t} role={role}>
@@ -278,10 +279,9 @@ export const ThreadRow = memo(function ThreadRow({
                 {indicator === "dot" && account && (
                   <AccountDot account={account} className="size-2" />
                 )}
-                {t.snoozedUntil !== null && (
-                  <AlarmClock aria-label="Promemoria" className="size-3.5 text-primary" />
-                )}
-                {t.snoozedUntil !== null && !t.reminded
+                <ReminderMark thread={t} />
+                {/* Waiting for an answer it stays in its place, with its own date. */}
+                {t.snoozedUntil !== null && !t.reminded && (!t.waitingReply || role === "snoozed")
                   ? snoozeWhen(t.snoozedUntil)
                   : listDate(t.lastMessageAt)}
               </span>
@@ -533,5 +533,18 @@ function RowActions({
         </Tooltip>
       ))}
     </div>
+  );
+}
+
+/** Why a conversation has a reminder. */
+function ReminderMark({ thread: t }: { thread: ThreadSummary }) {
+  if (t.snoozedUntil === null) return null;
+  if (!t.waitingReply)
+    return <AlarmClock role="img" aria-label="Promemoria" className="size-3.5 text-primary" />;
+  if (t.reminded) return <span className="font-medium text-primary">Nessuna risposta</span>;
+  return (
+    <span title={`In attesa di risposta fino a ${snoozeWhen(t.snoozedUntil)}`}>
+      <Hourglass role="img" aria-label="In attesa di risposta" className="size-3.5 text-primary" />
+    </span>
   );
 }
