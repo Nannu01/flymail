@@ -18,6 +18,7 @@ import { motion } from "motion/react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { GrowingTextarea } from "@/components/ui/growing-textarea";
 import type { AiDraft_Serialize as AiDraft, AiTask } from "@/lib/bindings";
 
 import { useAi } from "./data";
@@ -115,7 +116,7 @@ export function Writer({
                 />
               )}
               <div className="flex items-end gap-2 rounded-xl border bg-island p-1.5 focus-within:border-ai/60 focus-within:ring-[3px] focus-within:ring-ai/15">
-                <textarea
+                <GrowingTextarea
                   ref={keepInView}
                   autoFocus
                   rows={2}
@@ -132,7 +133,7 @@ export function Writer({
                     e.preventDefault();
                     write();
                   }}
-                  className="min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-muted-foreground"
+                  className="max-h-[min(16rem,34vh)] min-h-12 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-muted-foreground"
                 />
                 <AiButton
                   size="icon-sm"

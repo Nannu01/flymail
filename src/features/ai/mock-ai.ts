@@ -17,6 +17,8 @@ import type {
 } from "@/lib/bindings";
 import { isPhone } from "@/lib/platform";
 
+import type { Doing } from "./doing";
+
 const later = <T>(value: T, ms = 1200) => new Promise<T>((r) => setTimeout(() => r(value), ms));
 
 const NOTHING: FoundEvent_Serialize = {
@@ -135,6 +137,18 @@ const sampleOf = (message: number) => {
   return thread % 3 === 1 ? SAMPLES[Math.floor(thread / 3) % SAMPLES.length]! : null;
 };
 
+/** Who listens to what it is doing, in place of the events of the app. */
+export const mockDoing = new Set<(d: Doing) => void>();
+let told = 0;
+async function doing(tool: string, args: Record<string, unknown>, ms: number, step?: number) {
+  if (stopped) return;
+  const d = { id: ++told, step: step ?? null, tool, args };
+  mockDoing.forEach((tell) => tell({ ...d, state: "running" }));
+  await later(null, ms);
+  const waits = step === undefined && /^(create|send)_/.test(tool);
+  mockDoing.forEach((tell) => tell({ ...d, state: waits ? "ready" : "done" }));
+}
+
 let steps: Step_Serialize[] = [];
 let stopped = false;
 
@@ -229,7 +243,15 @@ export const mockAi = {
     }),
   async command(c: Command): Promise<Report_Serialize> {
     stopped = false;
-    await later(null, 2200);
+    await later(null, 700);
+    await doing("search_contacts", { query: "Mario Rossi" }, 700);
+    await doing("list_events", { start: "2027-01-01", end: "2027-01-01" }, 800);
+    await doing("search_mail", { query: "from:mario is:unread newer_than:7d" }, 900);
+    if (!c.text.includes("?")) {
+      await doing("create_event", { summary: "Riunione con Mario" }, 700);
+      await doing("send_message", { subject: "Riunione domani alle 15:00" }, 900);
+    }
+    await later(null, 600);
     if (stopped) throw { kind: "aiFailed", message: "interrotto" };
     const question = c.text.includes("?") || /^(quand|che|cosa|chi|quant|trova)/i.test(c.text);
     if (question) {
@@ -308,7 +330,8 @@ export const mockAi = {
   },
   async start(chosen: number[]): Promise<Step_Serialize[]> {
     for (const id of chosen) {
-      await later(null, 700);
+      const { tool, summary } = steps.find((s) => s.id === id)!;
+      await doing(tool, { subject: summary }, 1100, id);
       steps = steps.map((s) =>
         s.id === id
           ? {

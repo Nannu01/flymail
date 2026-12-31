@@ -17,7 +17,6 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DevicesSection } from "@/features/devices/devices-section";
 import { AgentsSection } from "@/features/agents/agents-section";
-import { AiIcon } from "@/features/ai/spark";
 import { useMail } from "@/features/mail/store";
 import { AdvancedSection } from "@/features/settings/advanced-section";
 import { AccountsSection } from "@/features/settings/accounts-section";
@@ -215,11 +214,7 @@ export function SettingsDialog() {
                         !isPhone && section === id && "bg-selection font-medium text-foreground",
                       )}
                     >
-                      {id === "ai" ? (
-                        <AiIcon icon={Icon} />
-                      ) : (
-                        <Icon className="size-4 text-muted-foreground" strokeWidth={1.75} />
-                      )}
+                      <Icon className="size-4 text-muted-foreground" strokeWidth={1.75} />
                       <span className="min-w-0 flex-1 truncate">{label}</span>
                       {NOT_HERE[id] && (
                         <span className="shrink-0 text-2xs text-muted-foreground">

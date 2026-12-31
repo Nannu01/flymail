@@ -305,7 +305,7 @@ export function ThreadList() {
           className={cn(
             "h-full overflow-y-auto overscroll-none px-1.5 py-1.5 outline-none phone:pb-20",
             // Room for the section title, which stays on top.
-            sections && "scroll-pt-9",
+            sections && "scroll-pt-10",
           )}
         >
           {accounts.length === 0 && !accountsLoading ? (

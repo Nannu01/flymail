@@ -69,7 +69,14 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Invia i testi a Claude", "ai anthropic claude code permesso privacy"],
     ["Prova il collegamento", "ai claude non funziona non risponde errore verifica"],
     ["Autonomia dei comandi", "ai conferma chiedi esegui permessi assistente"],
-    ["Eventi nei messaggi", "ai calendario biglietti treno volo consegna automatico gmail"],
+    [
+      "Leggi le mail e trova gli eventi",
+      "ai calendario biglietti treno volo consegna pacchi prenotazioni automatico gmail",
+    ],
+    [
+      "Aggiungili da sola al calendario",
+      "ai eventi nelle mail biglietti prenotazioni inserisci automatico",
+    ],
   ]),
   ...of("appearance", [
     ["Densità", "compatta comoda righe altezza"],
@@ -133,6 +140,7 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Durata dei nuovi eventi", "minuti"],
     ["Promemoria dei nuovi eventi", "avviso notifica"],
     ["Calendario dei nuovi eventi", "predefinito"],
+    ["Eventi dalle mail", "ai biglietti pacchi prenotazioni automatico inserisci"],
     ["Ordina i contatti per", "nome cognome rubrica"],
   ]),
   ...of("notifications", [

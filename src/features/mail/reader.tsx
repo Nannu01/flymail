@@ -194,7 +194,8 @@ function ToolButton({
 }: {
   label: string;
   icon: typeof Archive;
-  tone?: Tone;
+  /** `null`: it only goes somewhere. */
+  tone?: Tone | null;
   onClick?: () => void;
   active?: boolean;
 }) {
@@ -206,7 +207,7 @@ function ToolButton({
           size="icon-sm"
           aria-label={label}
           onClick={onClick}
-          className={cn("text-muted-foreground", active && "text-warning", TONE[tone])}
+          className={cn("text-muted-foreground", active && "text-warning", tone && TONE[tone])}
         >
           <Icon className={cn("size-[18px]", active && "pop fill-current")} strokeWidth={1.75} />
         </Button>
@@ -249,7 +250,7 @@ function Answers({ messages }: { messages: Message[] }) {
           <Button
             key={mode}
             variant="secondary"
-            className="min-w-0 rounded-full px-0 transition-[scale] active:scale-[0.94] has-[>svg]:px-0"
+            className="min-w-0 rounded-full px-0 text-primary transition-[scale] active:scale-[0.94] has-[>svg]:px-0"
             aria-label={label}
             title={label}
             onClick={() => answer(mode, messages)}
@@ -321,7 +322,12 @@ function Toolbar({
       className="flex h-12 shrink-0 items-center gap-0.5 border-b px-3 phone:h-13 phone:gap-0 phone:px-1 phone:[&>button]:w-auto phone:[&>button]:min-w-0! phone:[&>button]:flex-1"
     >
       {onBack && (
-        <ToolButton label={name("Torna alla lista", "back")} icon={ArrowLeft} onClick={onBack} />
+        <ToolButton
+          label={name("Torna alla lista", "back")}
+          icon={ArrowLeft}
+          tone={isPhone ? null : "primary"}
+          onClick={onBack}
+        />
       )}
       {away && (
         <ToolButton label="Riporta in arrivo" icon={Inbox} onClick={run({ kind: "toInbox" })} />

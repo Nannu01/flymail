@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
+import { useNow } from "@/features/calendar/now";
 import { useMail } from "@/features/mail/store";
 import { formatSize, kindOf } from "@/lib/attachments";
 import type { DraftFile_Serialize, Signature, Template_Serialize } from "@/lib/bindings";
@@ -38,12 +39,6 @@ import { MAX_TOTAL, totalSize } from "./attach";
 import { TOOL, type ToolName, type Tools } from "./use-tools";
 import { FOLLOW_UPS, followUpText, laterChoices, USUAL_FOLLOW_UP } from "./templates";
 
-const TONES = {
-  primary: "bg-primary/12 text-primary",
-  orange: "bg-orange-500/14 text-orange-600 dark:text-orange-400",
-  quiet: "bg-hover text-muted-foreground",
-};
-
 function Panel({
   name,
   tools,
@@ -51,7 +46,6 @@ function Panel({
   icon: Icon,
   title,
   text,
-  tone = "primary",
   aside,
   footer,
   children,
@@ -62,7 +56,6 @@ function Panel({
   icon: LucideIcon;
   title: string;
   text: string;
-  tone?: keyof typeof TONES;
   aside?: React.ReactNode;
   footer?: React.ReactNode;
   children?: React.ReactNode;
@@ -79,12 +72,7 @@ function Panel({
         onKeyDown={walk}
       >
         <header className="flex shrink-0 items-center gap-3 p-3.5">
-          <span
-            className={cn(
-              "flex size-9 shrink-0 items-center justify-center rounded-xl transition-colors",
-              TONES[tone],
-            )}
-          >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
             <Icon className="size-4.5" strokeWidth={1.9} />
           </span>
           <div className="min-w-0 flex-1">
@@ -277,6 +265,7 @@ export function FollowUp({
   onChange: (days: number | null) => void;
 }) {
   const id = useId();
+  const now = useNow();
   const on = days !== null;
   const label = on ? followUpText(days) : "Avvisami se nessuno risponde";
   return (
@@ -284,7 +273,6 @@ export function FollowUp({
       name="followUp"
       tools={tools}
       icon={Hourglass}
-      tone={on ? "orange" : "quiet"}
       title="Avvisami se nessuno risponde"
       text={
         on
@@ -297,7 +285,6 @@ export function FollowUp({
           aria-label="Avvisami se nessuno risponde"
           checked={on}
           onCheckedChange={(v) => onChange(v ? USUAL_FOLLOW_UP : null)}
-          className="data-[state=checked]:bg-orange-500"
         />
       }
       trigger={
@@ -331,29 +318,26 @@ export function FollowUp({
             transition={{ duration: 0.18 }}
             className="overflow-hidden"
           >
-            <div
-              role="radiogroup"
-              aria-label="Entro quando"
-              className="grid grid-cols-2 gap-1.5 border-t p-3"
-            >
+            <Rows>
               {FOLLOW_UPS.map((c) => (
-                <button
+                <Row
                   key={c.days}
-                  type="button"
-                  role="radio"
-                  data-row
-                  aria-checked={c.days === days}
+                  icon={<CalendarClock />}
+                  label={c.label}
+                  chosen={c.days === days}
+                  end={
+                    c.days === days ? (
+                      <Check className="text-primary" strokeWidth={2.6} />
+                    ) : (
+                      <span className="shrink-0 text-xs text-muted-foreground tabular">
+                        {DAY.format(now + c.days * 86_400_000)}
+                      </span>
+                    )
+                  }
                   onClick={() => onChange(c.days)}
-                  className={cn(
-                    "h-9 rounded-xl border text-sm transition-[scale,background-color] outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] phone:h-10",
-                    c.days === days &&
-                      "border-orange-500 bg-orange-500/12 font-medium hover:bg-orange-500/12",
-                  )}
-                >
-                  {c.label}
-                </button>
+                />
               ))}
-            </div>
+            </Rows>
           </motion.div>
         )}
       </AnimatePresence>

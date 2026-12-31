@@ -19,7 +19,7 @@ import { Row } from "./row";
 const CARDS: Record<HomeCard, { label: string; hint: string }> = {
   brief: {
     label: "Il punto della giornata",
-    hint: "Un riassunto dell'AI, quando lo chiedi. Sta sempre in cima.",
+    hint: "Un pulsante in cima: l'AI riassume la giornata quando lo premi.",
   },
   mail: { label: "Da leggere", hint: "I messaggi nuovi della posta in arrivo." },
   calendar: { label: "Prossimi impegni", hint: "Oggi e i sei giorni dopo." },
@@ -94,7 +94,7 @@ export function HomeSection() {
       <div className="border-t py-5">
         <h3 className="mb-1 text-sm font-medium">Sezioni</h3>
         <ul>
-          {/* The brief is above the others, whatever their order. */}
+          {/* The brief is a button above the others, whatever their order. */}
           {cards.map(({ card, shown }, i) => (
             <li key={card} className="flex items-center gap-2 border-b py-2.5 last:border-b-0">
               <div className={cn("mr-auto min-w-0", !shown && "opacity-60")}>

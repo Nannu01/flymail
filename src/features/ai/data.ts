@@ -57,7 +57,7 @@ export function useAi(): Ai {
 }
 
 export function aiError(e: unknown, engine: AiEngine): string {
-  switch ((e as CommandError).kind) {
+  switch ((e as Partial<CommandError> | null)?.kind) {
     case "aiSignIn":
       return "Claude Code non è collegato al tuo account. Aprilo nel terminale, accedi e riprova.";
     case "aiOutdated":
@@ -78,6 +78,9 @@ export function aiError(e: unknown, engine: AiEngine): string {
 
 /** What went wrong in the words of who refused, when it says more than [aiError]. */
 export function aiDetail(e: unknown): string | null {
+  // Not from our commands: the app itself refused, and says why in a sentence.
+  if (typeof e === "string") return e.trim() || null;
+  if (e instanceof Error) return e.message || null;
   const { kind, message } = e as CommandError;
   return kind === "aiFailed" && message?.trim() ? message.trim() : null;
 }

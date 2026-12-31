@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { AgendaRow } from "@/features/calendar/agenda-view";
 import { useCalendars, useEvents, type Occurrence } from "@/features/calendar/data";
-import { Brief } from "@/features/ai/brief";
+import { Brief, BriefButton } from "@/features/ai/brief";
 import { useAi } from "@/features/ai/data";
 import { AiButton } from "@/features/ai/spark";
 import { useNow } from "@/features/calendar/now";
@@ -169,6 +169,7 @@ export function HomeSection() {
   const shown = chosen
     .map((c) => c.card)
     .filter((c) => c !== "counters" && c !== "brief" && (home.empty || full[c]));
+  const withBrief = chosen.some((c) => c.card === "brief");
   const side = home.layout === "side" && shown.length > 1;
 
   return (
@@ -214,6 +215,7 @@ export function HomeSection() {
                 <Sparkles /> Chiedi all'AI
               </AiButton>
             )}
+            {withBrief && <BriefButton day={today} />}
             <Button
               className="rounded-full px-5 phone:hidden"
               onClick={() => setFolder("all:inbox")}
@@ -223,7 +225,7 @@ export function HomeSection() {
           </div>
         </header>
 
-        {chosen.some((c) => c.card === "brief") && <Brief day={today} />}
+        {withBrief && <Brief day={today} />}
 
         {shown.length === 0 ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-center text-muted-foreground">

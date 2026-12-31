@@ -44,6 +44,7 @@ import type {
   FoundKind_Serialize as Kind,
   Found_Serialize as Found,
 } from "@/lib/bindings";
+import { useUpdateSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
@@ -51,7 +52,7 @@ import { eventsKey } from "./data";
 import { KINDS, type useFound } from "./found-data";
 import { Problem, Thinking } from "./gate";
 import { openRef } from "./open";
-import { AiBox, AiButton, AiTool } from "./spark";
+import { AiBox, AiButton, AiPill, AiTool } from "./spark";
 
 export function FoundEvents({
   messageId,
@@ -107,6 +108,25 @@ export function FoundEvents({
           </motion.div>
         ))}
       </AnimatePresence>
+      {look.isSuccess && !automatic && <Always />}
+    </div>
+  );
+}
+
+/** The user has just looked for them by hand: it could have been done already. */
+function Always() {
+  const { setAi } = useUpdateSettings();
+  return (
+    <div className="ai-soft flex max-w-xl flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl px-4 py-2.5 text-sm">
+      <span className="mr-auto min-w-0">Vuoi trovarli già pronti in ogni nuova mail?</span>
+      <span className="flex flex-wrap gap-1.5">
+        <AiPill icon={CalendarSearch} onClick={() => setAi({ events: "suggest" })}>
+          Sì, proponimeli
+        </AiPill>
+        <AiPill icon={CalendarCheck2} onClick={() => setAi({ events: "add" })}>
+          Sì, e aggiungili da sola
+        </AiPill>
+      </span>
     </div>
   );
 }

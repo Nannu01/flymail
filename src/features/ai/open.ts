@@ -37,12 +37,14 @@ export type Piece = { text: string; ref?: Ref };
 export function pieces(text: string): Piece[] {
   const out: Piece[] = [];
   let from = 0;
+  // What does not exist yet has no id, and the model may leave its brackets.
+  const plain = (s: string) => s.replace(/\[([^\]\n]+)\]/g, "«$1»");
   for (const m of text.matchAll(/\[([^\]\n]+)\]\(([^)\s]+)\)/g)) {
-    if (m.index > from) out.push({ text: text.slice(from, m.index) });
+    if (m.index > from) out.push({ text: plain(text.slice(from, m.index)) });
     const ref = parseRef(m[2]!);
     out.push(ref ? { text: m[1]!, ref } : { text: m[1]! });
     from = m.index + m[0].length;
   }
-  if (from < text.length) out.push({ text: text.slice(from) });
+  if (from < text.length) out.push({ text: plain(text.slice(from)) });
   return out;
 }

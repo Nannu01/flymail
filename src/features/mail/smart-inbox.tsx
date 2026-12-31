@@ -49,7 +49,7 @@ export function SectionsView(props: Props) {
     );
   }
   return (
-    <div data-inbox-sections className="flex flex-col gap-1">
+    <div data-inbox-sections className="flex flex-col gap-2.5 phone:gap-3">
       {visible.map((c) => (
         <Section
           key={c}
@@ -85,15 +85,13 @@ function Section({
     useSectionThreads(props.folder, category, filter, props.inbox.perSection),
     filter === "all" ? "off" : "keep",
   );
-  const { label, icon, tone, pill } = CATEGORY_INFO[category];
+  const { label, icon, color } = CATEGORY_INFO[category];
 
   return (
-    <div role="group" aria-label={label} data-inbox-section>
+    <Box label={label} color={color}>
       <SectionHeader
         label={label}
         icon={icon}
-        tone={tone}
-        pill={pill}
         unread={unread}
         collapsed={collapsed}
         onToggle={() => setCollapsed((c) => !c)}
@@ -104,15 +102,21 @@ function Section({
         {count > threads.length && !collapsed && (
           <button
             onClick={() => setCategory(category)}
-            className="shrink-0 rounded-full px-2 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-foreground"
+            className="shrink-0 rounded-full px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-foreground/8 hover:text-foreground"
           >
             {/* On a phone the name of the section needs the room. */}
-            {isPhone ? "Tutti" : `Mostra tutti (${count.toLocaleString("it-IT")})`}
+            {isPhone ? "Tutti" : `Tutti (${count.toLocaleString("it-IT")})`}
           </button>
         )}
       </SectionHeader>
       {!collapsed && threads.length > 0 && (
-        <div role="listbox" aria-label={label} aria-multiselectable data-section-list>
+        <div
+          role="listbox"
+          aria-label={label}
+          aria-multiselectable
+          data-section-list
+          className="p-1"
+        >
           {threads.map((t) => (
             <div key={t.id} role="presentation" style={{ height: rowHeight(t, props.appearance) }}>
               <SectionRow {...props} thread={t} />
@@ -120,7 +124,7 @@ function Section({
           ))}
         </div>
       )}
-    </div>
+    </Box>
   );
 }
 
@@ -189,7 +193,7 @@ function ReadSection(props: Props) {
   }, [collapsed, threads, readIds]);
 
   return (
-    <div role="group" aria-label="Lette" data-inbox-section>
+    <Box label="Lette" color="var(--muted-foreground)">
       <SectionHeader
         label="Lette"
         icon={MailOpen}
@@ -225,6 +229,29 @@ function ReadSection(props: Props) {
           </div>
         ))}
       </div>
+    </Box>
+  );
+}
+
+/** Clipped without scrolling by itself, or the name could not stay on top. */
+function Box({
+  label,
+  color,
+  children,
+}: {
+  label: string;
+  color: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      data-inbox-section
+      className="category overflow-clip rounded-2xl"
+      style={{ "--tone": color } as React.CSSProperties}
+    >
+      {children}
     </div>
   );
 }
@@ -268,8 +295,6 @@ export function ReadAllButton({ onClick }: { onClick: () => void }) {
 function SectionHeader({
   label,
   icon: Icon,
-  tone = "text-muted-foreground",
-  pill,
   unread,
   collapsed,
   onToggle,
@@ -277,35 +302,33 @@ function SectionHeader({
 }: {
   label: string;
   icon: LucideIcon;
-  tone?: string;
-  pill?: string;
   unread: number;
   collapsed: boolean;
   onToggle: () => void;
   children?: React.ReactNode;
 }) {
   return (
-    <div className="sticky -top-1.5 z-10 flex h-9 items-center gap-2 surface-glass px-2 phone:h-11">
+    <div className="category-head sticky -top-1.5 z-10 flex h-10 items-center gap-1 pr-1.5 pl-2 phone:h-12 phone:pl-2.5">
       <button
         onClick={onToggle}
         aria-expanded={!collapsed}
-        className="group flex min-w-0 flex-1 items-center gap-2 text-left"
+        className="group flex h-full min-w-0 flex-1 items-center gap-2 text-left"
       >
-        <Icon className={cn("size-4 shrink-0", tone)} strokeWidth={2} />
+        <span className="category-badge flex size-6 shrink-0 items-center justify-center rounded-lg phone:size-7">
+          <Icon className="size-3.5 phone:size-4" strokeWidth={2.2} />
+        </span>
         <span className="truncate text-sm font-semibold">{label}</span>
         {unread > 0 && (
           <span
-            className={cn(
-              "min-w-5 rounded-full px-1.5 text-center text-2xs font-semibold tabular",
-              pill,
-            )}
+            key={unread}
+            className="category-count pop min-w-5 rounded-full px-1.5 text-center text-2xs font-semibold tabular"
           >
-            {unread}
+            {unread.toLocaleString("it-IT")}
           </span>
         )}
         <ChevronDown
           className={cn(
-            "size-3.5 text-muted-foreground opacity-0 transition group-hover:opacity-100 phone:opacity-100",
+            "size-3.5 shrink-0 text-muted-foreground opacity-0 transition group-hover:opacity-100 phone:opacity-100",
             collapsed && "-rotate-90 opacity-100",
           )}
         />

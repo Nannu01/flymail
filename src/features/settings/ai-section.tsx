@@ -1,22 +1,21 @@
 /** Settings → AI: whether it helps, what it may do alone, how it looks (docs/UI_SPEC.md §15). */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  CalendarCheck2,
-  CalendarSearch,
+  CalendarHeart,
   CircleCheck,
   CircleX,
   ExternalLink,
   Loader2,
-  MousePointerClick,
   PlugZap,
+  TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { AUTONOMY } from "@/features/ai/autonomy";
 import { aiError, useAi } from "@/features/ai/data";
+import { KINDS } from "@/features/ai/found-data";
 import { AiButton, AiIcon } from "@/features/ai/spark";
-import type { MailEvents } from "@/lib/bindings";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { api, openExternal } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
@@ -24,27 +23,6 @@ import { cn } from "@/lib/utils";
 import { Row } from "./row";
 import { hiddenHere } from "./settings-index";
 import { Toggle } from "./toggle";
-
-const EVENTS: { id: MailEvents; label: string; hint: string; icon: LucideIcon }[] = [
-  {
-    id: "ask",
-    label: "Solo quando lo chiedo",
-    hint: "Se un messaggio sembra contenerne uno, trovi un pulsante per cercarlo.",
-    icon: MousePointerClick,
-  },
-  {
-    id: "suggest",
-    label: "Cercali e proponimeli",
-    hint: "Biglietti, consegne e appuntamenti compaiono già pronti sopra il messaggio.",
-    icon: CalendarSearch,
-  },
-  {
-    id: "add",
-    label: "Aggiungili al calendario",
-    hint: "Finiscono nel calendario da soli e ti avviso. Puoi sempre toglierli.",
-    icon: CalendarCheck2,
-  },
-];
 
 export function AiSection() {
   const { ai } = useSettings();
@@ -85,6 +63,8 @@ export function AiSection() {
         <Check />
       </div>
 
+      {!none && <FromMail nano={nano} />}
+
       <Cards
         label="Autonomia dei comandi"
         hint="Che cosa può fare da sola quando le chiedi qualcosa. Si cambia anche ogni volta, nel pannello."
@@ -92,20 +72,76 @@ export function AiSection() {
         options={AUTONOMY}
         onChange={(autonomy) => setAi({ autonomy })}
       />
-      <Cards
-        label="Eventi nei messaggi"
-        hint={
-          ai.events === "ask"
-            ? "Treni, voli, consegne, visite, esami: l'AI li riconosce e li mette nel calendario."
-            : nano
-              ? "Il telefono li cerca quando apri il messaggio."
-              : "I messaggi che sembrano contenerne uno passano dall'AI appena arrivano, senza che tu prema nulla."
-        }
-        value={ai.events}
-        options={EVENTS}
-        onChange={(events) => setAi({ events })}
-      />
     </div>
+  );
+}
+
+const SHOWN = ["train", "flight", "parcel", "hotel", "show", "health", "exam", "payment"] as const;
+
+/** What the AI reads by itself, and what it does with it. */
+function FromMail({ nano }: { nano: boolean }) {
+  const { ai } = useSettings();
+  const { setAi } = useUpdateSettings();
+  // Claude reads nothing without the consent above.
+  const asleep = !ai.buttons
+    ? "Prima attiva «Aiuto dell'AI»."
+    : !nano && !ai.claude
+      ? "Prima attiva «Invia i testi a Claude»: senza, l'AI non può leggere le mail."
+      : null;
+  return (
+    <section
+      aria-label="Dalle mail al calendario"
+      className="ai-box flex flex-col rounded-2xl px-4 pt-4 pb-1"
+    >
+      <div className="flex items-start gap-3">
+        <AiIcon icon={CalendarHeart} className="mt-0.5 size-5.5" />
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold">Dalle mail al calendario</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            L'AI legge i messaggi appena arrivano, prima che tu li apra, e riconosce treni, voli,
+            pacchi, prenotazioni, visite, esami e scadenze.
+          </p>
+        </div>
+      </div>
+      <ul aria-hidden className="mt-3 mb-1 flex flex-wrap gap-1.5">
+        {SHOWN.map((k) => {
+          const { icon: Icon, label, hue } = KINDS[k];
+          return (
+            <li
+              key={k}
+              style={{ "--kind": hue } as React.CSSProperties}
+              className="flex items-center gap-1.5 rounded-full border bg-island/70 py-0.5 pr-2.5 pl-1 text-xs"
+            >
+              <span className="found-badge flex size-5 items-center justify-center rounded-full text-white">
+                <Icon className="size-3" strokeWidth={2.2} />
+              </span>
+              {label}
+            </li>
+          );
+        })}
+      </ul>
+      <Toggle
+        label="Leggi le mail e trova gli eventi"
+        hint={
+          nano
+            ? "Il telefono lavora solo mentre Flymail è aperto: Android non lo permette alle app in sfondo."
+            : "Biglietti, consegne e prenotazioni compaiono già pronti sopra il messaggio. Passano dall'AI solo le mail che sembrano contenerne."
+        }
+        checked={ai.events !== "ask"}
+        onChange={(on) => setAi({ events: on ? "suggest" : "ask" })}
+      />
+      <Toggle
+        label="Aggiungili da sola al calendario"
+        hint="Senza chiedertelo, con un avviso ogni volta. Puoi sempre toglierli."
+        checked={ai.events === "add"}
+        onChange={(on) => setAi({ events: on ? "add" : "suggest" })}
+      />
+      {asleep && ai.events !== "ask" && (
+        <p role="status" className="flex items-center gap-2 pb-3 text-xs text-warning-text">
+          <TriangleAlert className="size-4 shrink-0" /> {asleep}
+        </p>
+      )}
+    </section>
   );
 }
 

@@ -4,31 +4,18 @@
  */
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Archive,
   ArrowUp,
   BookUser,
   CalendarDays,
-  CalendarPlus,
   Check,
   ChevronDown,
   CircleStop,
-  Coffee,
   Copy,
-  FileText,
   Loader2,
   Mail,
-  MailQuestionMark,
-  PenLine,
   RotateCcw,
-  Send,
-  Star,
-  Tag,
-  Trash2,
   TriangleAlert,
   Undo2,
-  UserPlus,
-  Users,
-  Video,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -43,19 +30,24 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { GrowingTextarea } from "@/components/ui/growing-textarea";
 import { useMail } from "@/features/mail/store";
 import { targetThreads } from "@/features/shell/app-actions";
 import type { Autonomy, Step_Serialize as Step, Turn } from "@/lib/bindings";
 import { isPhone } from "@/lib/platform";
 import { useSettings } from "@/lib/settings";
-import { api, isTauri } from "@/lib/tauri";
+import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
 import { AUTONOMY } from "./autonomy";
 import { useAi } from "./data";
+import { ICON_OF, lookOf, onDoing, paced, type Doing } from "./doing";
 import { AiGate, Problem } from "./gate";
+import { askedBefore, forget, remember } from "./ideas";
 import { openRef, parseRef, pieces } from "./open";
 import { AiButton, AiIcon } from "./spark";
+import { AllDone, PastTrail, Trail } from "./trail";
+import { useIdeas } from "./use-ideas";
 
 const SECTION: Record<string, string> = {
   home: "Home",
@@ -64,59 +56,20 @@ const SECTION: Record<string, string> = {
   contacts: "Contatti",
 };
 
-type Idea = { icon: LucideIcon; text: string };
-const MEETING: Idea = {
-  icon: Video,
-  text: "Invita … a una videochiamata domani alle 15 per un'ora e mandagli il link",
-};
-const IDEAS: Record<string, Idea[]> = {
-  mail: [
-    { icon: MailQuestionMark, text: "Chi aspetta ancora una mia risposta?" },
-    { icon: Archive, text: "Archivia tutte le newsletter già lette" },
-    MEETING,
-  ],
-  calendar: [
-    { icon: Coffee, text: "Quando ho due ore libere questa settimana?" },
-    { icon: CalendarPlus, text: "Metti palestra lunedì e giovedì alle 18 per un'ora" },
-    MEETING,
-  ],
-  contacts: [
-    { icon: Users, text: "Con chi ho scritto di più questo mese?" },
-    { icon: UserPlus, text: "Aggiungi ai contatti chi mi ha scritto dall'università" },
-    MEETING,
-  ],
-  home: [
-    { icon: Coffee, text: "Che cosa ho in programma domani?" },
-    { icon: MailQuestionMark, text: "Che cosa mi sono perso negli ultimi due giorni?" },
-    MEETING,
-  ],
-};
-
-const TOOLS: Record<string, LucideIcon> = {
-  create_event: CalendarPlus,
-  update_event: CalendarDays,
-  send_message: Send,
-  reply: Send,
-  forward: Send,
-  create_draft: PenLine,
-  update_draft: PenLine,
-  archive: Archive,
-  trash: Trash2,
-  delete_draft: Trash2,
-  delete_event: Trash2,
-  delete_contact: Trash2,
-  delete_permanently: Trash2,
-  star: Star,
-  set_labels: Tag,
-  create_contact: UserPlus,
-};
 const AREA: Record<Step["area"], LucideIcon> = {
   mail: Mail,
   calendar: CalendarDays,
   contacts: BookUser,
 };
 
-type Round = { asked: string; answered: string | null; steps: Step[]; error?: unknown };
+type Round = {
+  asked: string;
+  answered: string | null;
+  steps: Step[];
+  /** What it did to get there. */
+  doing: Doing[];
+  error?: unknown;
+};
 
 /** What the model hears of the rounds before. */
 const told = (rounds: Round[]): Turn[] =>
@@ -150,7 +103,7 @@ export function Assistant({
   const [threads, setThreads] = useState(() => (section === "mail" ? targetThreads() : []));
   const [text, setText] = useState(initial);
   const [rounds, setRounds] = useState<Round[]>([]);
-  const [doing, setDoing] = useState<string | null>(null);
+  const [asked, setAsked] = useState(askedBefore);
   const [busy, setBusy] = useState<"asking" | "starting" | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -164,27 +117,37 @@ export function Assistant({
     };
   }, []);
 
+  const pace = useRef<ReturnType<typeof paced> | null>(null);
   useEffect(() => {
-    if (!isTauri) return;
-    let off = () => undefined as void;
-    let gone = false;
-    void import("@tauri-apps/api/event").then(async ({ listen }) => {
-      const un = await listen<{ title: string; done: boolean }>("assistant", ({ payload }) =>
-        setDoing(payload.done ? null : payload.title),
-      );
-      if (gone) un();
-      else off = un;
+    const show = (d: Doing) =>
+      setRounds((all) => {
+        const now = all.at(-1);
+        if (!now) return all;
+        const known = now.doing.some((o) => o.id === d.id);
+        const next: Round = {
+          ...now,
+          doing: known ? now.doing.map((o) => (o.id === d.id ? d : o)) : [...now.doing, d],
+          // Those the user has started turn green one by one.
+          steps:
+            d.step !== null && d.state === "done"
+              ? now.steps.map((s) => (s.id === d.step ? { ...s, state: "done" } : s))
+              : now.steps,
+        };
+        return [...all.slice(0, -1), next];
+      });
+    return onDoing((d) => {
+      if (d.step === null) return show(d);
+      const still = document.documentElement.dataset.reduceMotion === "true";
+      pace.current ??= paced(show, still ? 0 : 420);
+      pace.current.push(d);
     });
-    return () => {
-      gone = true;
-      off();
-    };
   }, []);
 
   const last = rounds.length;
+  const moves = rounds.at(-1)?.doing.length ?? 0;
   useEffect(() => {
     list.current?.scrollTo?.({ top: list.current.scrollHeight, behavior: "smooth" });
-  }, [last, busy]);
+  }, [last, moves, busy]);
 
   const refresh = () => {
     for (const key of ["mail", "calendar", "contacts", "compose", "agents"])
@@ -196,7 +159,8 @@ export function Assistant({
   const ask = async (asked: string, before = rounds) => {
     if (!asked.trim() || busy) return;
     setText("");
-    setRounds([...before, { asked: asked.trim(), answered: null, steps: [] }]);
+    remember(asked);
+    setRounds([...before, { asked: asked.trim(), answered: null, steps: [], doing: [] }]);
     setBusy("asking");
     try {
       const report = await api.ai.command({
@@ -213,12 +177,12 @@ export function Assistant({
       if (alive.current) change({ error });
     }
     setBusy(null);
-    setDoing(null);
   };
   const start = async (steps: number[]) => {
     setBusy("starting");
     try {
       const done = await api.ai.start(steps);
+      await pace.current?.shown();
       if (!alive.current) return;
       change({ steps: done });
       refresh();
@@ -227,7 +191,6 @@ export function Assistant({
       toast.error("Non è riuscito. Riprova.");
     }
     setBusy(null);
-    setDoing(null);
   };
   const stop = () => {
     void api.ai.stop();
@@ -238,7 +201,7 @@ export function Assistant({
   };
 
   const level = AUTONOMY.find((a) => a.id === autonomy)!;
-  const ideas = IDEAS[section] ?? IDEAS.home!;
+  const ideas = useIdeas(section, threads, asked);
 
   return (
     <div className="flex max-h-[min(640px,74vh)] min-h-0 flex-col phone:max-h-[82vh]">
@@ -253,7 +216,7 @@ export function Assistant({
         >
           <AiSpark busy={busy !== null} />
         </button>
-        <textarea
+        <GrowingTextarea
           ref={box}
           autoFocus
           rows={1}
@@ -276,7 +239,7 @@ export function Assistant({
             e.preventDefault();
             void ask(text);
           }}
-          className="field-sizing-content max-h-36 min-h-9 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-base outline-none placeholder:text-muted-foreground"
+          className="max-h-[min(22rem,40vh)] min-h-9 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-base outline-none placeholder:text-muted-foreground"
         />
         {busy === "asking" ? (
           <Button
@@ -307,33 +270,60 @@ export function Assistant({
             <AiGate ai={ai}>{null}</AiGate>
           </div>
         ) : rounds.length === 0 ? (
-          <ul className="flex flex-col gap-0.5 pb-3">
-            {ideas.map(({ icon, text: idea }, i) => (
-              <motion.li
-                key={idea}
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.05 + i * 0.05 }}
+          // Only to begin with: whoever writes wants to read what they write.
+          <AnimatePresence>
+            {text === "" && (
+              <motion.ul
+                aria-label="Proposte"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.18, ease: "easeOut" }}
+                className="flex flex-col gap-0.5 overflow-hidden"
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    // What is missing is for the user to say.
-                    const gap = idea.indexOf("…");
-                    setText(idea);
-                    requestAnimationFrame(() => {
-                      box.current?.focus();
-                      if (gap >= 0) box.current?.setSelectionRange(gap, gap + 1);
-                    });
-                  }}
-                  className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-ai/8"
-                >
-                  <AiIcon icon={icon} />
-                  <span className="min-w-0">{idea}</span>
-                </button>
-              </motion.li>
-            ))}
-          </ul>
+                {ideas.map(({ icon, text: idea, again }, i) => (
+                  <motion.li
+                    key={idea}
+                    className="group/idea relative"
+                    initial={{ opacity: 0, x: -10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: 0.03 + i * 0.04 }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // Written, not sent: a detail is often to be changed.
+                        setText(idea);
+                        requestAnimationFrame(() => {
+                          box.current?.focus();
+                          box.current?.setSelectionRange(idea.length, idea.length);
+                        });
+                      }}
+                      className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-ai/8"
+                    >
+                      <AiIcon icon={icon} />
+                      <span className={cn("min-w-0", again && "pr-7")}>{idea}</span>
+                    </button>
+                    {again && (
+                      <button
+                        type="button"
+                        aria-label={`Non proporre più «${idea}»`}
+                        title="Non proporla più"
+                        onClick={() => {
+                          forget(idea);
+                          setAsked(askedBefore());
+                        }}
+                        className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-md p-1 text-muted-foreground opacity-0 group-hover/idea:opacity-100 hover:bg-hover hover:text-foreground focus-visible:opacity-100 phone:opacity-60"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    )}
+                  </motion.li>
+                ))}
+                <li aria-hidden className="h-2.5 shrink-0" />
+              </motion.ul>
+            )}
+          </AnimatePresence>
         ) : (
           <div className="flex flex-col gap-4 pb-4">
             {rounds.map((r, i) => (
@@ -348,14 +338,13 @@ export function Assistant({
                     onRetry={() => void ask(r.asked, rounds.slice(0, i))}
                   />
                 ) : r.answered === null ? (
-                  <Working doing={doing} />
+                  <Trail doing={r.doing} />
                 ) : (
                   <Answer
                     round={r}
                     // What an older round prepared is gone.
                     current={i === rounds.length - 1}
                     busy={busy !== null}
-                    doing={doing}
                     onStart={(ids) => void start(ids)}
                     onLeave={() => change({ steps: r.steps.filter((s) => s.state !== "waiting") })}
                     onOpen={onClose}
@@ -449,31 +438,10 @@ function AiSpark({ busy }: { busy: boolean }) {
   );
 }
 
-function Working({ doing }: { doing: string | null }) {
-  return (
-    <div role="status" className="flex items-center gap-2.5 text-sm text-muted-foreground">
-      <AiIcon busy className="size-5" />
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.span
-          key={doing ?? "thinking"}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.16 }}
-        >
-          {doing ? `${doing}…` : "Ci penso…"}
-        </motion.span>
-      </AnimatePresence>
-      <span className="ai-line ml-1 h-1.5 flex-1 rounded-full" />
-    </div>
-  );
-}
-
 function Answer({
   round,
   current,
   busy,
-  doing,
   onStart,
   onLeave,
   onOpen,
@@ -481,7 +449,6 @@ function Answer({
   round: Round;
   current: boolean;
   busy: boolean;
-  doing: string | null;
   onStart: (steps: number[]) => void;
   onLeave: () => void;
   onOpen: () => void;
@@ -489,6 +456,8 @@ function Answer({
   const [without, setWithout] = useState<ReadonlySet<number>>(new Set());
   const waiting = round.steps.filter((s) => s.state !== "done");
   const chosen = waiting.filter((s) => !without.has(s.id));
+  /** What is being done now, of what the user has started. */
+  const now = round.doing.findLast((d) => d.step !== null && d.state === "running");
   const open = (ref: string) => {
     const target = parseRef(ref);
     if (!target) return;
@@ -502,6 +471,7 @@ function Answer({
       transition={{ type: "spring", duration: 0.45, bounce: 0.15 }}
       className="flex min-w-0 flex-col gap-3"
     >
+      <PastTrail doing={round.doing.filter((d) => d.step === null)} />
       <div className="flex flex-col gap-1 text-sm leading-relaxed break-words select-text">
         {round.answered!.split("\n").map((line, i) => {
           const point = /^\s*[-•*]\s+/.exec(line);
@@ -552,7 +522,7 @@ function Answer({
               <StepRow
                 step={s}
                 usable={current && !busy}
-                running={current && busy && s.state === "waiting" && !without.has(s.id)}
+                running={current && busy && now?.step === s.id}
                 left={without.has(s.id)}
                 onToggle={() =>
                   setWithout((w) => {
@@ -567,6 +537,9 @@ function Answer({
           ))}
         </ul>
       )}
+      {!busy && round.steps.length > 0 && waiting.length === 0 && (
+        <AllDone count={round.steps.length} />
+      )}
       {current && waiting.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           <AiButton
@@ -577,8 +550,8 @@ function Answer({
           >
             {busy ? <Loader2 className="animate-spin" /> : <Check />}
             {busy
-              ? doing
-                ? `${doing}…`
+              ? now
+                ? `${lookOf(now).text}…`
                 : "Eseguo…"
               : waiting.some((s) => s.state === "failed")
                 ? "Riprova"
@@ -620,7 +593,7 @@ function StepRow({
   // What cannot be taken back is read before it leaves, not after.
   const [open, setOpen] = useState(s.delicate && s.state === "waiting");
   const [undone, setUndone] = useState(false);
-  const Icon = TOOLS[s.tool] ?? AREA[s.area] ?? FileText;
+  const Icon = s.tool ? ICON_OF(s.tool) : AREA[s.area];
   const { facts, text, items } = s.details;
   const more = facts.length > 0 || text !== null || items.length > 0;
   const undo = () =>
@@ -650,11 +623,14 @@ function StepRow({
           <TriangleAlert className="size-5 shrink-0 text-destructive" />
         ) : (
           <span className="flex size-6 shrink-0 items-center justify-center">
-            {running ? (
-              <Loader2 className="size-4.5 animate-spin text-ai" />
-            ) : (
-              <AiIcon icon={Icon} className="size-4.5" />
-            )}
+            <span
+              className={cn(
+                "flex size-6 items-center justify-center rounded-full",
+                running && "ai-orbit",
+              )}
+            >
+              <AiIcon icon={Icon} className={running ? "size-3.5" : "size-4.5"} />
+            </span>
           </span>
         )}
         <button

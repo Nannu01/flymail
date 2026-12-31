@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -8,6 +9,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { useCalendars } from "@/features/calendar/data";
 import { reminderText } from "@/features/calendar/time";
+import { useMail } from "@/features/mail/store";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 
 import { Row } from "./row";
@@ -51,7 +53,7 @@ function Choice({
 
 /** Settings → Calendario e contatti (docs/UI_SPEC.md §12). */
 export function CalendarSection() {
-  const { calendar: c, contacts } = useSettings();
+  const { calendar: c, contacts, ai } = useSettings();
   const { setCalendar, setContacts } = useUpdateSettings();
   const { calendars } = useCalendars();
   const toggle = (key: "weekends" | "weekNumbers" | "declined", label: string, hint?: string) => (
@@ -124,6 +126,23 @@ export function CalendarSection() {
         ]}
         onChange={(v) => setCalendar({ defaultCalendar: v === AUTO ? null : Number(v) })}
       />
+      <Row
+        label="Eventi dalle mail"
+        hint="L'AI trova biglietti, pacchi e prenotazioni quando arrivano, e può metterli qui da sola."
+      >
+        <span className="mr-3 text-sm text-muted-foreground">
+          {{ ask: "Spento", suggest: "Li propone", add: "Li aggiunge" }[ai.events]}
+        </span>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            useMail.getState().setSettingsOpen(true, "ai", "Leggi le mail e trova gli eventi")
+          }
+        >
+          Cambia
+        </Button>
+      </Row>
       <Choice
         label="Ordina i contatti per"
         value={contacts.sort}

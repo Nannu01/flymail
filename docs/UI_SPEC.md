@@ -60,6 +60,7 @@ Ogni account ha un **nome** e un **colore** scelti dall'utente (procedura guidat
 
 - **Tavolozza di 12 colori** decisi, che cambiano sia per tinta sia per luminosità così non si confondono nemmeno in una striscia sottile (revisione dell'utente, 2026-12-24): Blu, Indaco, Viola, Fucsia, Rosa, Rosso, Arancio, Giallo, Lime, Verde, Acqua, Ardesia. Hanno valori diversi nei due temi; un test controlla la distanza minima fra ogni coppia. Per i nuovi account si propongono prima i più lontani fra loro: Blu, Rosso, Verde, Giallo…
 - **Colore personalizzato** con tinta, saturazione, luminosità e codice esadecimale; resta in un intervallo leggibile (il nero diventa un grigio scuro) e l'app ne ricava le varianti per il tema scuro e lo sfondo tenue.
+- Nella barra laterale le cartelle della **posta unificata** hanno ognuna il suo colore: accento Posta in arrivo, giallo Speciali, rosa Bozze, azzurro Inviati, verde Archivio, blu Tutti i messaggi, rosso Spam e Cestino, viola Ricorda dopo. Quelle di un account usano solo il colore dell'account.
 - Dove si vede: accanto a ogni messaggio nella **posta unificata** (vedi §4.1), nella barra laterale, nel selettore "Da" della composizione, negli eventi del calendario (se il calendario non ha un colore proprio) e nelle notifiche.
 
 ### 2.3 Tipografia
@@ -160,7 +161,7 @@ Lista 300–520 px (default 380), messaggio flessibile. Sotto i 1000 px di largh
 - **Non letto**: puntino nel colore d'accento prima del nome + grassetto. Mai solo colore.
 - **Chip allegati**: fino a 2 con icona colorata per tipo (§6) e nome troncato al centro, poi "+N". Le immagini mostrano una micro-miniatura.
 - Icone di stato: allegato, speciale, invito di calendario, bozza in corso, risposta inviata.
-- **Azioni al passaggio del mouse** a destra: archivia, cestina, ricorda dopo, letto/non letto, speciale. Qui, nella barra del messaggio aperto e in quella di selezione, l'icona si colora sotto il puntatore: **verde** archivia, **rosso** cestina, **giallo** speciale, **viola** ricorda dopo, **arancione** sposta ed etichetta, **accento** tutte le altre.
+- **Azioni al passaggio del mouse** a destra: archivia, cestina, ricorda dopo, letto/non letto, speciale. Qui, nella barra del messaggio aperto e in quella di selezione, l'icona si colora sotto il puntatore: **verde** archivia, **rosso** cestina, **giallo** speciale, **viola** ricorda dopo, **arancione** sposta ed etichetta, **accento** tutte le altre. Sul telefono, dove non c'è il puntatore, le icone del messaggio aperto sono sempre colorate; indietro e il menu restano neutri.
 - In Bozze e Inviati non compaiono Archivia e Spam, che lì non avrebbero effetto.
 - Altezze fisse per densità (comoda 84 px con chip, 72 px senza; compatta 40 px su una riga), così la virtualizzazione resta semplice e lo scorrimento fluido.
 - **Aggiornare**: scorrendo oltre l'inizio della lista compare l'indicatore; al rilascio si controllano solo gli account della vista (tutti in quella unificata, uno solo in una sua casella).
@@ -178,7 +179,7 @@ La posta in arrivo (unificata o di un account) può essere divisa in **categorie
 | **Newsletter** | `Newspaper`, indaco | newsletter e promozioni (iscrizioni con link di disiscrizione) |
 | **Lette** | `MailOpen` | gruppo in fondo con **tutti** i messaggi già letti, senza limite: si caricano scorrendo (attivabile) |
 
-**Colori**: l'icona e il fondo del numero dei non letti hanno il colore della categoria, il testo resta del colore normale. Valgono ovunque compaia la categoria: sezioni, schede, badge, menu, Home, impostazioni.
+**Colori**: ogni sezione è un riquadro con l'intestazione tinta del colore della categoria, che resta in cima mentre la sezione scorre. I colori sono pieni, senza trasparenza sfocata: rallenterebbe lo scorrimento. Valgono ovunque compaia la categoria: sezioni, schede, badge, menu, Home, impostazioni.
 
 **Come si classifica** (in locale, nessun servizio esterno; dettagli in [ARCHITECTURE.md](ARCHITECTURE.md#47-classificatore-smart-inbox)): regole dell'utente → categorie di Gmail se disponibili → intestazioni (`List-Unsubscribe`, `List-Id`, `Precedence`, `Auto-Submitted`, mittenti `noreply`) → rubrica e storico degli invii.
 
@@ -373,7 +374,7 @@ Sezione separata (`CalendarDays` nella barra laterale) per **vedere e modificare
 
 ### 10.1 Home
 
-Schermata facoltativa sul modello di Spark (richiesta dell'utente): saluto e data su un cielo che cambia con l'ora, il campo dei comandi, *Chiedi all'AI*, *Posta in arrivo*. Sotto, **Il punto della giornata** (ciò che conta tra posta e impegni, quando lo si chiede) e i riquadri: **Da leggere** (i messaggi nuovi delle categorie scelte: di norma solo Persone), **Speciali**, **Ricorda dopo**, **Prossimi impegni** (con quanto manca al prossimo e *Partecipa* se una videochiamata è in corso o entro un quarto d'ora; un evento di più giorni già cominciato non nasconde il prossimo) e in fondo i numeri di Comunicazioni, Notifiche, Newsletter e bozze, colorati solo se c'è qualcosa. **La pagina non scorre mai**: i riquadri si dividono l'altezza e ciò che non ci sta scorre al loro interno. Ognuno porta alla sua parte dell'app (*Vai a…*).
+Schermata facoltativa sul modello di Spark (richiesta dell'utente): saluto e data su un cielo che cambia con l'ora, il campo dei comandi, *Chiedi all'AI*, *Il punto della giornata*, *Posta in arrivo*. Il punto della giornata (ciò che conta tra posta e impegni) compare sotto solo quando lo si chiede, e si chiude. Poi i riquadri: **Da leggere** (i messaggi nuovi delle categorie scelte: di norma solo Persone), **Speciali**, **Ricorda dopo**, **Prossimi impegni** (con quanto manca al prossimo e *Partecipa* se una videochiamata è in corso o entro un quarto d'ora; un evento di più giorni già cominciato non nasconde il prossimo) e in fondo i numeri di Comunicazioni, Notifiche, Newsletter e bozze, colorati solo se c'è qualcosa. **La pagina non scorre mai**: i riquadri si dividono l'altezza e ciò che non ci sta scorre al loro interno. Ognuno porta alla sua parte dell'app (*Vai a…*).
 
 *Impostazioni → Home* (nella Home non c'è un pulsante): mostrarla nella barra, aprire l'app sulla Home o sulla Posta (predefinita), **disposizione**, sezioni visibili e loro ordine, se mostrare anche i **riquadri vuoti** (di norma no), quali **categorie** in *Da leggere*, uno **sfondo per il tema chiaro e uno per quello scuro**, disegnati con sfumature in CSS, e il **tono delle finestre** (*Neutro*, *Leggero*, *Deciso*): quanto isole, menu e finestre prendono il colore dello sfondo.
 
@@ -388,7 +389,7 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 | Sezione | Impostazioni |
 |---|---|
 | **Generale** | schermata d'avvio, Home nella barra, conferma prima di spostare 20 o più conversazioni insieme |
-| **AI** | aiuto dell'AI, permesso di inviare i testi a Claude (computer), prova del collegamento, **autonomia dei comandi**, **eventi nei messaggi** (quando lo chiedo / cercali / aggiungili) |
+| **AI** | aiuto dell'AI, permesso di inviare i testi a Claude (computer), prova del collegamento, **autonomia dei comandi**, **dalle mail al calendario** (leggi le mail e trova gli eventi; aggiungili da sola al calendario), con un rimando anche in Calendario |
 | **Specifiche del dispositivo** | ciò che vale solo qui. Computer: avvio con il sistema, app predefinita per la posta, pannello di lettura, barra laterale, composizione a schermo intero, gesti con il mouse, cartella dei dati. Telefono: avvisi, suoni, batteria, controlli |
 | **Aspetto** | tema (Sistema/Chiaro/Scuro), colore d'accento, densità (comoda/compatta), dimensione del testo (90–125%), righe di anteprima (0–2), mostra avatar, mostra chip allegati, indicatore account (striscia/puntino/anello/nessuno), **colore dell'AI** (Aurora, Nebulosa, Notte) per ogni tema, riduci animazioni |
 | **Account** | per ogni account: **che cosa usare** (posta, calendari, contatti), **nome**, **icona**, **colore**, connessione e modalità legacy, diagnostica; ordine degli account. Firme e notifiche per account sono nelle loro sezioni |
@@ -502,7 +503,7 @@ Una finestra al centro, come in Spark: si scrive che cosa si vuole fare e `Invio
 
 - **Prima ciò che riguarda quello che si ha davanti**: con una conversazione aperta o selezionata le sue azioni, nel calendario le viste e il nuovo evento, nei contatti le azioni sulla persona. In cima è scritto a che cosa si applicano.
 - Poi creare (messaggio, evento, contatto, da modello), andare (sezioni, cartelle, account), impostazioni e tema.
-- In cima **Chiedi all'AI** (`Mod J`), l'unica riga colorata: tutte le altre icone sono grigie. Apre un pannello uguale con la sfumatura dell'AI, per domande e comandi su posta, calendario e contatti. In basso il **livello di autonomia** ([SECURITY.md §5.8](SECURITY.md#58-comandi-allai)), con la sua icona, e la conversazione a cui si riferisce, che si può togliere. La risposta elenca i passi: ognuno si apre per vederne i dettagli, si toglie, e dopo si apre o si annulla. Ciò che arriva ad altri è già aperto.
+- In cima **Chiedi all'AI** (`Mod J`), l'unica riga colorata: tutte le altre icone sono grigie. Apre un pannello uguale con la sfumatura dell'AI, per domande e comandi su posta, calendario e contatti. In basso il **livello di autonomia** ([SECURITY.md §5.8](SECURITY.md#58-comandi-allai)), con la sua icona, e la conversazione a cui si riferisce, che si può togliere. Le proposte iniziali partono da ciò che c'è davvero (chi aspetta una risposta, il prossimo impegno, la mail aperta) e dalle richieste fatte più spesso, ricordate solo su quel dispositivo; spariscono appena si scrive. Il testo si allarga con la richiesta. Mentre lavora i passaggi compaiono uno sotto l'altro, uniti da una linea, con icona, parole semplici e una spunta quando finiscono; poi si raccolgono in una pillola che si riapre. La risposta elenca i passi: ognuno si apre per vederne i dettagli, si toglie, e dopo si apre o si annulla. Le azioni avviate si completano una alla volta, fino a «Fatto tutto». Ciò che arriva ad altri è già aperto.
 - Ogni riga mostra a destra la sua **scorciatoia**, quella attuale se è stata cambiata.
 - La ricerca ignora accenti e maiuscole e trova anche sinonimi ("elimina" per *Cestina*), persone, eventi e, per ultima, la ricerca nella posta.
 

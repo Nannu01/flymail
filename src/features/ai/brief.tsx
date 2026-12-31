@@ -2,25 +2,24 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   CalendarClock,
-  ChevronDown,
   Hourglass,
   Mail,
   RefreshCw,
   Reply,
   Sunrise,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { create } from "zustand";
 
 import type { PointKind_Serialize } from "@/lib/bindings";
 import { api } from "@/lib/tauri";
-import { cn } from "@/lib/utils";
 
 import { briefKey, ONCE, useAi } from "./data";
 import { AiGate, Problem, Thinking } from "./gate";
 import { openRef, parseRef } from "./open";
-import { AiBox, AiButton, AiTool } from "./spark";
+import { AiBox, AiIcon, AiTool } from "./spark";
 
 const ICONS: Record<PointKind_Serialize, LucideIcon> = {
   reply: Reply,
@@ -29,58 +28,58 @@ const ICONS: Record<PointKind_Serialize, LucideIcon> = {
   mail: Mail,
 };
 
+/** The day whose brief is on screen: it stays while the user goes around the app. */
+const useAsked = create<{ day: number | null }>(() => ({ day: null }));
+
+export function BriefButton({ day }: { day: number }) {
+  const ai = useAi();
+  const open = useAsked((s) => s.day === day);
+  if (!ai.shown) return null;
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={() => useAsked.setState({ day: open ? null : day })}
+      className="ai-box flex h-9 items-center justify-center gap-2 rounded-full px-4 text-sm font-medium transition-[scale,box-shadow] outline-none hover:shadow-[0_8px_22px_-12px_var(--ai-a)] focus-visible:ring-[3px] focus-visible:ring-ai/40 active:scale-[0.97] phone:h-11 phone:w-full"
+    >
+      <AiIcon icon={Sunrise} /> Il punto della giornata
+    </button>
+  );
+}
+
+/** The answer, once asked. */
 export function Brief({ day }: { day: number }) {
   const ai = useAi();
-  const [asked, setAsked] = useState(false);
-  const [open, setOpen] = useState(true);
-  const key = [...briefKey, day];
+  const open = useAsked((s) => s.day === day);
   const brief = useQuery({
-    queryKey: key,
+    queryKey: [...briefKey, day],
     queryFn: api.ai.brief,
-    enabled: asked && ai.ready,
+    enabled: open && ai.ready,
     ...ONCE,
   });
-  if (!ai.shown) return null;
   const busy = brief.isFetching;
-  const there = asked || brief.data !== undefined;
   return (
-    <AiBox
-      title="Il punto della giornata"
-      icon={Sunrise}
-      busy={busy}
-      className="shrink-0"
-      tools={
-        !there ? (
-          <AiButton size="sm" className="h-7 px-3 text-xs phone:h-9" onClick={() => setAsked(true)}>
-            Fammi il punto
-          </AiButton>
-        ) : (
-          brief.data !== undefined &&
-          !busy && (
-            <>
-              <AiTool label="Aggiorna" icon={RefreshCw} onClick={() => void brief.refetch()} />
-              <button
-                type="button"
-                aria-expanded={open}
-                aria-label={open ? "Riduci" : "Mostra"}
-                onClick={() => setOpen(!open)}
-                className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-ai phone:size-9"
-              >
-                <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
-              </button>
-            </>
-          )
-        )
-      }
-    >
-      <AnimatePresence initial={false}>
-        {there && open && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ type: "spring", duration: 0.4, bounce: 0 }}
-            className="overflow-hidden"
+    <AnimatePresence initial={false}>
+      {ai.shown && open && (
+        <motion.div
+          initial={{ height: 0, opacity: 0, y: -10 }}
+          animate={{ height: "auto", opacity: 1, y: 0 }}
+          exit={{ height: 0, opacity: 0, y: -10 }}
+          transition={{ type: "spring", duration: 0.45, bounce: 0 }}
+          className="shrink-0 overflow-hidden rounded-2xl"
+        >
+          <AiBox
+            title="Il punto della giornata"
+            icon={Sunrise}
+            busy={busy}
+            tools={
+              <>
+                {brief.data !== undefined && !busy && (
+                  <AiTool label="Aggiorna" icon={RefreshCw} onClick={() => void brief.refetch()} />
+                )}
+                <AiTool label="Chiudi" icon={X} onClick={() => useAsked.setState({ day: null })} />
+              </>
+            }
           >
             <AiGate ai={ai}>
               {busy ? (
@@ -127,9 +126,9 @@ export function Brief({ day }: { day: number }) {
                 )
               )}
             </AiGate>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </AiBox>
+          </AiBox>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
