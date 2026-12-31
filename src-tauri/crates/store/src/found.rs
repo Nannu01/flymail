@@ -30,3 +30,35 @@ pub fn save_events<T: Serialize>(tx: &Transaction<'_>, message: i64, all: &[T]) 
     )?;
     Ok(())
 }
+
+/// When somebody looked at a message for the last time.
+pub fn looked_at(conn: &Connection, message: i64) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT looked_at FROM message_events WHERE message_id = ?1",
+            [message],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Messages in the inbox received after a moment that nobody has looked at, the newest first.
+/// Read or not: they may have been read on another device. Newsletters only tell of what one
+/// could do, and an invitation is already an event.
+pub fn to_look_at(conn: &Connection, after: i64) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT m.id
+         FROM accounts a JOIN threads t ON t.account_id = a.id JOIN messages m ON m.thread_id = t.id
+         WHERE a.use_mail AND t.last_message_at > ?1 AND m.received_at > ?1
+           AND NOT m.is_draft AND NOT m.has_calendar_invite AND m.category <> 'newsletters'
+           AND lower(COALESCE(m.from_addr, '')) <> lower(a.email)
+           AND EXISTS (SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder_id
+                       WHERE mf.message_id = m.id AND f.role = 'inbox')
+           AND NOT EXISTS (SELECT 1 FROM message_events e WHERE e.message_id = m.id)
+         ORDER BY m.received_at DESC LIMIT 500",
+    )?;
+    let ids = stmt
+        .query_map([after], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(ids)
+}

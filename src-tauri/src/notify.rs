@@ -185,6 +185,7 @@ impl Notifier {
         app.notification().on_action(clicked(app)).ok();
         tauri::async_runtime::spawn(this.clone().run_mail());
         tauri::async_runtime::spawn(this.clone().run_events());
+        tauri::async_runtime::spawn(crate::ai::finder::run(app.clone()));
         this
     }
 
@@ -195,6 +196,7 @@ impl Notifier {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(account);
         self.wake.notify_one();
+        crate::ai::finder::wake();
     }
 
     /// The user is looking at Flymail.
@@ -250,13 +252,6 @@ impl Notifier {
                 match found {
                     Ok(found) => {
                         let fresh = mark.take(found, repo::now_ms());
-                        #[cfg(desktop)]
-                        if !fresh.is_empty() {
-                            let (app, new) = (self.app.clone(), fresh.clone());
-                            tauri::async_runtime::spawn(async move {
-                                crate::ai::finder::arrived(&app, new).await;
-                            });
-                        }
                         if !self.in_front() {
                             let notices = about_mail(&self.store, account, fresh).await;
                             #[cfg(mobile)]
@@ -278,7 +273,6 @@ impl Notifier {
     }
 
     /// Events of a message were written in the calendar by themselves.
-    #[cfg(desktop)]
     pub async fn written(&self, titles: &[String], thread: i64) {
         let s = wishes(&self.store).await;
         if self.in_front() || !s.events || quiet(&s) {

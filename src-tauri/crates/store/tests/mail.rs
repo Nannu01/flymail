@@ -1403,6 +1403,47 @@ async fn new_mail_is_what_came_after() {
 }
 
 #[tokio::test]
+async fn what_the_ai_has_to_look_at() {
+    use flymail_store::found;
+
+    let (_dir, store) = open();
+    let id = account(&store).await;
+    let mut list = message("4", "d", 40, "news@x.it", &["INBOX"]);
+    list.category = Category::Newsletters;
+    let mut invite = message("5", "e", 50, "prof@x.it", &["INBOX"]);
+    invite.has_calendar_invite = true;
+    write(
+        &store,
+        id,
+        vec![
+            message("1", "a", 10, "treni@x.it", &["INBOX", "UNREAD"]),
+            message("2", "b", 20, "corriere@x.it", &["INBOX"]),
+            message("3", "c", 30, "me@gmail.com", &["INBOX", "SENT"]),
+            list,
+            invite,
+            message("6", "f", 60, "spam@x.it", &["SPAM"]),
+        ],
+    )
+    .await;
+    let waiting = |after| store.read(move |c| found::to_look_at(c, after));
+    // The newest first, read or not; not newsletters, invitations, spam and the user's own.
+    let all = waiting(0).await.unwrap();
+    assert_eq!(all.len(), 2);
+    assert_eq!(waiting(10).await.unwrap(), all[..1]);
+    // Once looked at, never again: also when there was nothing.
+    let newest = all[0];
+    let before = store.read(move |c| found::looked_at(c, newest)).await;
+    assert_eq!(before.unwrap(), None);
+    store
+        .write(move |tx| found::save_events::<String>(tx, newest, &[]))
+        .await
+        .unwrap();
+    assert_eq!(waiting(0).await.unwrap(), all[1..]);
+    let after = store.read(move |c| found::looked_at(c, newest)).await;
+    assert!(after.unwrap().is_some());
+}
+
+#[tokio::test]
 async fn the_index_can_be_written_again() {
     let (_dir, store) = open();
     let id = account(&store).await;

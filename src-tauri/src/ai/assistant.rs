@@ -102,14 +102,28 @@ pub struct Report {
     pub steps: Vec<Step>,
 }
 
-/// Event `assistant`: what it is doing.
+/// Event `assistant`: something begins, or ends. The window shows them one under the other.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Doing {
-    /// In Italian.
-    title: &'static str,
+    /// The same when it ends.
+    id: u32,
+    /// The waiting step the user has just started.
+    step: Option<u32>,
     tool: &'static str,
-    done: bool,
+    /// What it is about: long texts are cut.
+    args: Map<String, Value>,
+    state: DoingState,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum DoingState {
+    Running,
+    /// Prepared: it waits for the user.
+    Ready,
+    Done,
+    Failed,
 }
 
 #[derive(Default)]
@@ -126,6 +140,8 @@ pub struct Session {
     profile: Arc<ProfileRow>,
     state: Mutex<State>,
     last: AtomicU32,
+    /// The last thing told to the window.
+    told: AtomicU32,
     /// The model called something.
     used: AtomicBool,
     pub cancel: CancellationToken,
@@ -204,6 +220,7 @@ impl Session {
             }),
             state: Mutex::default(),
             last: AtomicU32::new(0),
+            told: AtomicU32::new(0),
             used: AtomicBool::new(false),
             cancel: CancellationToken::new(),
             patience: LINK,
@@ -218,17 +235,31 @@ impl Session {
         self.lock().steps.clone()
     }
 
-    fn tell(&self, tool: &'static ToolSpec, done: bool) {
-        #[allow(irrefutable_let_patterns, reason = "not in tests")]
-        if let AppRef::App(app) = &self.app {
-            let _ = app.emit(
-                "assistant",
-                Doing {
-                    title: tool.title,
-                    tool: tool.name,
-                    done,
-                },
-            );
+    /// Tells the window what begins; the answer tells how it ended.
+    fn tell(
+        &self,
+        tool: &'static ToolSpec,
+        args: &Map<String, Value>,
+        step: Option<u32>,
+    ) -> impl FnOnce(DoingState) + use<> {
+        let mut doing = Doing {
+            id: self.told.fetch_add(1, Ordering::AcqRel) + 1,
+            step,
+            tool: tool.name,
+            args: short(args, 80),
+            state: DoingState::Running,
+        };
+        let app = self.app.clone();
+        let emit = move |doing: &Doing| {
+            #[allow(irrefutable_let_patterns, reason = "not in tests")]
+            if let AppRef::App(app) = &app {
+                let _ = app.emit("assistant", doing);
+            }
+        };
+        emit(&doing);
+        move |state| {
+            doing.state = state;
+            emit(&doing);
         }
     }
 
@@ -264,9 +295,15 @@ impl Session {
             ));
         }
         self.used.store(true, Ordering::Release);
-        self.tell(tool, false);
+        let end = self.tell(tool, &args, None);
+        let waiting = || self.lock().calls.len();
+        let before = waiting();
         let done = self.pass(tool, args).await;
-        self.tell(tool, true);
+        end(match &done {
+            Err(_) => DoingState::Failed,
+            Ok(_) if waiting() > before => DoingState::Ready,
+            Ok(_) => DoingState::Done,
+        });
         done
     }
 
@@ -448,7 +485,7 @@ impl Session {
         while let Some((id, tool, args)) = waiting.next() {
             let found = self.lock().steps.iter().find(|s| s.id == id).cloned();
             let Some(mut step) = found else { continue };
-            self.tell(tool, false);
+            let end = self.tell(tool, &args, Some(id));
             let mut whole = Value::Object(args.clone());
             with_links(&mut whole, &links);
             let ready = match whole {
@@ -475,7 +512,11 @@ impl Session {
                 );
                 false
             };
-            self.tell(tool, true);
+            end(if done {
+                DoingState::Done
+            } else {
+                DoingState::Failed
+            });
             if !done {
                 step.state = StepState::Failed;
             }
@@ -653,19 +694,22 @@ impl Guest for Session {
     }
 }
 
-/// The arguments for the activity: long texts cut.
-fn brief(args: &Map<String, Value>) -> String {
-    let short: Map<String, Value> = args
-        .iter()
+/// The arguments with the long texts cut.
+fn short(args: &Map<String, Value>, most: usize) -> Map<String, Value> {
+    args.iter()
         .map(|(k, v)| {
             let v = match v {
-                Value::String(s) => Value::String(s.chars().take(500).collect()),
+                Value::String(s) => Value::String(s.chars().take(most).collect()),
                 other => other.clone(),
             };
             (k.clone(), v)
         })
-        .collect();
-    Value::Object(short).to_string()
+        .collect()
+}
+
+/// For the activity.
+fn brief(args: &Map<String, Value>) -> String {
+    Value::Object(short(args, 500)).to_string()
 }
 
 const HAND: &str = "Non hai strumenti tuoi: per usarne uno rispondi solo con \

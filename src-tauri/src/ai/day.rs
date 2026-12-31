@@ -3,7 +3,8 @@
 use chrono::{Local, TimeZone};
 use flymail_core::mail::Category;
 use flymail_mcp_server::{Handle, Prefix};
-use flymail_store::mail::{self as repo, ThreadQuery, now_ms};
+use flymail_store::mail::{self as repo, ThreadQuery, ThreadRow, now_ms};
+use flymail_store::rusqlite::Connection;
 use flymail_store::{Store, StoreError, snooze};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -58,6 +59,23 @@ fn clock(ms: i64, format: &str) -> String {
         .to_string()
 }
 
+/// The beginning of the last message, on one line. The preview stops where it matters, and the
+/// model would guess the rest.
+fn said(c: &Connection, t: &ThreadRow) -> Result<String, StoreError> {
+    let last = repo::get_thread(c, t.id)?
+        .and_then(|(_, all)| all.into_iter().max_by_key(|m| m.received_at));
+    let body = match last {
+        Some(m) => repo::get_body(c, m.id)?.and_then(|b| b.text_plain),
+        None => None,
+    };
+    let text = body
+        .filter(|b| !b.trim().is_empty())
+        .unwrap_or_else(|| t.snippet.clone());
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let most = if cfg!(mobile) { 180 } else { 500 };
+    Ok(line.chars().take(most).collect())
+}
+
 /// What there is to talk about, a line each.
 pub async fn material(store: &Store) -> Result<String, StoreError> {
     let now = now_ms();
@@ -68,7 +86,7 @@ pub async fn material(store: &Store) -> Result<String, StoreError> {
             .earliest()
             .map_or(now, |d| d.timestamp_millis())
     };
-    let (mail, events, waiting) = store
+    let (mail, said, events, waiting) = store
         .read(move |c| {
             let folders = repo::list_folders(c)?
                 .into_iter()
@@ -100,12 +118,16 @@ pub async fn material(store: &Store) -> Result<String, StoreError> {
             mail.retain(|t| t.last_message_at > now - 7 * DAY);
             mail.sort_by_key(|t| std::cmp::Reverse(t.last_message_at));
             mail.truncate(MAIL as usize);
+            let said = mail
+                .iter()
+                .map(|t| said(c, t))
+                .collect::<Result<Vec<_>, _>>()?;
             let events = occurrences(c, now, midnight + 2 * DAY)?;
-            Ok((mail, events, snooze::list(c)?))
+            Ok((mail, said, events, snooze::list(c)?))
         })
         .await?;
     let mut lines = Vec::new();
-    for t in &mail {
+    for (t, said) in mail.iter().zip(&said) {
         let who: Vec<&str> = t
             .participants
             .iter()
@@ -118,7 +140,7 @@ pub async fn material(store: &Store) -> Result<String, StoreError> {
             clock(t.last_message_at, "%a %H:%M"),
             who.join(", "),
             t.subject,
-            t.snippet.chars().take(180).collect::<String>()
+            said
         ));
     }
     for e in events.iter().take(20) {
@@ -161,8 +183,9 @@ pub fn question(material: &str) -> Question {
              Al massimo cinque punti, dal più urgente: chi aspetta una risposta (reply), \
              scadenze (deadline), impegni di oggi (event), notizie importanti (mail). \"ref\" è \
              l'id della riga (thr_… o evt_…). Tralascia ciò che non conta. Se non c'è niente di \
-             urgente dillo, con pochi punti o nessuno. Non inventare niente. Scrivi in italiano, \
-             senza grassetti."
+             urgente dillo, con pochi punti o nessuno. Scrivi solo ciò che i messaggi dicono: non \
+             dedurre colloqui, inviti o scadenze che non nominano, e non consigliare di leggere \
+             la mail. Scrivi in italiano, senza grassetti."
         ),
         text: format!(
             "Adesso è {}.\n\n{}\n\nFai il punto della giornata.",

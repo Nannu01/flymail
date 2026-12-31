@@ -1,14 +1,16 @@
 //! Looks for events in the messages, when the user asks or, if they want it so, by itself.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::collections::HashSet;
+use std::time::Duration;
 
-use flymail_core::settings::MailEvents;
+use flymail_core::settings::{AiSettings, MailEvents};
 use flymail_mail::compose::plain_text;
 use flymail_store::mail::{self as repo, MessageRow, now_ms};
 use flymail_store::{found as saved, pim};
 use serde::Serialize;
 use specta::Type;
-use tokio::sync::Mutex;
+use tauri::{Emitter as _, Manager as _};
+use tokio::sync::{Mutex, Notify};
 
 use super::events::{self, Found, FoundState};
 use crate::commands::calendar as calendars;
@@ -16,10 +18,15 @@ use crate::commands::mail::{Id, stored_body};
 use crate::error::{CommandError, CommandResult, ErrorKind};
 use crate::state::AppState;
 
-/// Looks started by the app itself between a restart and the next, so that a flood of messages
-/// does not use up the user's plan.
-#[cfg(desktop)]
-const BY_ITSELF: u32 = 60;
+/// Looks the app starts by itself in a day, so that a flood of messages does not use up the
+/// user's plan.
+const BY_ITSELF: u32 = 80;
+/// How far back it goes: what is older is mostly over.
+const RECENT: i64 = 14 * 24 * 3_600_000;
+/// Between two rounds when nothing calls: on a phone it only works while the user is there.
+const ROUND: Duration = Duration::from_secs(if cfg!(mobile) { 15 } else { 60 });
+/// After an answer that would be the same for the next message.
+const REST: Duration = Duration::from_secs(600);
 /// Tickets are often in a PDF: more than this is not one.
 #[cfg(desktop)]
 const PDF: i64 = 3 * 1024 * 1024;
@@ -152,7 +159,16 @@ async fn attached(_state: &AppState, _m: &MessageRow) -> String {
 /// Asks the model, keeps what it found and, if the user wants it so, writes it in the calendar.
 /// Returns the events just written.
 pub async fn look(state: &AppState, m: &MessageRow) -> CommandResult<Vec<Found>> {
+    let (id, asked) = (m.id, now_ms());
     let _one = BUSY.lock().await;
+    // While this one waited, somebody else did it.
+    let last = state
+        .store()?
+        .read(move |c| saved::looked_at(c, id))
+        .await?;
+    if last.is_some_and(|at| at >= asked) {
+        return Ok(vec![]);
+    }
     let body = text(state, m).await?;
     // The words of a ticket come first, those in the small print last.
     let room = if cfg!(mobile) { 5000 } else { 30_000 };
@@ -161,7 +177,6 @@ pub async fn look(state: &AppState, m: &MessageRow) -> CommandResult<Vec<Found>>
     let from = sender(m);
     let question = events::question(&m.subject, &from, m.received_at, &body);
     let items = events::found(&super::ask(question).await?, m.received_at)?;
-    let id = m.id;
     state
         .store()?
         .write(move |tx| saved::save_events(tx, id, &items))
@@ -245,7 +260,6 @@ pub async fn default_calendar(state: &AppState) -> CommandResult<i64> {
 }
 
 /// Event `mail-events`: something was found while the user was doing something else.
-#[cfg(desktop)]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Noticed {
@@ -255,68 +269,126 @@ struct Noticed {
     added: Vec<String>,
 }
 
-/// Messages just arrived: the ones that may hold an event are looked at, if the user said so.
-#[cfg(desktop)]
-pub async fn arrived(app: &tauri::AppHandle, messages: Vec<flymail_store::notify::NewMessage>) {
-    use tauri::{Emitter as _, Manager as _};
+static WAKE: Notify = Notify::const_new();
 
-    static DONE: AtomicU32 = AtomicU32::new(0);
-    let state = app.state::<AppState>();
-    let Ok(store) = state.store() else { return };
-    let Ok(settings) = store.read(flymail_store::settings::load).await else {
-        return;
-    };
-    if !settings.ai.claude || !settings.ai.buttons || settings.ai.events == MailEvents::Ask {
-        return;
+/// There may be something new to look at: a message, or another choice of the user.
+pub fn wake() {
+    WAKE.notify_one();
+}
+
+fn by_itself(ai: AiSettings) -> bool {
+    ai.buttons && ai.events != MailEvents::Ask && (ai.claude || cfg!(mobile))
+}
+
+/// What the rounds remember, until the app closes.
+#[derive(Default)]
+struct Rounds {
+    /// Looked at from here, without asking the model: there was nothing to ask about.
+    nothing: HashSet<i64>,
+    day: i64,
+    done: u32,
+}
+
+/// Looks at the messages as they arrive, before anybody opens them, and at the recent ones that
+/// were there already. It never ends.
+pub async fn run(app: tauri::AppHandle) {
+    let mut rounds = Rounds::default();
+    // The first sync has better things to do.
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    loop {
+        let rest = match round(&app, &mut rounds).await {
+            Ok(()) => ROUND,
+            Err(e) => {
+                tracing::warn!(kind = ?e.kind, why = %e.message, "cannot look for events");
+                REST
+            }
+        };
+        if rest == ROUND {
+            let _ = tokio::time::timeout(rest, WAKE.notified()).await;
+        } else {
+            tokio::time::sleep(rest).await;
+        }
     }
-    for new in messages {
-        if new.category == flymail_core::mail::Category::Newsletters {
+}
+
+async fn round(app: &tauri::AppHandle, rounds: &mut Rounds) -> CommandResult<()> {
+    let state = app.state::<AppState>();
+    let store = state.store()?;
+    let after = now_ms() - RECENT;
+    let waiting = store
+        .read(move |c| {
+            if by_itself(flymail_store::settings::load(c)?.ai) {
+                saved::to_look_at(c, after)
+            } else {
+                Ok(vec![])
+            }
+        })
+        .await?;
+    // Without an answer. One alone is its own fault, several in a row are not.
+    let mut failed = Vec::new();
+    for id in waiting {
+        if rounds.nothing.contains(&id) {
             continue;
         }
-        let Ok(m) = message(&state, new.id).await else {
+        // The model of a phone does not work for an app in the background.
+        if cfg!(mobile) && !crate::sync::window_active(app) {
+            return Ok(());
+        }
+        // The user may have changed their mind, or deleted it, in the meantime.
+        if !by_itself(store.read(flymail_store::settings::load).await?.ai) {
+            return Ok(());
+        }
+        let Ok(m) = message(&state, id).await else {
             continue;
         };
         // The text says whether it is worth it: downloading it is what opening it would do.
+        // Without a connection the others would fail too.
         let Ok(body) = text(&state, &m).await else {
-            continue;
+            return Ok(());
         };
-        if m.has_calendar_invite || !events::likely(&m.subject, &body) {
+        if !events::likely(&m.subject, &body) {
+            rounds.nothing.insert(id);
             continue;
         }
-        if DONE.fetch_add(1, Ordering::AcqRel) >= BY_ITSELF {
-            tracing::info!("enough messages looked at for now");
-            return;
+        let today = now_ms() / (24 * 3_600_000);
+        if rounds.day != today {
+            (rounds.day, rounds.done) = (today, 0);
         }
+        if rounds.done >= BY_ITSELF {
+            return Ok(());
+        }
+        rounds.done += 1;
         match look(&state, &m).await {
             Ok(added) => {
-                let titles: Vec<String> =
-                    added.iter().filter_map(|f| f.what.title.clone()).collect();
-                if !titles.is_empty() {
-                    app.emit(
-                        "calendar-changed",
-                        crate::sync::AccountEvent {
-                            account_id: m.account_id,
-                        },
-                    )
-                    .ok();
-                    if let Some(n) = state.notifier.get() {
-                        n.written(&titles, m.thread_id).await;
-                    }
-                }
-                let _ = app.emit(
-                    "mail-events",
-                    Noticed {
-                        message_id: m.id,
-                        thread_id: m.thread_id,
-                        added: titles,
-                    },
-                );
+                rounds.nothing.extend(failed.drain(..));
+                tell(app, &m, &added).await;
             }
-            Err(e) => {
-                tracing::warn!(kind = ?e.kind, why = %e.message, "cannot look for events");
-                // The next ones would fail too.
-                return;
+            Err(e) if e.kind == ErrorKind::AiFailed && failed.len() < 2 => {
+                tracing::info!(why = %e.message, "no events out of a message");
+                failed.push(id);
             }
+            Err(e) => return Err(e),
         }
     }
+    rounds.nothing.extend(failed);
+    Ok(())
+}
+
+async fn tell(app: &tauri::AppHandle, m: &MessageRow, added: &[Found]) {
+    let titles: Vec<String> = added.iter().filter_map(|f| f.what.title.clone()).collect();
+    if !titles.is_empty() {
+        let changed = crate::sync::AccountEvent {
+            account_id: m.account_id,
+        };
+        app.emit("calendar-changed", changed).ok();
+        if let Some(n) = app.state::<AppState>().notifier.get() {
+            n.written(&titles, m.thread_id).await;
+        }
+    }
+    let noticed = Noticed {
+        message_id: m.id,
+        thread_id: m.thread_id,
+        added: titles,
+    };
+    app.emit("mail-events", noticed).ok();
 }

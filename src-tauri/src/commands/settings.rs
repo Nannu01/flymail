@@ -33,6 +33,7 @@ pub async fn save_settings(
         })
         .await?;
     crate::logs::detailed(saved.general.detailed_logs);
+    crate::ai::finder::wake();
     if let Some(agents) = state.agents.get() {
         agents.apply().await;
     }

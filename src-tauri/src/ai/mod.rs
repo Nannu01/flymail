@@ -244,8 +244,9 @@ pub fn replies(subject: &str, from: &str, date: &str, body: &str, name: Option<&
         rules: format!(
             "Proponi tre risposte brevi e diverse tra loro all'email che ricevi, come le \
              scriverebbe chi l'ha ricevuta. {DATA} Usa la lingua e il tono dell'email. Non \
-             inventare fatti, date o impegni: se serve un dato scrivi {{{{da_completare}}}} al \
-             suo posto. {end} Rispondi solo con JSON, senza altro testo, in questa forma: \
+             inventare fatti, date o impegni: se la frase non sta in piedi senza un dato, scrivi \
+             {{{{da_completare}}}} al suo posto, ma prima cerca un modo di dirlo che non ne abbia \
+             bisogno. {end} Rispondi solo con JSON, senza altro testo, in questa forma: \
              [{{\"label\":\"due o tre parole in italiano per il pulsante\",\"text\":\"testo \
              completo della risposta\"}}]"
         ),
