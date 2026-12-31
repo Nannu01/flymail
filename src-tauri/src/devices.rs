@@ -3,7 +3,7 @@
 //! `flymail_mail::devices`; here is when it happens, and what the interface knows about it.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -70,6 +70,25 @@ struct Place {
     me: Peer,
 }
 
+/// What it takes to talk to the other devices through the folder (`ai::relay`).
+#[derive(Clone)]
+pub struct Ends {
+    pub provider: Provider,
+    pub key: Key,
+    pub email: String,
+    /// Id of this device.
+    #[cfg_attr(mobile, allow(dead_code, reason = "a computer listens"))]
+    pub me: String,
+    /// Changes when the code, or the account, does.
+    turn: u64,
+}
+
+impl Ends {
+    pub fn same(&self, other: &Self) -> bool {
+        self.turn == other.turn && self.provider.account() == other.provider.account()
+    }
+}
+
 pub struct DeviceSync {
     app: AppHandle,
     store: Store,
@@ -79,6 +98,10 @@ pub struct DeviceSync {
     wake: Notify,
     /// Look at the folder now.
     look: AtomicBool,
+    /// How many times the code or the account changed.
+    turns: AtomicU64,
+    /// The keychain is slow: asked once a turn.
+    ends: tokio::sync::Mutex<Option<Ends>>,
 }
 
 impl std::fmt::Debug for DeviceSync {
@@ -216,6 +239,8 @@ impl DeviceSync {
             status: Mutex::default(),
             wake: Notify::new(),
             look: AtomicBool::new(true),
+            turns: AtomicU64::new(0),
+            ends: tokio::sync::Mutex::default(),
         })
     }
 
@@ -239,6 +264,43 @@ impl DeviceSync {
 
     async fn place(&self) -> Result<Option<Place>, StoreError> {
         place(&self.store).await
+    }
+
+    /// `None` if the sync is off or the account cannot be reached.
+    pub async fn ends(&self) -> CommandResult<Option<Ends>> {
+        let turn = self.turns.load(Ordering::Acquire);
+        let mut held = self.ends.lock().await;
+        if held.as_ref().is_none_or(|e| e.turn != turn) {
+            *held = None;
+            let Some(place) = self.place().await? else {
+                return Ok(None);
+            };
+            let account = place.account;
+            let row = self.store.read(move |c| repo::get_account(c, account));
+            let (Some(row), Some(key), Some(provider)) = (
+                row.await?,
+                blocking(load_key).await?,
+                self.provider(account),
+            ) else {
+                return Ok(None);
+            };
+            *held = Some(Ends {
+                provider: provider.interactive(),
+                key,
+                email: row.email,
+                me: place.me.id,
+                turn,
+            });
+        }
+        let Some(ends) = held.as_mut() else {
+            return Ok(None);
+        };
+        // The account may have been restarted, or be gone.
+        let Some(provider) = self.provider(ends.provider.account()) else {
+            return Ok(None);
+        };
+        ends.provider = provider.interactive();
+        Ok(Some(ends.clone()))
     }
 
     pub async fn overview(&self) -> CommandResult<Overview> {
@@ -338,6 +400,7 @@ impl DeviceSync {
             })
             .await?;
         *side = None;
+        self.turns.fetch_add(1, Ordering::AcqRel);
         drop(side);
         self.told(|s| *s = Status::default());
         self.now().await
@@ -354,6 +417,7 @@ impl DeviceSync {
         let mut side = self.side.lock().await;
         save_key(&Key::random(repo::now_ms())).await?;
         *side = None;
+        self.turns.fetch_add(1, Ordering::AcqRel);
         drop(side);
         self.now().await
     }
@@ -379,6 +443,7 @@ impl DeviceSync {
             }
         }
         *side = None;
+        self.turns.fetch_add(1, Ordering::AcqRel);
         self.store.write(records::forget).await?;
         blocking(|| match state::keychain().delete(&SecretKey::devices()) {
             Err(SecretError::NotFound) => Ok(()),
@@ -403,6 +468,7 @@ impl DeviceSync {
         // The others learn it with the next message.
         let mut side = self.side.lock().await;
         *side = None;
+        self.turns.fetch_add(1, Ordering::AcqRel);
         drop(side);
         self.store
             .write(|tx| records::set_state(tx, shared::TOLD, Some("-1")))

@@ -1425,7 +1425,7 @@ async fn what_the_ai_has_to_look_at() {
         ],
     )
     .await;
-    let waiting = |after| store.read(move |c| found::to_look_at(c, after));
+    let waiting = |after| store.read(move |c| found::to_look_at(c, after, i64::MAX));
     // The newest first, read or not; not newsletters, invitations, spam and the user's own.
     let all = waiting(0).await.unwrap();
     assert_eq!(all.len(), 2);
@@ -1435,12 +1435,56 @@ async fn what_the_ai_has_to_look_at() {
     let before = store.read(move |c| found::looked_at(c, newest)).await;
     assert_eq!(before.unwrap(), None);
     store
-        .write(move |tx| found::save_events::<String>(tx, newest, &[]))
+        .write(move |tx| found::save_events::<String>(tx, newest, &[], false))
         .await
         .unwrap();
     assert_eq!(waiting(0).await.unwrap(), all[1..]);
     let after = store.read(move |c| found::looked_at(c, newest)).await;
     assert!(after.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn all_the_mail_is_read_once() {
+    use flymail_store::found;
+
+    let (_dir, store) = open();
+    let id = account(&store).await;
+    store
+        .write(move |tx| {
+            let folders = [
+                label("INBOX", Some("inbox")),
+                label("SENT", Some("sent")),
+                label("TRASH", Some("trash")),
+                label("Archivio", None),
+            ];
+            mail::sync_labels(tx, id, &folders)
+        })
+        .await
+        .unwrap();
+    write(
+        &store,
+        id,
+        vec![
+            message("1", "a", 10, "enel@x.it", &["Archivio"]),
+            message("2", "b", 20, "corriere@x.it", &["INBOX"]),
+            message("3", "c", 30, "me@gmail.com", &["SENT"]),
+            message("4", "d", 40, "vecchio@x.it", &["TRASH"]),
+        ],
+    )
+    .await;
+    let left = || store.read(move |c| found::unread_by_ai(c, &[id], 10));
+    let all = left().await.unwrap();
+    assert_eq!(all.len(), 2);
+    let none = store.read(|c| found::unread_by_ai(c, &[], 10)).await;
+    assert_eq!(none.unwrap().len(), 0);
+    assert_eq!(store.read(found::progress).await.unwrap(), (2, 0));
+    let first = all[0];
+    store
+        .write(move |tx| found::save_events::<String>(tx, first, &[], false))
+        .await
+        .unwrap();
+    assert_eq!(left().await.unwrap(), all[1..]);
+    assert_eq!(store.read(found::progress).await.unwrap(), (2, 1));
 }
 
 #[tokio::test]
@@ -1490,7 +1534,7 @@ async fn cards_are_searched_by_their_kind() {
                     [uid * 10],
                     |r| r.get(0),
                 )?;
-                found::save_events(tx, message, all)?;
+                found::save_events(tx, message, all, false)?;
             }
             Ok(())
         })

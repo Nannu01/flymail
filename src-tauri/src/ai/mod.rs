@@ -12,6 +12,7 @@ pub mod events;
 pub mod finder;
 #[cfg(mobile)]
 mod nano;
+pub mod relay;
 pub mod search;
 
 #[cfg(desktop)]
@@ -27,7 +28,7 @@ use specta::Type;
 
 use crate::error::{CommandError, CommandResult, ErrorKind};
 
-pub use engine::{models, prepare, status};
+pub use engine::{models, prepare};
 
 /// Who answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -125,7 +126,7 @@ pub struct Question {
 }
 
 /// What a question is for: each has the model that suits it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Job {
     /// Summaries, proposals: quick and light.
     Quick,
@@ -367,8 +368,59 @@ fn tidy(answer: &str) -> String {
     inside.unwrap_or(answer)
 }
 
+/// The questions of this phone go to Claude, on the user's computer ([`relay`]).
+pub fn relaying() -> bool {
+    let ai = choice();
+    cfg!(mobile) && ai.relay && ai.claude
+}
+
+/// Whether the model has little room: that of a phone.
+pub fn small() -> bool {
+    cfg!(mobile) && !relaying()
+}
+
+/// Who would answer now.
+pub async fn status() -> CommandResult<AiStatus> {
+    #[cfg(mobile)]
+    if relaying() && relay::helper().await {
+        return Ok(AiStatus {
+            engine: AiEngine::Claude,
+            state: AiState::Ready,
+            megabytes: None,
+        });
+    }
+    engine::status().await
+}
+
+/// Whether what is inside this device can answer.
+pub async fn here() -> bool {
+    engine::status()
+        .await
+        .is_ok_and(|s| s.state == AiState::Ready)
+}
+
 pub async fn ask(question: Question) -> CommandResult<String> {
-    let answer = tidy(&engine::ask(question).await?);
+    #[cfg(mobile)]
+    if relaying() {
+        return match relay::ask(&question).await {
+            Ok(text) => said(&text),
+            // The phone does what it can by itself.
+            Err(e) if e.kind == ErrorKind::AiNoComputer && here().await => {
+                ask_here(question).await.map_err(|_| e)
+            }
+            Err(e) => Err(e),
+        };
+    }
+    ask_here(question).await
+}
+
+/// Without going through another device: for what the app does by itself.
+pub async fn ask_here(question: Question) -> CommandResult<String> {
+    said(&engine::ask(question).await?)
+}
+
+fn said(answer: &str) -> CommandResult<String> {
+    let answer = tidy(answer);
     if answer.is_empty() {
         return Err(failed("empty answer"));
     }
@@ -377,7 +429,7 @@ pub async fn ask(question: Question) -> CommandResult<String> {
 
 /// Longer texts, a piece at a time where the model has little room.
 pub async fn translate(body: &str) -> CommandResult<String> {
-    if cfg!(desktop) {
+    if !small() {
         return ask(translation(body)).await;
     }
     let mut out = Vec::new();
@@ -411,16 +463,21 @@ pub async fn check() -> AiCheck {
 #[cfg(mobile)]
 pub async fn check() -> AiCheck {
     let started = std::time::Instant::now();
-    let asked = ask(Question {
+    let question = Question {
         rules: "Rispondi solo con la parola: pronto".into(),
         text: "Sei pronto?".into(),
         job: Job::Quick,
-    })
-    .await;
+    };
+    // The way the user chose, not the one the phone falls back to.
+    let asked = if relaying() {
+        relay::ask(&question).await
+    } else {
+        ask_here(question).await
+    };
     AiCheck {
         answers: asked.is_ok(),
         seconds: u32::try_from(started.elapsed().as_secs()).unwrap_or(u32::MAX),
-        model: nano::name().await,
+        model: if relaying() { None } else { nano::name().await },
         problem: asked.as_ref().err().map(|e| e.kind),
         detail: asked.err().map(|e| e.message),
         ..AiCheck::default()

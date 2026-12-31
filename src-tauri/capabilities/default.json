@@ -159,6 +159,8 @@
     "allow-found-kinds",
     "allow-search-with-ai",
     "allow-phone-models",
+    "allow-ai-progress",
+    "allow-ai-computers",
     "allow-found-event-fields",
     "allow-day-brief",
     "allow-ask-assistant",

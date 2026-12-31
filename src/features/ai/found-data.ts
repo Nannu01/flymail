@@ -56,7 +56,7 @@ import type {
 import { useSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 
-import { eventsKey, useAi } from "./data";
+import { eventsKey, kindsKey, useAi } from "./data";
 
 export const KINDS: Record<
   Kind,
@@ -207,7 +207,6 @@ export function factsOf(what: FoundEvent): Fact[] {
 }
 
 const NONE: FoundCounts = { kinds: [], groups: [] };
-export const kindsKey = ["ai", "kinds"] as const;
 
 /** In how many conversations there is each kind and each group. */
 export function useKinds() {
@@ -218,12 +217,13 @@ export function useKinds() {
 export function useFound(messageId: number, enabled: boolean) {
   const client = useQueryClient();
   const ai = useAi();
-  const { events: mode } = useSettings().ai;
+  const { events: mode, buttons } = useSettings().ai;
   const key = eventsKey(messageId);
   const query = useQuery({
     queryKey: key,
     queryFn: () => api.ai.events(messageId),
-    enabled: enabled && ai.shown,
+    // Also on a phone without a model: another device may have read it.
+    enabled: enabled && buttons,
     retry: false,
   });
   const look = useMutation({

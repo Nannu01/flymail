@@ -243,7 +243,10 @@ impl Agents {
         let read = self
             .store
             .read(|c| {
-                let settings = flymail_store::settings::load(c)?.agents;
+                let all = flymail_store::settings::load(c)?;
+                let mut settings = all.agents;
+                // Who answers the phone must not leave with its window.
+                settings.keep_running |= all.ai.relay;
                 Ok((settings, repo::profiles(c)?.len()))
             })
             .await;

@@ -2,6 +2,8 @@
 import { DAY, HOUR, LOCAL_ZONE, MINUTE, startOfDay, utcDay } from "@/features/calendar/time";
 import type {
   AiCheck_Serialize,
+  AiComputer_Serialize,
+  AiProgress_Serialize,
   AiDraft_Serialize,
   AiStatus_Serialize,
   AiTask,
@@ -20,6 +22,7 @@ import type {
   Report_Serialize,
   Step_Serialize,
 } from "@/lib/bindings";
+import { mockDevices } from "@/features/devices/mock-devices";
 import { isPhone } from "@/lib/platform";
 
 import type { Doing } from "./doing";
@@ -214,10 +217,29 @@ async function doing(tool: string, args: Record<string, unknown>, ms: number, st
 
 let steps: Step_Serialize[] = [];
 let stopped = false;
+let looked = 3120;
+let asked = 0;
 
 export const mockAi = {
-  status: (): AiStatus_Serialize => ({
-    engine: isPhone ? "nano" : "claude",
+  /** It goes on while somebody looks. */
+  progress: (): AiProgress_Serialize => {
+    looked = Math.min(looked + 57, 8914);
+    return {
+      state: looked < 8914 ? "reading" : "done",
+      total: 8914,
+      looked,
+      until: null,
+      device: null,
+    };
+  },
+  /** The option on the computer turns on after a few looks. */
+  computers: (): AiComputer_Serialize[] =>
+    mockDevices
+      .status()
+      .others.filter((d) => d.platform !== "android")
+      .map((d) => ({ id: d.id, name: d.name, platform: d.platform, ready: ++asked > 3 || null })),
+  status: (relay: boolean): AiStatus_Serialize => ({
+    engine: isPhone && !relay ? "nano" : "claude",
     state: "ready",
     megabytes: null,
   }),

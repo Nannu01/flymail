@@ -63,3 +63,9 @@ pub async fn ask(question: Question) -> CommandResult<String> {
     )
     .await
 }
+
+pub async fn ready() -> bool {
+    status()
+        .await
+        .is_ok_and(|s| s.state == super::AiState::Ready)
+}

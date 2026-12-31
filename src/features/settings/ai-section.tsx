@@ -17,11 +17,14 @@ import { aiError, useAi } from "@/features/ai/data";
 import { GROUPS, KINDS } from "@/features/ai/found-data";
 import { KindBadge } from "@/features/ai/kind-badge";
 import { AiButton, AiIcon } from "@/features/ai/spark";
+import { isPhone } from "@/lib/platform";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { api, openExternal } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
+import { ArchiveReading } from "./ai-archive";
 import { ClaudeChoice, NanoChoice } from "./ai-model";
+import { ForThePhone, FromTheComputer } from "./ai-relay";
 import { Row } from "./row";
 import { hiddenHere } from "./settings-index";
 import { Toggle } from "./toggle";
@@ -42,10 +45,12 @@ export function AiSection() {
         </span>
         <p className="min-w-0 text-sm text-muted-foreground">
           {none
-            ? "Questo telefono non ha un'AI integrata che Flymail possa usare: le funzioni qui sotto non compaiono. Sul computer sì."
+            ? "Questo telefono non ha un'AI integrata che Flymail possa usare. Può usare quella del tuo computer: segui i passi qui sotto."
             : nano
               ? "Riassume, traduce, scrive ed esegue i tuoi comandi con Gemini Nano, l'AI dentro il telefono: i testi non escono da qui."
-              : "Riassume, traduce, scrive ed esegue i tuoi comandi con Claude Code, il programma di Anthropic, e il tuo account Claude."}
+              : isPhone
+                ? "Riassume, traduce, scrive ed esegue i tuoi comandi con Claude, attraverso il tuo computer."
+                : "Riassume, traduce, scrive ed esegue i tuoi comandi con Claude Code, il programma di Anthropic, e il tuo account Claude."}
         </p>
       </div>
 
@@ -62,10 +67,11 @@ export function AiSection() {
           checked={ai.claude}
           onChange={(claude) => setAi({ claude })}
         />
-        <Check />
+        {!isPhone && <Check />}
       </div>
 
-      {!none && <FromMail nano={nano} />}
+      {isPhone ? <FromTheComputer check={<Check />} /> : <ForThePhone />}
+      {(!none || isPhone) && <FromMail />}
       {status && !none && (nano ? <NanoChoice /> : <ClaudeChoice />)}
 
       <Cards
@@ -80,13 +86,13 @@ export function AiSection() {
 }
 
 /** What the AI reads by itself, and what it does with it. */
-function FromMail({ nano }: { nano: boolean }) {
+function FromMail() {
   const { ai } = useSettings();
   const { setAi } = useUpdateSettings();
   // Claude reads nothing without the consent above.
   const asleep = !ai.buttons
     ? "Prima attiva «Aiuto dell'AI»."
-    : !nano && !ai.claude
+    : !isPhone && !ai.claude
       ? "Prima attiva «Invia i testi a Claude»: senza, l'AI non può leggere le mail."
       : null;
   return (
@@ -99,9 +105,10 @@ function FromMail({ nano }: { nano: boolean }) {
         <div className="min-w-0">
           <h3 className="text-sm font-semibold">Dalle mail al calendario</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            L'AI legge i messaggi appena arrivano, prima che tu li apra, e riconosce cose da fare,
-            scadenze, conti da pagare, pagamenti, pacchi, viaggi, prenotazioni, visite ed esami. Se
-            sbaglia tipo lo cambi dalla card, e se ne ricorda.
+            L'AI legge i messaggi appena arrivano, prima che tu li apra, e una volta quelli che
+            c'erano già. Riconosce cose da fare, scadenze, conti da pagare, pagamenti, pacchi,
+            viaggi, prenotazioni, visite ed esami. Se sbaglia tipo lo cambi dalla card, e se ne
+            ricorda. Le card sono le stesse su tutti i dispositivi collegati.
           </p>
         </div>
       </div>
@@ -127,7 +134,7 @@ function FromMail({ nano }: { nano: boolean }) {
       <Toggle
         label="Leggi le mail e prepara le card"
         hint={
-          nano
+          isPhone
             ? "Il telefono lavora solo mentre Flymail è aperto: Android non lo permette alle app in sfondo."
             : "Compaiono già pronte sopra il messaggio, e si cercano per tipo. Passano dall'AI solo le mail che sembrano contenere qualcosa."
         }
@@ -140,6 +147,7 @@ function FromMail({ nano }: { nano: boolean }) {
         checked={ai.events === "add"}
         onChange={(on) => setAi({ events: on ? "add" : "suggest" })}
       />
+      <ArchiveReading />
       {asleep && ai.events !== "ask" && (
         <p role="status" className="flex items-center gap-2 pb-3 text-xs text-warning-text">
           <TriangleAlert className="size-4 shrink-0" /> {asleep}

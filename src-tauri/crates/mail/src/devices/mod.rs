@@ -6,6 +6,7 @@
 //! nobody writes what belongs to somebody else, so there is nothing to lock. The files of the
 //! templates have messages of their own.
 
+pub mod relay;
 mod seal;
 
 use std::collections::{BTreeMap, HashMap};
@@ -14,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use flymail_core::mail::Address;
 use flymail_store::devices::{self as repo, Applied, Record};
+use flymail_store::found::{self, Shared};
 use flymail_store::{Store, StoreError};
 use mail_builder::MessageBuilder;
 use mail_builder::headers::raw::Raw;
@@ -29,12 +31,22 @@ pub const FOLDER: &str = "Flymail Sync";
 pub const SUBJECT: &str = "Flymail: dati dei tuoi dispositivi";
 /// Says what a message is, without opening it.
 pub const HEADER: &str = "X-Flymail";
-const NOTE: &str = "Qui Flymail conserva, cifrati, preferenze, firme, modelli e promemoria per \
-    tenerli uguali su tutti i tuoi dispositivi. Non contiene email né password.\n\nSe elimini \
+const NOTE: &str = "Qui Flymail conserva, cifrati, preferenze, firme, modelli, promemoria e card \
+    dell'AI per tenerli uguali su tutti i tuoi dispositivi. Non contiene password.\n\nSe elimini \
     questo messaggio non perdi nulla: Flymail lo crea di nuovo.\n";
 const FORMAT: u32 = 1;
 /// A file nobody mentions may have just arrived, before the template it belongs to.
 const UNUSED: Duration = Duration::from_secs(3600);
+/// Findings in a page, at most.
+const PAGE: usize = 1500;
+/// More pages than these are written again as few.
+const PAGES: usize = 30;
+/// How long the findings in old messages may wait, to travel together.
+const TOGETHER: Duration = Duration::from_secs(300);
+/// What was found in a message this recent (milliseconds) is told at once.
+const FRESH: i64 = 3 * 24 * 3600 * 1000;
+/// A question, or its answer, nobody came for (milliseconds).
+const STALE: i64 = 15 * 60 * 1000;
 
 /// Numbers in `device_state`: changes made here so far, and those already told.
 const CHANGES: &str = "changes";
@@ -42,6 +54,8 @@ const CHANGES: &str = "changes";
 pub const TOLD: &str = "told";
 /// Set until what is here has met what the others have.
 pub const JOINING: &str = "joining";
+/// The key the findings were told with.
+const PAGES_KEY: &str = "pages-key";
 
 /// Whether a message is one of these and not mail.
 #[must_use]
@@ -102,6 +116,12 @@ struct State {
 enum Kind {
     State,
     File,
+    /// What the AI found: `device.how-many.random`. It never changes.
+    Found,
+    /// To a computer: `device.when.random` ([`relay`]).
+    Ask,
+    /// To who asked: `when.random`.
+    Answer,
 }
 
 /// `kind.epoch.key.id`
@@ -120,6 +140,9 @@ impl Name {
             kind: match parts.next()? {
                 "state" => Kind::State,
                 "file" => Kind::File,
+                "found" => Kind::Found,
+                "ask" => Kind::Ask,
+                "answer" => Kind::Answer,
                 _ => return None,
             },
             epoch: parts.next()?.parse().ok()?,
@@ -134,6 +157,9 @@ impl std::fmt::Display for Name {
         let kind = match self.kind {
             Kind::State => "state",
             Kind::File => "file",
+            Kind::Found => "found",
+            Kind::Ask => "ask",
+            Kind::Answer => "answer",
         };
         write!(f, "{kind}.{}.{}.{}", self.epoch, self.key, self.id)
     }
@@ -160,6 +186,20 @@ fn unwrap(mime: &[u8]) -> Option<(String, Vec<u8>)> {
         .attachments()
         .find(|p| p.attachment_name() == Some("flymail.bin"))?;
     Some((name, part.contents().to_vec()))
+}
+
+impl Name {
+    /// When a question or an answer was written.
+    fn at(&self) -> Option<i64> {
+        let mut parts = self.id.rsplit('.');
+        parts.next()?;
+        parts.next()?.parse().ok()
+    }
+
+    /// Whose page it is.
+    fn owner(&self) -> &str {
+        self.id.split('.').next().unwrap_or_default()
+    }
 }
 
 /// Looks for the folder of `key`. Returns the key with its age, or `None` if it is not here.
@@ -215,6 +255,8 @@ pub struct Devices {
     read: HashMap<String, Peer>,
     /// Since when a file is not mentioned.
     unused: HashMap<String, Instant>,
+    /// When the findings were last told.
+    told_at: Option<Instant>,
 }
 
 impl Devices {
@@ -235,18 +277,34 @@ impl Devices {
             known: HashMap::new(),
             read: HashMap::new(),
             unused: HashMap::new(),
+            told_at: None,
         }
     }
 
     /// Notes what changed here. Returns whether there is something the others do not know.
     pub async fn note(&self) -> Result<bool, StoreError> {
         let me = self.me.id.clone();
-        self.store
+        let news = self
+            .store
             .write(move |tx| {
                 take_note(tx, &me)?;
                 Ok(number(tx, CHANGES)? != number(tx, TOLD)?)
             })
-            .await
+            .await?;
+        Ok(news || self.findings_due().await?)
+    }
+
+    /// Whether there is something the AI found to tell now.
+    async fn findings_due(&self) -> Result<bool, StoreError> {
+        let fresh = flymail_store::mail::now_ms() - FRESH;
+        let (many, urgent) = self.store.read(move |c| found::untold(c, fresh)).await?;
+        let together = self.told_at.is_none_or(|at| at.elapsed() >= TOGETHER);
+        if many == 0 {
+            return Ok(false);
+        }
+        let page = usize::try_from(many).unwrap_or(usize::MAX) >= PAGE;
+        // With nothing left to read there is nothing to wait for.
+        Ok(urgent || together || page || self.store.read(found::all_looked).await?)
     }
 
     /// Reads what the others say and tells them what changed here.
@@ -297,8 +355,10 @@ impl Devices {
                 self.fetch_file(folder, id, name, sha).await?;
             }
         }
-        let applied = self.apply().await?;
+        let mut applied = self.apply().await?;
         self.tell(folder, &entries).await?;
+        applied.found = self.take_pages(folder, &entries).await?;
+        self.tell_pages(folder, &entries).await?;
         if readable {
             self.sweep(folder, &entries, &files).await?;
         }
@@ -454,13 +514,114 @@ impl Devices {
         Ok(())
     }
 
+    /// Reads the pages of the other devices. Returns whether something changed here.
+    async fn take_pages(
+        &self,
+        folder: &impl Shelf,
+        entries: &[(String, Name)],
+    ) -> Result<bool, SyncError> {
+        let mine = key_id(&self.key);
+        let key = mine.clone();
+        self.store
+            .write(move |tx| {
+                // With another code nobody can read what was told before.
+                if repo::state(tx, PAGES_KEY)?.as_deref() != Some(&key) {
+                    found::forget_pages(tx)?;
+                    found::adopt(tx, None)?;
+                    repo::set_state(tx, PAGES_KEY, Some(&key))?;
+                }
+                Ok(())
+            })
+            .await?;
+        let mut changed = self.store.write(found::absorb).await? > 0;
+        for (id, name) in entries
+            .iter()
+            .filter(|(_, n)| n.key == mine && n.kind == Kind::Found)
+        {
+            let written = name.to_string();
+            let known = written.clone();
+            if self
+                .store
+                .read(move |c| found::page_known(c, &known))
+                .await?
+            {
+                continue;
+            }
+            let Some(letter) = folder.read(id).await? else {
+                continue;
+            };
+            let page: Option<Vec<Shared>> = unwrap(&letter)
+                .filter(|(n, _)| *n == written)
+                .and_then(|(_, sealed)| self.key.open(&written, &sealed))
+                .and_then(|data| serde_json::from_slice(&data).ok());
+            if page.is_none() {
+                tracing::warn!("a page of another device cannot be read");
+            }
+            let owner = name.owner().to_owned();
+            changed |= self
+                .store
+                .write(move |tx| {
+                    let taken = found::merge(tx, &owner, &page.unwrap_or_default())?;
+                    found::know_page(tx, &written)?;
+                    Ok(taken)
+                })
+                .await?
+                > 0;
+        }
+        Ok(changed)
+    }
+
+    /// Writes what the AI found here since the last time in a page of its own; many small pages
+    /// become few.
+    async fn tell_pages(
+        &mut self,
+        folder: &impl Shelf,
+        entries: &[(String, Name)],
+    ) -> Result<(), SyncError> {
+        let mine = key_id(&self.key);
+        let old: Vec<String> = entries
+            .iter()
+            .filter(|(_, n)| n.key == mine && n.kind == Kind::Found && n.owner() == self.me.id)
+            .map(|(id, _)| id.clone())
+            .collect();
+        // Somebody emptied the folder.
+        let lost = old.is_empty() && self.store.read(found::some_told).await?;
+        if !lost && !self.findings_due().await? {
+            return Ok(());
+        }
+        let again = lost || old.len() >= PAGES;
+        let all = self.store.write(move |tx| found::mine(tx, !again)).await?;
+        for page in all.chunks(PAGE) {
+            let id = format!(
+                "{}.{}.{}",
+                self.me.id,
+                page.len(),
+                &crate::compose::random_id()[..12]
+            );
+            let json = serde_json::to_vec(page).map_err(|e| SyncError::Other(e.to_string()))?;
+            let name = self.put(folder, Kind::Found, id, &json).await?.to_string();
+            let page = page.to_vec();
+            self.store
+                .write(move |tx| {
+                    found::told(tx, &page)?;
+                    found::know_page(tx, &name)
+                })
+                .await?;
+        }
+        if again {
+            folder.remove(&old).await?;
+        }
+        self.told_at = Some(Instant::now());
+        Ok(())
+    }
+
     async fn put(
         &self,
         folder: &impl Shelf,
         kind: Kind,
         id: String,
         data: &[u8],
-    ) -> Result<(), SyncError> {
+    ) -> Result<Name, SyncError> {
         let name = Name {
             kind,
             epoch: self.key.epoch(),
@@ -470,7 +631,8 @@ impl Devices {
         let sealed = self.key.seal(&name.to_string(), data);
         folder
             .add(&wrap(&self.account_email, &name, &sealed)?)
-            .await
+            .await?;
+        Ok(name)
     }
 
     /// Deletes what is sealed with an older code, and the files no template uses any more.
@@ -484,6 +646,7 @@ impl Devices {
         let used: Vec<String> = files.keys().map(|sha| self.key.tag(sha, 12)).collect();
         let mut gone = Vec::new();
         let mut unused = HashMap::new();
+        let stale = flymail_store::mail::now_ms() - STALE;
         for (id, name) in entries {
             if name.key != mine {
                 if name.epoch < self.key.epoch() {
@@ -496,6 +659,10 @@ impl Devices {
                 } else {
                     unused.insert(id.clone(), since);
                 }
+            } else if matches!(name.kind, Kind::Ask | Kind::Answer)
+                && name.at().is_none_or(|at| at < stale)
+            {
+                gone.push(id.clone());
             }
         }
         self.unused = unused;
@@ -510,12 +677,23 @@ impl Devices {
     pub async fn leave(&mut self, folder: &impl Shelf, everything: bool) -> Result<(), SyncError> {
         self.look(folder).await?;
         let mine = key_id(&self.key);
+        // What the AI found stays for the others, if there are any.
+        let last = !self
+            .known
+            .values()
+            .flatten()
+            .any(|n| n.key == mine && n.kind == Kind::State && n.id != self.me.id);
         let gone: Vec<String> = self
             .known
             .iter()
             .filter(|(_, n)| {
                 n.as_ref().is_some_and(|n| {
-                    everything || (n.key == mine && n.kind == Kind::State && n.id == self.me.id)
+                    everything
+                        || (n.key == mine
+                            && match n.kind {
+                                Kind::State => n.id == self.me.id,
+                                _ => last,
+                            })
                 })
             })
             .map(|(id, _)| id.clone())
@@ -533,15 +711,22 @@ impl Devices {
             .known
             .iter()
             .filter(|(_, n)| {
-                n.as_ref()
-                    .is_some_and(|n| n.kind == Kind::State && n.id == device)
+                n.as_ref().is_some_and(|n| {
+                    (n.kind == Kind::State && n.id == device)
+                        || (n.kind == Kind::Found && n.owner() == device)
+                })
             })
             .map(|(id, _)| id.clone())
             .collect();
+        let left = device.to_owned();
         // This device may be the only one left to remember it.
         self.store
-            .write(|tx| repo::set_state(tx, TOLD, Some("-1")))
+            .write(move |tx| {
+                found::adopt(tx, Some(&left))?;
+                repo::set_state(tx, TOLD, Some("-1"))
+            })
             .await?;
+        self.told_at = None;
         self.round(folder).await?;
         if !gone.is_empty() {
             folder.remove(&gone).await?;

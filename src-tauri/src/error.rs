@@ -6,10 +6,10 @@ use flymail_mail::imap::ImapError;
 use flymail_mail::smtp::SmtpError;
 use flymail_mail::sync::SyncError;
 use flymail_net::ConnectError;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
-#[derive(Debug, Clone, Copy, Serialize, Type, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum ErrorKind {
     /// The local database could not be opened (see `DatabaseInfo` for details).
@@ -73,13 +73,15 @@ pub enum ErrorKind {
     /// Too many requests: the limits of the plan, or of the phone.
     AiBusy,
     AiFailed,
+    /// The phone asks the user's computer, and nobody answers there.
+    AiNoComputer,
     /// Another of the user's devices made a new code.
     DevicesCodeChanged,
     /// The operating system refused (a file, the start with the computer).
     System,
 }
 
-#[derive(Debug, Clone, Serialize, Type, thiserror::Error)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type, thiserror::Error)]
 #[serde(rename_all = "camelCase")]
 #[error("{message}")]
 pub struct CommandError {

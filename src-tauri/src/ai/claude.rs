@@ -225,6 +225,7 @@ struct Start<'a> {
     env: Option<&'a HashMap<String, String>>,
     token: Option<&'a str>,
     limit: Duration,
+    ai: AiSettings,
 }
 
 impl Start<'_> {
@@ -285,7 +286,7 @@ impl Start<'_> {
 
     /// Asks, without the options this version does not know.
     async fn ask(&self, question: &Question, tools: Option<&Path>) -> CommandResult<Reply> {
-        let mut args = Arguments::new(question, tools, super::choice());
+        let mut args = Arguments::new(question, tools, self.ai);
         loop {
             let done = self.run(args.list(), &question.text).await?;
             if let Some(option) = unknown_option(&done.problems) {
@@ -361,6 +362,7 @@ async fn reach(
     question: &Question,
     tools: Option<Tools<'_>>,
     limit: Duration,
+    ai: AiSettings,
 ) -> CommandResult<Reply> {
     let mut first = None;
     let mut late = false;
@@ -378,6 +380,7 @@ async fn reach(
                 env,
                 token: tools.map(|t| t.token),
                 limit,
+                ai,
             };
             let used = || tools.is_some_and(|t| t.used.load(Ordering::Acquire));
             match start.ask(question, tools.map(|t| t.config)).await {
@@ -406,7 +409,12 @@ async fn reach(
 }
 
 pub async fn ask(question: Question) -> CommandResult<String> {
-    Ok(reach(&question, None, TIMEOUT).await?.text)
+    ask_with(question, super::choice()).await
+}
+
+/// With the choices of another device.
+pub async fn ask_with(question: Question, ai: AiSettings) -> CommandResult<String> {
+    Ok(reach(&question, None, TIMEOUT, ai).await?.text)
 }
 
 /// Lets Claude use the tools of Flymail for one command: `token` opens only that.
@@ -431,7 +439,9 @@ pub async fn work(question: Question, token: &str, used: &AtomicBool) -> Command
         token,
         used,
     };
-    Ok(reach(&question, Some(tools), WORK).await?.text)
+    Ok(reach(&question, Some(tools), WORK, super::choice())
+        .await?
+        .text)
 }
 
 /// Tries it from beginning to end, for the settings.
@@ -446,6 +456,7 @@ pub async fn check() -> AiCheck {
             env: None,
             token: None,
             limit: Duration::from_secs(15),
+            ai: super::choice(),
         };
         if let Ok(done) = start.run([&"--version".to_owned()].into_iter(), "").await {
             let version = String::from_utf8_lossy(&done.out).trim().to_owned();
@@ -459,7 +470,7 @@ pub async fn check() -> AiCheck {
         // The one the user chose.
         job: Job::Write,
     };
-    match reach(&question, None, TIMEOUT).await {
+    match reach(&question, None, TIMEOUT, super::choice()).await {
         Ok(reply) => {
             check.answers = true;
             check.model = reply.model;

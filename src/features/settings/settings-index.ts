@@ -25,10 +25,8 @@ const COMPUTER = new Set([
   "Apri a schermo intero",
   "Cartella dei dati",
   "Collega il telefono",
+  "Rispondi al telefono",
   "Invia i testi a Claude",
-  "Prova il collegamento",
-  "Modello di Claude",
-  "Impegno",
   "Modello per leggere le mail in arrivo",
 ]);
 
@@ -42,6 +40,8 @@ const PHONE = new Set([
   "Controlla la posta",
   "Connessione sempre attiva",
   "Modello di Gemini Nano",
+  "Usa il Claude del computer",
+  "Chiedi al computer",
 ]);
 
 export const hiddenHere = (label: string) => (isPhone ? COMPUTER : PHONE).has(label);
@@ -72,6 +72,10 @@ export const SETTINGS_INDEX: Entry[] = [
     ["Aiuto dell'AI", "riassunto riassumi traduci scrivi intelligenza artificiale gemini nano"],
     ["Invia i testi a Claude", "ai anthropic claude code permesso privacy"],
     ["Prova il collegamento", "ai claude non funziona non risponde errore verifica"],
+    ["Rispondi al telefono", "ai claude android computer acceso ponte senza api"],
+    ["Usa il Claude del computer", "ai claude code android senza api passi guida"],
+    ["Chiedi al computer", "ai claude code android senza api"],
+    ["Leggi tutta la posta una volta", "ai archivio vecchie mail scansione card categorie ricerca"],
     ["Autonomia dei comandi", "ai conferma chiedi esegui permessi assistente"],
     ["Modello di Claude", "ai haiku sonnet opus fable automatico consumo limiti piano"],
     ["Modello di Gemini Nano", "ai telefono veloce completo anteprima"],

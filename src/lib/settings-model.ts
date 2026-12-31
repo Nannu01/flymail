@@ -172,6 +172,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     effort: "auto",
     reader: "auto",
     nano: "auto",
+    relay: false,
+    archive: "calm",
   },
 };
 

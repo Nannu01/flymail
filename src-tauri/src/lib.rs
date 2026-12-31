@@ -181,6 +181,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::ai::found_kinds,
         commands::ai::search_with_ai,
         commands::ai::phone_models,
+        commands::ai::ai_progress,
+        commands::ai::ai_computers,
         commands::ai::found_event_fields,
         commands::ai::day_brief,
         commands::ai::ask_assistant,
@@ -369,6 +371,10 @@ fn start_work(app: &tauri::AppHandle, store: &flymail_store::Store) {
     let _ = state.mail.set(supervisor.clone());
     let devices = devices::DeviceSync::new(app.clone(), store.clone());
     let _ = state.devices.set(devices.clone());
+    #[cfg(mobile)]
+    ai::relay::start(app);
+    #[cfg(desktop)]
+    tauri::async_runtime::spawn(ai::relay::serve(app.clone()));
     tauri::async_runtime::spawn(async move {
         // The same messages must not be sent by two.
         #[cfg(mobile)]

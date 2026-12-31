@@ -2,6 +2,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { AiEngine, AiStatus_Serialize as AiStatus, CommandError } from "@/lib/bindings";
+import { isPhone } from "@/lib/platform";
 import { useSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 
@@ -11,6 +12,8 @@ export const summaryKey = (message: number) => ["ai", "summary", message] as con
 export const translationKey = (message: number) => ["ai", "translation", message] as const;
 export const repliesKey = (message: number) => ["ai", "replies", message] as const;
 export const eventsKey = (message: number) => ["ai", "events", message] as const;
+/** How many conversations hold each kind of thing. */
+export const kindsKey = ["ai", "kinds"] as const;
 export const briefKey = ["ai", "brief"] as const;
 
 /** An answer that does not change: once is enough until the app closes. */
@@ -58,7 +61,11 @@ export function useAi(): Ai {
 
 export function aiError(e: unknown, engine: AiEngine): string {
   switch ((e as Partial<CommandError> | null)?.kind) {
+    case "aiNoComputer":
+      return "Il computer non ha risposto. Controlla che sia acceso, connesso e con Flymail aperta, poi riprova.";
     case "aiSignIn":
+      if (isPhone)
+        return "Claude Code sul computer non è collegato al tuo account. Aprilo lì nel terminale, accedi e riprova.";
       return "Claude Code non è collegato al tuo account. Aprilo nel terminale, accedi e riprova.";
     case "aiOutdated":
       return "Claude Code è una versione troppo vecchia. Aggiornalo dal terminale con «claude update» e riprova.";
@@ -67,7 +74,9 @@ export function aiError(e: unknown, engine: AiEngine): string {
         ? "Hai raggiunto i limiti del tuo piano, o c'è troppo traffico. Riprova più tardi."
         : "L'AI del telefono è occupata o ha lavorato troppo. Riprova tra qualche minuto.";
     case "clientMissing":
-      return "Claude Code non è più su questo computer.";
+      return isPhone
+        ? "Sul computer non c'è Claude Code: installalo lì e riprova."
+        : "Claude Code non è più su questo computer.";
     case "network":
     case "accountUnavailable":
       return "Il messaggio non è ancora stato scaricato e l'account non risponde.";

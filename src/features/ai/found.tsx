@@ -62,8 +62,8 @@ import { useUpdateSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
 
-import { eventsKey } from "./data";
-import { factsOf, GROUPS, kindsKey, KINDS, type useFound } from "./found-data";
+import { eventsKey, kindsKey } from "./data";
+import { factsOf, GROUPS, KINDS, type useFound } from "./found-data";
 import { KindBadge } from "./kind-badge";
 import { Problem, Thinking } from "./gate";
 import { openRef } from "./open";

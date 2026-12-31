@@ -18,7 +18,7 @@ use crate::agents::AppRef;
 use crate::ai::assistant::{Command, Report, Session, Step};
 use crate::ai::day::{self, Brief};
 use crate::ai::events::{self, Found, FoundKind, FoundState};
-use crate::ai::finder::{self, MailFindings};
+use crate::ai::finder::{self, AiProgress, MailFindings};
 use crate::ai::search::{self, AiSearch};
 use crate::ai::{self, AiCheck, AiDraft, AiStatus, AiTask, PhoneModel, QuickReply, Writing};
 use crate::error::{CommandError, CommandResult, ErrorKind};
@@ -394,4 +394,41 @@ mod tests {
         }
         assert_eq!(seen.len(), 21);
     }
+}
+
+/// How the first reading of all the mail goes.
+#[tauri::command]
+#[specta::specta]
+pub async fn ai_progress(state: State<'_, AppState>) -> CommandResult<AiProgress> {
+    finder::progress(&state).await
+}
+
+/// A computer of the user's, for their phone.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiComputer {
+    pub id: String,
+    pub name: String,
+    /// `macos` or `windows`.
+    pub platform: String,
+    /// It answers the phone; `None` if the option is off there, or Flymail is too old.
+    pub ready: Option<bool>,
+}
+
+/// The computers this phone could ask, for the steps in the settings.
+#[tauri::command]
+#[specta::specta]
+pub async fn ai_computers(state: State<'_, AppState>) -> CommandResult<Vec<AiComputer>> {
+    let helpers = state.store()?.read(flymail_store::devices::helpers).await?;
+    let peers = super::devices::sync(&state)?.overview().await?.peers;
+    Ok(peers
+        .into_iter()
+        .filter(|p| p.platform != "android")
+        .map(|p| AiComputer {
+            ready: helpers.get(&p.id).copied(),
+            id: p.id,
+            name: p.name,
+            platform: p.platform,
+        })
+        .collect())
 }

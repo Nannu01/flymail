@@ -16,6 +16,8 @@ import { mockMail } from "@/features/mail/mock-backend";
 import {
   commands,
   type AiCheck_Serialize,
+  type AiComputer_Serialize,
+  type AiProgress_Serialize,
   type AiDraft_Serialize,
   type AiStatus_Serialize,
   type AiTask,
@@ -517,7 +519,7 @@ export const api = {
 
   ai: {
     async status(): Promise<AiStatus_Serialize> {
-      return isTauri ? commands.aiStatus() : mockAi.status();
+      return isTauri ? commands.aiStatus() : mockAi.status((await api.getSettings()).ai.relay);
     },
     async prepare(): Promise<void> {
       if (isTauri) await commands.prepareAi();
@@ -582,6 +584,14 @@ export const api = {
     },
     async phoneModels(): Promise<PhoneModel_Serialize[]> {
       return isTauri ? commands.phoneModels() : mockAi.phoneModels();
+    },
+    /** How the first reading of all the mail goes. */
+    async progress(): Promise<AiProgress_Serialize> {
+      return isTauri ? commands.aiProgress() : mockAi.progress();
+    },
+    /** The computers a phone could ask. */
+    async computers(): Promise<AiComputer_Serialize[]> {
+      return isTauri ? commands.aiComputers() : mockAi.computers();
     },
     async eventFields(message: number, which: number): Promise<EventFields_Serialize> {
       return isTauri

@@ -72,7 +72,7 @@ fn said(c: &Connection, t: &ThreadRow) -> Result<String, StoreError> {
         .filter(|b| !b.trim().is_empty())
         .unwrap_or_else(|| t.snippet.clone());
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let most = if cfg!(mobile) { 180 } else { 500 };
+    let most = if super::small() { 180 } else { 500 };
     Ok(line.chars().take(most).collect())
 }
 

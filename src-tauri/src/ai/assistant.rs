@@ -577,7 +577,7 @@ impl Session {
                 },
                 None => format!("Errore: lo strumento {name} non esiste"),
             };
-            let room = if cfg!(mobile) { 3000 } else { 20_000 };
+            let room = if super::small() { 3000 } else { 20_000 };
             let short: String = result.chars().take(room).collect();
             let _ = write!(
                 done,

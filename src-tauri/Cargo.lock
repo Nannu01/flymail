@@ -1672,6 +1672,7 @@ dependencies = [
  "chrono-tz",
  "flymail-android",
  "flymail-auth",
+ "flymail-awake",
  "flymail-calendar",
  "flymail-contacts",
  "flymail-core",
@@ -1746,6 +1747,14 @@ dependencies = [
  "url",
  "wiremock",
  "zeroize",
+]
+
+[[package]]
+name = "flymail-awake"
+version = "0.13.2"
+dependencies = [
+ "objc2-foundation",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

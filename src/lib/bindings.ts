@@ -282,6 +282,10 @@ export const commands = {
 	searchWithAi: (wish: string, options?: InvokeOptions) => __TAURI_INVOKE<AiSearch_Serialize>("search_with_ai", { wish }, options),
 	/**  The models this phone can use; none on a computer, where they are Claude's. */
 	phoneModels: (options?: InvokeOptions) => __TAURI_INVOKE<PhoneModel_Serialize[]>("phone_models", undefined, options),
+	/**  How the first reading of all the mail goes. */
+	aiProgress: (options?: InvokeOptions) => __TAURI_INVOKE<AiProgress_Serialize>("ai_progress", undefined, options),
+	/**  The computers this phone could ask, for the steps in the settings. */
+	aiComputers: (options?: InvokeOptions) => __TAURI_INVOKE<AiComputer_Serialize[]>("ai_computers", undefined, options),
 	/**  One of them as the event editor wants it, to change it before saving. */
 	foundEventFields: (id: Id, which: number, options?: InvokeOptions) => __TAURI_INVOKE<EventFields_Serialize>("found_event_fields", { id, which }, options),
 	/**  What matters today; `None` if there is nothing to talk about. */
@@ -628,6 +632,29 @@ export type AiCheck_Serialize = {
 	detail: string | null,
 };
 
+/**  A computer of the user's, for their phone. */
+export type AiComputer = AiComputer_Serialize | AiComputer_Deserialize;
+
+/**  A computer of the user's, for their phone. */
+export type AiComputer_Deserialize = {
+	id: string,
+	name: string,
+	/**  `macos` or `windows`. */
+	platform: string,
+	/**  It answers the phone; `None` if the option is off there, or Flymail is too old. */
+	ready?: boolean | null,
+};
+
+/**  A computer of the user's, for their phone. */
+export type AiComputer_Serialize = {
+	id: string,
+	name: string,
+	/**  `macos` or `windows`. */
+	platform: string,
+	/**  It answers the phone; `None` if the option is off there, or Flymail is too old. */
+	ready: boolean | null,
+};
+
 /**  A text the model wrote, and the subject if the message had none. */
 export type AiDraft = AiDraft_Serialize | AiDraft_Deserialize;
 
@@ -649,6 +676,28 @@ export type AiEngine =
 "claude" | 
 /**  The model of the phone: the text stays there. */
 "nano";
+
+export type AiProgress = AiProgress_Serialize | AiProgress_Deserialize;
+
+export type AiProgress_Deserialize = {
+	state: ReadingState,
+	total: number,
+	looked: number,
+	/**  When it starts again (milliseconds). */
+	until?: number | null,
+	/**  Id of the device that does it. */
+	device?: string | null,
+};
+
+export type AiProgress_Serialize = {
+	state: ReadingState,
+	total: number,
+	looked: number,
+	/**  When it starts again (milliseconds). */
+	until: number | null,
+	/**  Id of the device that does it. */
+	device: string | null,
+};
 
 /**  What to look for, in the language of the search. */
 export type AiSearch = AiSearch_Serialize | AiSearch_Deserialize;
@@ -685,6 +734,13 @@ export type AiSettings_Deserialize = {
 	/**  For what it reads by itself, message after message. */
 	reader?: ClaudeModel,
 	nano?: NanoModel,
+	/**
+	 *  Of the device too. On a computer: it answers for the user's phone. On a phone: its
+	 *  questions go to Claude, on that computer.
+	 */
+	relay?: boolean,
+	/**  The mail that was there before the AI. */
+	archive?: Archive,
 };
 
 /**  Settings → Intelligenza artificiale (`src/ai` of the app). */
@@ -702,6 +758,13 @@ export type AiSettings_Serialize = {
 	/**  For what it reads by itself, message after message. */
 	reader: ClaudeModel,
 	nano: NanoModel,
+	/**
+	 *  Of the device too. On a computer: it answers for the user's phone. On a phone: its
+	 *  questions go to Claude, on that computer.
+	 */
+	relay: boolean,
+	/**  The mail that was there before the AI. */
+	archive: Archive,
 };
 
 export type AiState = "ready" | 
@@ -813,6 +876,13 @@ export type Approval_Serialize = {
 	createdAt: Millis,
 	expiresAt: Millis,
 };
+
+/**  How the mail already there is read, once. */
+export type Archive = "off" | 
+/**  A little at a time, leaving room in the limits of the plan. */
+"calm" | 
+/**  One question after the other. */
+"fast";
 
 export type Area = "mail" | "calendar" | "contacts";
 
@@ -1499,6 +1569,8 @@ export type ErrorKind =
 "aiOutdated" | 
 /**  Too many requests: the limits of the plan, or of the phone. */
 "aiBusy" | "aiFailed" | 
+/**  The phone asks the user's computer, and nobody answers there. */
+"aiNoComputer" | 
 /**  Another of the user's devices made a new code. */
 "devicesCodeChanged" | 
 /**  The operating system refused (a file, the start with the computer). */
@@ -2557,6 +2629,21 @@ export type QuickReply = {
 };
 
 export type ReadingPane = "right" | "bottom" | "off";
+
+/**  How the first reading of all the mail goes. */
+export type ReadingState = 
+/**  The user does not want it, or has not turned the reading on. */
+"off" | "reading" | 
+/**  Enough for today: it goes on tomorrow. */
+"tomorrow" | 
+/**  The limits of the plan, or of the phone, are reached. */
+"limit" | 
+/**  The last question had no answer. */
+"trouble" | 
+/**  Another device does it. */
+"elsewhere" | 
+/**  Nothing here can. */
+"missing" | "done";
 
 /**  What to do with the remote images of messages (`docs/SECURITY.md` §4). */
 export type RemoteImages = 

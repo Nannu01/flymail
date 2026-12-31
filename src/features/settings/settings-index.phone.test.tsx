@@ -21,6 +21,10 @@ vi.hoisted(() => {
 });
 
 const SOMETIMES = [
+  // With the Claude of the computer.
+  "Impegno",
+  "Modello di Claude",
+  "Prova il collegamento",
   "Sfoca lo sfondo",
   "Dati condivisi",
   "Nome di questo dispositivo",

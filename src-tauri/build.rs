@@ -131,6 +131,8 @@ const COMMANDS: &[&str] = &[
     "found_kinds",
     "search_with_ai",
     "phone_models",
+    "ai_progress",
+    "ai_computers",
     "found_event_fields",
     "day_brief",
     "ask_assistant",

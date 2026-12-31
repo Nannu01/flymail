@@ -88,7 +88,10 @@ pub fn insert_account(tx: &Transaction<'_>, account: &NewAccount) -> Result<i64>
             now
         ],
     )?;
-    Ok(tx.last_insert_rowid())
+    let id = tx.last_insert_rowid();
+    // What was found in its messages may be in the pages of the other devices.
+    crate::found::forget_pages(tx)?;
+    Ok(id)
 }
 
 pub fn find_account(conn: &Connection, provider: &str, email: &str) -> Result<Option<i64>> {

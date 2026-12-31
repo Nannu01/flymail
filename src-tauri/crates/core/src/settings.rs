@@ -248,6 +248,18 @@ pub enum NanoModel {
     Preview,
 }
 
+/// How the mail already there is read, once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Archive {
+    Off,
+    /// A little at a time, leaving room in the limits of the plan.
+    #[default]
+    Calm,
+    /// One question after the other.
+    Fast,
+}
+
 /// Settings → Intelligenza artificiale (`src/ai` of the app).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
@@ -265,6 +277,11 @@ pub struct AiSettings {
     /// For what it reads by itself, message after message.
     pub reader: ClaudeModel,
     pub nano: NanoModel,
+    /// Of the device too. On a computer: it answers for the user's phone. On a phone: its
+    /// questions go to Claude, on that computer.
+    pub relay: bool,
+    /// The mail that was there before the AI.
+    pub archive: Archive,
 }
 
 impl Default for AiSettings {
@@ -278,6 +295,8 @@ impl Default for AiSettings {
             effort: Effort::Auto,
             reader: ClaudeModel::Auto,
             nano: NanoModel::Auto,
+            relay: false,
+            archive: Archive::Calm,
         }
     }
 }
@@ -1026,7 +1045,8 @@ mod tests {
             },
             "ai": {
                 "buttons": false, "claude": true, "autonomy": "careful", "events": "suggest",
-                "model": "opus", "effort": "xhigh", "reader": "haiku", "nano": "fast"
+                "model": "opus", "effort": "xhigh", "reader": "haiku", "nano": "fast",
+                "relay": true, "archive": "fast"
             },
             "shortcuts": { "custom": [{ "action": "archive", "keys": "y" }] }
         });

@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { AiIcon } from "@/features/ai/spark";
 import type { ClaudeModel, Effort, NanoModel } from "@/lib/bindings";
+import { isPhone } from "@/lib/platform";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
@@ -90,7 +91,8 @@ export function ClaudeChoice() {
       <div>
         <h3 className="text-sm font-medium">Modello di Claude</h3>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          Per riassunti, testi, ricerche e comandi. Vale solo su questo computer.
+          Per riassunti, testi, ricerche e comandi. Vale solo su questo{" "}
+          {isPhone ? "telefono" : "computer"}.
         </p>
       </div>
       <Tiles
@@ -257,7 +259,7 @@ const FACTS: { icon: LucideIcon; text: string }[] = [
   },
   {
     icon: Leaf,
-    text: "Le mail arrivate passano dall'AI una volta sola, e solo se sembrano contenere qualcosa. Finiti i limiti, l'AI si ferma fino al rinnovo.",
+    text: "Ogni mail passa dall'AI una volta sola, su un solo dispositivo, e solo se sembra contenere qualcosa. Quelle vecchie vanno otto alla volta. Finiti i limiti, l'AI si ferma fino al rinnovo.",
   },
   {
     icon: TriangleAlert,

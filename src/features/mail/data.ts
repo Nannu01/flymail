@@ -18,7 +18,7 @@ import type { AccountColor } from "@/lib/colors";
 import { isPhone } from "@/lib/platform";
 import { mustListen } from "@/lib/ready";
 import { api, isTauri } from "@/lib/tauri";
-import { eventsKey } from "@/features/ai/data";
+import { eventsKey, kindsKey } from "@/features/ai/data";
 import { useCalendar } from "@/features/calendar/store";
 import { useDrafts } from "@/features/compose/data";
 import { composeMailto, openDraft, useCompose } from "@/features/compose/store";
@@ -501,7 +501,10 @@ export function useMailEvents() {
           void client.invalidateQueries({ queryKey: ["devices"] });
         }),
         // Another device of the user's changed something: read again what is not mail.
-        listen<{ mail: boolean }>("devices-applied", ({ payload }) => {
+        listen<{ mail: boolean; found: boolean }>("devices-applied", ({ payload }) => {
+          if (payload.found)
+            for (const key of [["ai", "events"], kindsKey, ["ai", "progress"]])
+              void client.invalidateQueries({ queryKey: key });
           for (const key of [["settings"], ["compose"], ["calendar"], mailKeys.accounts])
             void client.invalidateQueries({ queryKey: key });
           if (payload.mail) invalidateMail(client);
@@ -527,11 +530,17 @@ export function useMailEvents() {
             action: { label: "Apri la bozza", onClick: () => void openDraft(draftId) },
           });
         }),
+        // Cards of messages another device had read before they came here.
+        listen("mail-found", () => {
+          void client.invalidateQueries({ queryKey: ["ai", "events"] });
+          void client.invalidateQueries({ queryKey: kindsKey });
+        }),
         // The AI looked for events in a message, and may have written them.
         listen<{ messageId: number; threadId: number; added: string[] }>(
           "mail-events",
           ({ payload }) => {
             void client.invalidateQueries({ queryKey: eventsKey(payload.messageId) });
+            void client.invalidateQueries({ queryKey: kindsKey });
             if (payload.added.length === 0) return;
             void client.invalidateQueries({ queryKey: ["calendar"] });
             toast.success(

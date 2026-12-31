@@ -20,13 +20,13 @@ use sha2::{Digest, Sha256};
 use crate::compose::{self, File, SignatureRow, TemplateRow};
 use crate::mail::{self, AccountRow, now_ms};
 use crate::servers::{self, DavUrls};
-use crate::{StoreError, lessons, settings, snooze};
+use crate::{StoreError, found, lessons, settings, snooze};
 
 type Result<T> = std::result::Result<T, StoreError>;
 
 /// They depend on the screen or on the computer, or open it to its agents. The last two name
 /// accounts and calendars by local numbers: they travel in records of their own.
-const LOCAL_SETTINGS: [&str; 13] = [
+const LOCAL_SETTINGS: [&str; 14] = [
     "agents.",
     "updates.",
     "appearance.uiScale",
@@ -40,6 +40,7 @@ const LOCAL_SETTINGS: [&str; 13] = [
     "ai.effort",
     "ai.reader",
     "ai.nano",
+    "ai.relay",
 ];
 
 const DAY: i64 = 24 * 3600 * 1000;
@@ -50,6 +51,10 @@ const PAST_REMINDERS: i64 = 30 * DAY;
 
 const ORDER: &str = "account-order";
 const DEFAULT_CALENDAR: &str = "default-calendar";
+/// Which computer reads the mail with the AI, so that two do not do it twice.
+const READER: &str = "reader";
+/// The id of this device.
+pub const DEVICE: &str = "device";
 
 /// A shared thing, as it travels.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -71,6 +76,8 @@ pub struct Applied {
     pub calendars: bool,
     /// Signatures and templates.
     pub texts: bool,
+    /// What the AI found in the messages.
+    pub found: bool,
 }
 
 impl Applied {
@@ -170,7 +177,8 @@ pub fn set_state(tx: &Transaction<'_>, key: &str, value: Option<&str>) -> Result
 pub fn forget(tx: &Transaction<'_>) -> Result<()> {
     tx.execute("DELETE FROM device_records", [])?;
     tx.execute("DELETE FROM device_state", [])?;
-    Ok(())
+    found::forget_pages(tx)?;
+    found::adopt(tx, None)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -232,7 +240,7 @@ fn message_thread(
         .optional()?)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes.iter().fold(String::new(), |mut out, b| {
         let _ = write!(out, "{b:02x}");
@@ -428,6 +436,19 @@ fn present(tx: &Transaction<'_>) -> Result<BTreeMap<String, Value>> {
     if !accounts.is_empty() {
         let order: Vec<&String> = accounts.iter().map(|a| &names[&a.id]).collect();
         out.insert(ORDER.into(), json!(order));
+    }
+
+    if let Some(reader) = parse(state(tx, READER)?) {
+        out.insert(READER.into(), reader);
+    }
+    if let Some(me) = state(tx, DEVICE)?
+        && current.ai.relay
+        && cfg!(not(target_os = "android"))
+    {
+        out.insert(
+            format!("helper/{me}"),
+            json!({ "ready": current.ai.buttons && current.ai.claude }),
+        );
     }
 
     for r in mail::list_category_rules(tx)? {
@@ -805,7 +826,7 @@ pub fn put_file(tx: &Transaction<'_>, sha: &str, data: &[u8]) -> Result<bool> {
 // Applying
 
 /// The order matters: accounts name signatures, everything else names accounts.
-const KINDS: [&str; 17] = [
+const KINDS: [&str; 19] = [
     "settings",
     "signature",
     "account",
@@ -822,6 +843,8 @@ const KINDS: [&str; 17] = [
     "category",
     "snooze",
     "waiting",
+    READER,
+    "helper",
     "",
 ];
 
@@ -987,6 +1010,9 @@ fn apply_one(
                 apply_look(tx, id, &look)?;
             }
         }
+        READER => set_state(tx, READER, value.map(Value::to_string).as_deref())?,
+        // Read where it is needed ([`helpers`]).
+        "helper" => {}
         // They fill in the form of a new account and never touch a connected one.
         "servers" => return Ok(locate(tx, rest)?.is_some()),
         ORDER => {
@@ -1232,4 +1258,35 @@ pub fn hide(tx: &Transaction<'_>, key: &str) -> Result<()> {
         [key],
     )?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// The AI
+
+/// The computers that answer for a phone, and whether they are ready to.
+pub fn helpers(conn: &Connection) -> Result<BTreeMap<String, bool>> {
+    let rows: Vec<(String, String)> = conn
+        .prepare(
+            "SELECT key, value FROM device_records WHERE key LIKE 'helper/%' AND value IS NOT NULL",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows
+        .into_iter()
+        .map(|(key, value)| {
+            let ready = parse(Some(value)).is_some_and(|v| v["ready"] == true);
+            (split(&key).1.to_owned(), ready)
+        })
+        .collect())
+}
+
+/// The device that reads the mail with the AI, and when it last said so.
+pub fn reader(conn: &Connection) -> Result<Option<(String, i64)>> {
+    Ok(parse(state(conn, READER)?)
+        .and_then(|v| Some((v["device"].as_str()?.to_owned(), v["at"].as_i64()?))))
+}
+
+pub fn set_reader(tx: &Transaction<'_>, device: &str) -> Result<()> {
+    let value = json!({ "device": device, "at": now_ms() }).to_string();
+    set_state(tx, READER, Some(&value))
 }

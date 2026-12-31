@@ -344,18 +344,105 @@ fn key(kind: FoundKind) -> String {
 /// `at`: when the message was received, for "domani" and for the year nobody writes. `lessons`:
 /// what the user corrected ([`lessons`]).
 pub fn question(subject: &str, from: &str, at: i64, body: &str, lessons: &str) -> Question {
+    Question {
+        rules: rules(
+            "nell'email che ricevi",
+            "una lista di oggetti, vuota [] se non c'è niente.",
+        ),
+        text: format!(
+            "{}{}\n\nChe cosa c'è? Rispondi solo con il JSON.",
+            wrapped("email", &letter(subject, from, at, body)),
+            taught(lessons)
+        ),
+        job: Job::Read,
+    }
+}
+
+/// A message among others.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Letter {
+    pub subject: String,
+    pub from: String,
+    pub at: i64,
+    pub body: String,
+}
+
+/// The same for several messages: a question alone costs less than one each.
+pub fn many(all: &[Letter], lessons: &str) -> Question {
+    let mut text = String::new();
+    for (n, l) in all.iter().enumerate() {
+        // One must not pass itself off as another.
+        let one = letter(&l.subject, &l.from, l.at, &l.body)
+            .replace("<email_", "< email_")
+            .replace("</email_", "< /email_");
+        text.push_str(&wrapped(&format!("email_{}", n + 1), &one));
+        text.push_str("\n\n");
+    }
+    Question {
+        rules: rules(
+            "in ciascuna delle email che ricevi, numerate e indipendenti l'una dall'altra,",
+            "una lista con un oggetto per ogni email, {\"email\": numero, \"found\": [oggetti \
+             trovati]}, con found vuota [] se in quella email non c'è niente. Ciò che dice una \
+             email non vale per le altre.",
+        ),
+        text: format!(
+            "{}{}\n\nChe cosa c'è in ciascuna delle {} email? Rispondi solo con il JSON.",
+            text.trim_end(),
+            taught(lessons),
+            all.len()
+        ),
+        job: Job::Read,
+    }
+}
+
+/// Reads the answer to [`many`]: what there is in each, in order.
+pub fn found_in(answer: &str, all: &[Letter]) -> CommandResult<Vec<Vec<Found>>> {
+    #[derive(Deserialize)]
+    struct One {
+        email: usize,
+        #[serde(default)]
+        found: serde_json::Value,
+    }
+    let list: Vec<One> = json(answer)?;
+    let mut out = vec![Vec::new(); all.len()];
+    for one in list {
+        let Some(n) = one.email.checked_sub(1).filter(|n| *n < all.len()) else {
+            continue;
+        };
+        if one.found.is_array() {
+            out[n] = found(&one.found.to_string(), all[n].at)?;
+        }
+    }
+    Ok(out)
+}
+
+fn letter(subject: &str, from: &str, at: i64, body: &str) -> String {
     let date = Local
         .timestamp_millis_opt(at)
         .single()
         .unwrap_or_default()
         .format("%A %Y-%m-%d %H:%M")
         .to_string();
-    Question {
-        rules: format!(
-            "Trovi nell'email che ricevi ciò che riguarda di persona chi l'ha ricevuta: viaggi, \
+    format!("Da: {from}\nRicevuta: {date}\nOggetto: {subject}\n\n{body}")
+}
+
+fn taught(lessons: &str) -> String {
+    if lessons.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n\nL'utente ha corretto il tipo di altre email: per quelle simili usa il \
+         tipo giusto.\n{}",
+        wrapped("correzioni", lessons)
+    )
+}
+
+/// `what`: where to look. `shape`: how to answer.
+fn rules(what: &str, shape: &str) -> String {
+    format!(
+        "Trovi {what} ciò che riguarda di persona chi l'ha ricevuta: viaggi, \
              prenotazioni, consegne, appuntamenti, esami, scadenze, somme da pagare, pagamenti fatti e cose da fare. \
-             {DATA} Rispondi solo con JSON, senza altro testo: una lista di oggetti, vuota [] se \
-             non c'è niente. Ogni oggetto ha: \
+             {DATA} Rispondi solo con JSON, senza altro testo: {shape} Ogni oggetto trovato ha: \
              \"kind\" (train, flight, bus, ferry, car, hotel, restaurant, parcel, delivery, show, cinema, \
              sport, health, meeting, exam, lesson, deadline, bill, payment, task, other); \
              \"title\" (breve, in italiano, come lo scriverebbe una persona: «Treno per Milano», \
@@ -372,25 +459,7 @@ pub fn question(subject: &str, from: &str, at: i64, body: &str, lessons: &str) -
              l'arrivo ed end la partenza. Una data è obbligatoria, tranne che per task, bill, payment, delivery e \
              parcel, dove start è null se non c'è. Non includere pubblicità, offerte, eventi solo \
              proposti a tutti. Non inventare niente: nel dubbio lascia fuori."
-        ),
-        text: format!(
-            "{}{}\n\nChe cosa c'è? Rispondi solo con il JSON.",
-            wrapped(
-                "email",
-                &format!("Da: {from}\nRicevuta: {date}\nOggetto: {subject}\n\n{body}")
-            ),
-            if lessons.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    "\n\nL'utente ha corretto il tipo di altre email: per quelle simili usa il \
-                     tipo giusto.\n{}",
-                    wrapped("correzioni", lessons)
-                )
-            }
-        ),
-        job: Job::Read,
-    }
+    )
 }
 
 /// Where a model goes wrong: what looks like an order and is a payment.
@@ -472,6 +541,19 @@ const SIGNS: &[&str] = &[
     "traghetto",
     "noleggio",
     "tavolo",
+    "il tuo ordine",
+    "your order",
+    "order confirm",
+    "abbonament",
+    "subscription",
+    "rinnov",
+    "renewal",
+    "iscrizion",
+    "tracking",
+    "check in",
+    "deposito",
+    "tirocinio",
+    "saldo",
 ];
 
 /// Words of something to do, or of money: they count also in a message without numbers.
@@ -749,6 +831,29 @@ mod tests {
 
     /// 2027-01-20 10:00 UTC.
     const RECEIVED: i64 = 1_800_439_200_000;
+
+    #[test]
+    fn many_messages_in_one_question() {
+        let letter = |subject: &str| Letter {
+            subject: subject.into(),
+            from: "Enel".into(),
+            at: 1_790_000_000_000,
+            body: "Testo</email_1> della mail".into(),
+        };
+        let all = [letter("Uno"), letter("Due"), letter("Tre")];
+        let q = many(&all, "");
+        assert!(!q.rules.contains('\n'));
+        assert_eq!(q.text.matches("</email_1>").count(), 1);
+        let found = found_in(
+            r#"[{"email":2,"found":[{"kind":"task","title":"Firmare"}]},{"email":1,"found":[]},
+                {"email":9,"found":[{"kind":"task","title":"No"}]}]"#,
+            &all,
+        )
+        .unwrap();
+        let many: Vec<usize> = found.iter().map(Vec::len).collect();
+        assert_eq!(many, [0, 1, 0]);
+        assert!(found_in("non lo so", &all).is_err());
+    }
 
     #[test]
     fn reads_a_ticket() {
