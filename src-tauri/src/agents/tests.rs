@@ -19,7 +19,7 @@ use crate::state::AppState;
 pub(crate) struct Test {
     _dir: tempfile::TempDir,
     pub(crate) state: Arc<AppState>,
-    engine: Arc<Engine>,
+    pub(crate) engine: Arc<Engine>,
     token: String,
 }
 

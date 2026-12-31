@@ -923,4 +923,41 @@ mod tests {
                 .contains(NO_LINK)
         );
     }
+
+    /// As the app does on a computer, with the program that brings the tools to Claude:
+    /// `FLYMAIL_DATA_DIR` names an empty folder, and `flymail-mcp` is beside the test.
+    #[cfg(desktop)]
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "asks Claude for real"]
+    async fn live_with_tools() {
+        let dir = std::path::PathBuf::from(std::env::var_os("FLYMAIL_DATA_DIR").unwrap());
+        assert!(crate::agents::sidecar().is_file(), "flymail-mcp is missing");
+        let t = Test::new(ProfileSettings::default()).await;
+        let _open = flymail_mcp_server::serve_local(t.engine.clone(), &dir).unwrap();
+        let s = session(&t, Autonomy::Review);
+        let invitation = t.engine.invite(s.clone());
+        let command = Command {
+            text: "Manda una mail a mario.rossi@example.com invitandolo a un meeting su GMeet \
+                domani alle 15 di circa un'ora"
+                .into(),
+            autonomy: Autonomy::Review,
+            before: vec![],
+            section: "posta".into(),
+            threads: vec![],
+        };
+        let question = Question {
+            rules: rules(Autonomy::Review),
+            text: s.about(&command).await.unwrap(),
+            careful: true,
+        };
+        let answer = super::super::claude::work(question, &invitation.token, &s.used)
+            .await
+            .unwrap();
+        let steps = s.steps();
+        let tools: Vec<_> = steps.iter().map(|s| s.tool.as_str()).collect();
+        assert_eq!(tools, ["create_event", "send_message"], "{answer}");
+        assert!(steps.iter().all(|s| s.state == StepState::Waiting));
+        let text = steps[1].details.text.as_deref().unwrap();
+        assert!(text.contains(NO_LINK), "{text}");
+    }
 }

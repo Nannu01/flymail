@@ -286,6 +286,12 @@ Decisa dall'utente il 2026-12-25, avviata con il suo via libera il 26. Telefono 
 - Le correzioni di categoria e di spam insegnano, si vedono e si tolgono nelle impostazioni, e si annullano.
 - Nuove: disiscrizione dalle liste, *Segna tutte come lette*, avviso se nessuno risponde, *Duplica* per gli eventi.
 
+**0.13.0** (2026-12-31), richieste dell'utente e quattro funzioni scelte insieme
+- Claude Code non rispondeva su un altro Mac: con `verbose` attivo la risposta ha un'altra forma, e le versioni più vecchie non conoscono `--safe-mode`. Ora si leggono tutte e gli errori dicono che cosa è successo. Il caso esatto di quel Mac è da confermare.
+- Comandi all'AI con tre livelli di autonomia, provati con Claude vero su dati finti (evento con Meet e invito in 7 secondi). Gemini Nano nei comandi non è provato: sull'emulatore non c'è.
+- Eventi nelle mail, risposte pronte, traduzione, punto della giornata.
+- Impostazioni uguali ovunque, lettore e composizione rivisti, sfondi, toni e animazioni.
+
 ### Limiti noti della 0.8.0
 
 - Tra i dispositivi non passano password, token, invii programmati e agenti: ogni account va collegato una volta su ognuno.
@@ -315,3 +321,4 @@ Decisa dall'utente il 2026-12-25, avviata con il suo via libera il 26. Telefono 
 | 2026-12-28 | 8 | 0.10.0: avvisi con avatar e colore dell'account, copia e link nei messaggi, impostazioni e barre che non allargano la pagina, novità delle versioni. |
 | 2026-12-31 | 8 | 0.11.0: orari degli eventi su più giorni, l'app impara dalle correzioni, disiscrizione, tutto letto, avviso se nessuno risponde, duplica evento. |
 | 2026-12-31 | 8 | 0.12.0: riassunti e scrittura con l'AI, calendario del telefono rifatto, finestra di disiscrizione, clessidra accanto a Invia, testi non più tagliati. Gemini Nano da provare sul telefono vero. |
+| 2026-12-31 | 8 | 0.13.0: comandi all'AI da `Mod K`, eventi nelle mail, risposta di Claude Code letta in ogni forma, impostazioni uguali su ogni piattaforma, sfondi e tono delle finestre, un clic per chiudere un evento. |

@@ -6,7 +6,7 @@ Client di posta, calendario e contatti per macOS, Windows e Android, con più ac
 - **Posta**: casella unificata, categorie (Persone, Comunicazioni, Notifiche, Newsletter), ricerca immediata, gesti, «Ricorda dopo», firme e modelli, annulla invio.
 - **Calendario e contatti**: Google, CalDAV e CardDAV, inviti dalla posta, Google Meet.
 - **Dispositivi**: preferenze, firme, modelli e promemoria uguali su computer e telefono, cifrati, attraverso un tuo account.
-- **Riservatezza**: tutto resta sui tuoi dispositivi, in un database cifrato; password e token solo nel Portachiavi (Windows: Gestione credenziali; Android: Keystore). Nessun server nostro, nessuna telemetria. L'aiuto dell'AI sul telefono usa il modello del telefono; sul computer manda a Claude il messaggio, solo dopo il tuo permesso e quando premi un pulsante. Immagini remote e tracciatori sono bloccati.
+- **Riservatezza**: tutto resta sui tuoi dispositivi, in un database cifrato; password e token solo nel Portachiavi (Windows: Gestione credenziali; Android: Keystore). Nessun server nostro, nessuna telemetria. L'aiuto dell'AI sul telefono usa il modello del telefono; sul computer manda a Claude i testi che servono, solo dopo il tuo permesso e quando lo chiedi tu. Immagini remote e tracciatori sono bloccati.
 
 ## Installare
 

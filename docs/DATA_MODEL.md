@@ -722,6 +722,8 @@ La categoria è calcolata **all'arrivo** del messaggio (nella stessa transazione
 
 **In attesa di risposta** (migrazione 0010): `follow_ups` (account, `Message-ID`, scadenza) contiene le richieste dei messaggi partiti che non sono ancora fra quelli sincronizzati; poi diventano una riga di `snoozes` con `waiting_reply = 1`. Passano da un dispositivo all'altro come `waiting/<account>/<Message-ID>`, accanto a `snooze/…`.
 
+**Eventi trovati nei messaggi** (migrazione 0011): `message_events` (messaggio, elenco in JSON con lo stato di ogni evento: nuovo, nel calendario, scartato; quando si è guardato). Un elenco vuoto vuol dire «guardato, non c'è niente», così non si chiede di nuovo. Segue il messaggio quando si cancella; non passa da un dispositivo all'altro.
+
 ### 3.12 Dispositivi (migrazione 0008)
 
 ```sql

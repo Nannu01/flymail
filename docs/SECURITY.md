@@ -221,14 +221,34 @@ Testo breve mostrato nella schermata del livello completo: vedi §5.3.
 
 ### 5.7 Aiuto dell'AI
 
-*Riassumi* e *Scrivi con AI* sono un'altra cosa rispetto agli agenti: è Flymail che chiede, e il modello risponde solo con del testo.
+Riassunti, traduzioni, risposte pronte, testi, eventi nelle mail e punto della giornata sono un'altra cosa rispetto agli agenti: è Flymail che chiede, e il modello risponde solo con del testo. I comandi, che invece agiscono, sono in §5.8.
 
-- **Sul computer** risponde Claude, attraverso Claude Code dell'utente. È l'unico caso in cui il contenuto di un messaggio esce verso un servizio che non è il suo server di posta: va ad Anthropic, con l'account dell'utente. Serve un permesso esplicito (`ai.claude`, spento di norma), controllato nel backend, e ogni richiesta parte da un pulsante premuto.
+- **Sul computer** risponde Claude, attraverso Claude Code dell'utente. È l'unico caso in cui il contenuto di un messaggio esce verso un servizio che non è il suo server di posta: va ad Anthropic, con l'account dell'utente. Serve un permesso esplicito (`ai.claude`, spento di norma), controllato nel backend. Ogni richiesta parte da un pulsante premuto, tranne la ricerca di eventi nelle mail nuove, che parte da sola solo se l'utente la sceglie in *Impostazioni → AI*.
 - **Sul telefono** risponde Gemini Nano, dentro Android. Il testo non esce. La libreria di Google manderebbe statistiche d'uso: il manifest le toglie la destinazione (`CctBackendFactory`), quindi non partono.
 - **Niente strumenti**: Claude Code parte con `--tools ""`, `--safe-mode`, `--strict-mcp-config` e `--no-session-persistence`, dalla cartella temporanea del sistema. Un messaggio malevolo può al massimo falsare il testo della risposta, non leggere file né agire.
 - **Delimitazione** come in §5.6. Il testo passa da stdin, mai dagli argomenti del processo.
 - **La risposta è testo**: non diventa mai HTML, i link non sono cliccabili, e una proposta entra nella bozza solo se l'utente la accetta. Niente viene inviato da sé.
-- I riassunti non si salvano nel database.
+- **Gli eventi trovati** si controllano prima di mostrarli (tipo, date, durata, lunghezza dei testi) e diventano eventi senza invitati: nessuno riceve niente. Con l'aggiunta automatica un messaggio malevolo può al massimo mettere un impegno falso nel calendario, con un avviso e un pulsante per toglierlo.
+- Riassunti, traduzioni e risposte non si salvano nel database; gli eventi trovati sì (`message_events`), cifrati come il resto.
+
+### 5.8 Comandi all'AI
+
+Qui il modello usa gli strumenti degli agenti, quindi un messaggio malevolo potrebbe provare a dirigerlo. Le difese non dipendono da ciò che il modello risponde:
+
+- **Chi decide è Flymail**. Leggere avviene subito; ogni modifica passa da `Session`, che secondo il livello la esegue o la mette in un riepilogo:
+
+| Livello | Senza chiedere | Aspetta un clic |
+|---|---|---|
+| **Mostrami prima** (predefinito) | solo leggere | ogni modifica |
+| **Chiedi per le cose delicate** | ciò che si annulla e resta qui, fino a 50 conversazioni | invii, inviti, eliminazioni, gruppi più grandi |
+| **Fai tutto subito** | tutto il resto | eliminare per sempre |
+
+- Il riepilogo mostra destinatari, testo, data e invitati **veri**, letti dalla richiesta e non dalle parole del modello; parte ciò che si è visto.
+- **Un token per comando**: nasce con la richiesta, muore con lei, non dà accesso ad altro e non compare negli argomenti dei processi. Claude Code riceve solo gli strumenti di Flymail (`--tools ""`, `--strict-mcp-config`, `--allowedTools mcp__flymail`).
+- **Delimitazione** dei contenuti come in §5.6 e regola esplicita: solo le parole dell'utente sono ordini.
+- Ogni modifica finisce nel **registro** degli agenti come *AI di Flymail*, con l'annullamento dove è possibile.
+- Nella risposta sono cliccabili solo conversazioni ed eventi; un indirizzo web resta testo.
+- **Rischio accettato**: con *Fai tutto subito* un messaggio letto durante un comando può, se inganna il modello, far partire un invio. Il livello lo dice e non è quello predefinito.
 
 ---
 

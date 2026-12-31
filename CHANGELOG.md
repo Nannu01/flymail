@@ -8,6 +8,40 @@ Un punto che riguarda solo alcune piattaforme comincia con il loro nome in grass
 punti: **Android**, **Mac**, **Windows**, **Mac e Windows**.
 -->
 
+## 0.13.0 — 2026-12-31
+
+### Novità
+
+- Chiedi all'AI: scrivi con parole tue che cosa vuoi sapere o far fare su posta, calendario e contatti. Per esempio «invita Mario a una videochiamata domani alle 15 e mandagli il link»: prepara l'evento con Google Meet e il messaggio.
+- **Mac e Windows**: si apre dal menu dei comandi (⌘K o Ctrl K) oppure con ⌘J o Ctrl J.
+- **Android**: si apre dal pulsante sopra Scrivi. Le richieste con molti passaggi riescono meglio sul computer.
+- Scegli quanta autonomia ha l'AI: ti mostra tutto prima, chiede solo per le cose delicate oppure fa tutto subito. Per eliminare per sempre chiede comunque. Si cambia anche nel pannello, richiesta per richiesta.
+- Eventi nei messaggi: l'AI riconosce viaggi, alberghi, consegne, visite, esami e altro, e li mostra in una carta pronta per il calendario. In Impostazioni → AI scegli se cercarli tu, farteli proporre o aggiungerli da soli.
+- Risposte pronte: tre proposte brevi sotto l'ultimo messaggio.
+- Traduci: è nel menu accanto a Riassumi.
+- Il punto della giornata, nella Home: ciò che conta tra messaggi e impegni.
+- Sfondi nuovi, tra cui Nebulosa, Oceano, Bosco, Dune, Montagne e Prisma. In Impostazioni → Home scegli anche il tono delle finestre, che riprende i colori dello sfondo.
+
+### Migliorie
+
+- L'AI ha una sua sfumatura, la stessa in tutta l'app. In Impostazioni → Aspetto ne scegli una per il tema chiaro e una per quello scuro.
+- Le impostazioni hanno le stesse sezioni, nello stesso ordine, su ogni piattaforma. L'AI è accanto agli agenti, la ricerca è in cima e ciò che vale solo per un dispositivo sta in Specifiche del dispositivo.
+- La finestra Disiscriviti è rossa e ridisegnata.
+- Gli sfondi sono più intensi, e l'app ha più movimento: cambio di sezione, Home, pulsanti.
+- Nella posta in arrivo anche Tutti e Da leggere hanno un'icona.
+- **Mac e Windows**: nella composizione i riquadri in basso hanno lo stesso aspetto e se ne apre uno alla volta. Allega ha il suo, con l'elenco dei file, e il numero degli allegati è sulla graffetta.
+- **Android**: aperto un messaggio, in alto ci sono le stesse azioni del computer e in basso Rispondi, Rispondi a tutti e Inoltra.
+
+### Cambiamenti
+
+- «Allegati», nella posta in arrivo, ora si chiama «Con allegati».
+- Le impostazioni dell'AI non sono più in Generale ma nella sezione AI.
+
+### Correzioni
+
+- **Mac e Windows**: Riassumi e Scrivi con AI non rispondevano con alcune versioni o impostazioni di Claude Code. Se qualcosa non va, ora leggi il motivo, e in Impostazioni → AI puoi provare il collegamento.
+- **Mac e Windows**: nel calendario basta un clic fuori da un evento per chiuderlo, e un doppio clic non ne crea più uno nuovo lì sotto.
+
 ## 0.12.0 — 2026-12-31
 
 ### Novità

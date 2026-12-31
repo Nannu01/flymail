@@ -296,11 +296,14 @@ Riassunto (dettagli in [MCP.md](MCP.md) e [SECURITY.md](SECURITY.md#5-server-mcp
 
 ### 4.11 Aiuto dell'AI
 
-`src-tauri/src/ai/` prepara le richieste e sceglie il motore; `src/features/ai/` ha i due riquadri. Regole di sicurezza in [SECURITY.md §5.7](SECURITY.md#57-aiuto-dellai).
+`src-tauri/src/ai/` prepara le richieste e sceglie il motore; `src/features/ai/` ha i riquadri e il pannello dei comandi. Regole di sicurezza in [SECURITY.md §5.7](SECURITY.md#57-aiuto-dellai) e [§5.8](SECURITY.md#58-comandi-allai).
 
-- **Computer** (`claude.rs`): avvia `claude -p` con l'installazione e l'accesso dell'utente. Haiku per i riassunti, Sonnet per scrivere. Se manca o non è collegato, il riquadro dice che cosa fare.
+- **Computer** (`claude.rs`): avvia `claude -p` con l'installazione e l'accesso dell'utente. Haiku per i riassunti, Sonnet per scrivere e per i comandi. La risposta si legge in tutte le forme in cui la dà (oggetto, elenco di eventi con `verbose` attivo, righe) e un'opzione che la versione installata non conosce si toglie e si riprova. Se manca, non è collegato o non risponde, il riquadro dice che cosa è successo; *Prova il collegamento* nelle impostazioni lo verifica da capo a fondo.
 - **Android** (`nano.rs`, `Ai.kt`): Gemini Nano con la Prompt API di ML Kit. Se il modello è da scaricare lo si chiede all'utente. Un testo troppo lungo perde la parte centrale. Funziona solo con l'app in primo piano.
-- **Perché non MCP**: con MCP è il client (Claude) a chiamare Flymail. Il verso opposto, *sampling*, è deprecato nella specifica del 2026-07-28.
+- **Comandi** (`assistant.rs`): sul computer Claude Code riceve gli strumenti del server MCP di Flymail (§4.10) attraverso `flymail-mcp` e un token che vale solo per quel comando (`Engine::invite`); sul telefono, e dove il programma manca, il modello chiede uno strumento alla volta in JSON e Flymail gli rimanda il risultato. In entrambi i casi è `Session` a decidere se una modifica parte o aspetta l'utente. Un link di Google Meet non esiste finché l'evento non è creato: nel testo sta un segnaposto, sostituito prima dell'invio, e senza link il messaggio non parte.
+- **Eventi nelle mail** (`events.rs`, `finder.rs`): un controllo locale sulle parole dice se vale la pena cercare; poi il modello risponde in JSON, con il testo e, sul computer, i PDF fino a 3 MB. Date impossibili o fuori periodo si scartano. L'esito resta in `message_events`. Se l'utente vuole che lo faccia da sola, la ricerca parte all'arrivo della posta, al massimo 60 volte per avvio.
+- **Traduzione, risposte pronte, punto della giornata** (`day.rs`, `mod.rs`): domande e risposte di solo testo.
+- **MCP e riassunti**: per riassumere e scrivere MCP non serve, perché è Flymail a chiedere; serve ai comandi, dove il modello deve poter cercare e agire.
 
 ### 4.12 App Tauri e frontend
 
@@ -480,3 +483,6 @@ Il dataset sintetico è in `crates/store/src/synthetic.rs` (feature `synthetic`:
 - 2026-12-31 — Disiscriversi non tocca i messaggi già ricevuti e non blocca il mittente — chi vuole toglierli ha già *Cestina* e *Segnala come spam*, e una richiesta riuscita non prova che il mittente la rispetti.
 - 2026-12-31 — Aiuto dell'AI: Claude Code sul computer e il modello del telefono su Android, su scelta dell'utente — nessuna chiave da gestire e nessun nostro server. Il modello di Apple funzionava ma è stato scartato dall'utente.
 - 2026-12-31 — Android: Settimana mostra tre giorni che scorrono e Mese ha l'elenco sotto — sette colonne in 360 px non lasciano leggere né toccare.
+- 2026-12-31 — Comandi all'AI con tre livelli di autonomia, scelti nelle impostazioni e nel pannello — scelta dell'utente. Il predefinito mostra tutto prima di agire, perché un comando può leggere testi scritti da altri.
+- 2026-12-31 — Comandi con gli strumenti MCP già esistenti invece di strumenti nuovi — stessi controlli, stesse descrizioni e lo stesso registro degli agenti.
+- 2026-12-31 — Tre sfumature per l'AI (Aurora, Nebulosa, Notte), una per tema — scelta dell'utente; nel menu dei comandi è l'unico colore ammesso.
