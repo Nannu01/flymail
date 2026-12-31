@@ -1,7 +1,13 @@
 /** UI state of the calendar. Data lives in `data.ts`. */
 import { create } from "zustand";
 
-import type { Attendee_Serialize, CalendarView, Occurrence_Serialize, Scope } from "@/lib/bindings";
+import type {
+  Attendee_Serialize,
+  CalendarView,
+  EventFields_Serialize,
+  Occurrence_Serialize,
+  Scope,
+} from "@/lib/bindings";
 
 import { stepOf } from "./navigate";
 import { startOfDay } from "./time";
@@ -18,6 +24,8 @@ export type EditorTarget =
       allDay: boolean;
       summary?: string;
       attendees?: Attendee_Serialize[];
+      /** Everything about it, from the event it is a copy of. */
+      copy?: { fields: EventFields_Serialize; calendar: number };
     };
 
 /** A question before a change: which occurrences of a repeating event, or just a yes. */

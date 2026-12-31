@@ -79,6 +79,7 @@ export function EventEditor({ target }: { target: EditorTarget }) {
   const fallback = useDefaultCalendar();
   const initial = useMemo((): EventFields_Serialize | null => {
     if (target.kind === "event") return data ? data.fields : null;
+    if (target.copy) return target.copy.fields;
     return {
       ...emptyFields(target.start, target.end, target.allDay),
       summary: target.summary ?? "",
@@ -97,7 +98,11 @@ export function EventEditor({ target }: { target: EditorTarget }) {
           // A saved event may come back from the server while it is open: the form keeps its own.
           initial={initial}
           target={target.kind === "event" ? target : null}
-          calendar={data?.calendarId ?? fallback!.id}
+          calendar={
+            data?.calendarId ??
+            (target.kind === "new" ? target.copy?.calendar : undefined) ??
+            fallback!.id
+          }
         />
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">

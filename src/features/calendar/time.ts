@@ -304,6 +304,38 @@ export function edgeTimes(e: Span, from: Date, to: Date): { start: string; end: 
   return { start, end: start ? timeText(e.end) : untilTime(e.end).toLowerCase() };
 }
 
+/** When something else takes place, next to an event on the days of `when`. */
+export function conflictTime(e: Span, when: Span): string {
+  if (e.allDay) return "tutto il giorno";
+  const day = daysOf(when)[0];
+  // It may have started days before: then what matters is when it ends.
+  return e.start < day.getTime() ? dayTimeText(e, day).toLowerCase() : timeText(e.start);
+}
+
+/** What the day has next: not a trip that has been going on since yesterday. */
+export function nextUp<T extends Span & { status: string }>(
+  events: T[],
+  now: number,
+): T | undefined {
+  const timed = events.filter((e) => !e.allDay && e.status !== "cancelled" && e.end > now);
+  return timed.find((e) => e.start > now || !crossesDays(e)) ?? timed[0];
+}
+
+/** The video call to join now: the one that starts last among those begun or about to. */
+export function callNow<T extends Span & { status: string; conferenceUrl: string | null }>(
+  events: T[],
+  now: number,
+): T | undefined {
+  return events.findLast(
+    (e) =>
+      e.conferenceUrl &&
+      !e.allDay &&
+      e.status !== "cancelled" &&
+      e.end > now &&
+      e.start - now < 15 * MINUTE,
+  );
+}
+
 /** When an event takes place, in full. */
 export function whenText(e: Span, now = new Date()): string {
   const [first, last] = daysOf(e);

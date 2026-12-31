@@ -129,7 +129,13 @@ export function EventBlock({
       <span
         className={cn(
           "min-w-0 pr-1.5 leading-4 font-medium phone:@max-[5rem]:pr-0.5 phone:@max-[5rem]:text-[10px] phone:@max-[5rem]:leading-3.5",
-          small ? "truncate" : "line-clamp-2 break-words phone:@max-[5rem]:line-clamp-4",
+          small
+            ? "truncate"
+            : // Two lines and the time need 56 pixels.
+              cn(
+                "break-words phone:@max-[5rem]:line-clamp-4",
+                height < 56 ? "line-clamp-1" : "line-clamp-2",
+              ),
         )}
       >
         {e.summary || "Senza titolo"}

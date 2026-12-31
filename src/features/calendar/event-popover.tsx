@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Check,
   CircleHelp,
+  Copy,
   Mail,
   MapPin,
   Pencil,
@@ -19,6 +20,7 @@ import { SenderAvatar } from "@/components/mail/sender-avatar";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { startCompose } from "@/features/compose/store";
+import { useMail } from "@/features/mail/store";
 import { personOf } from "@/features/mail/types";
 import type { Answer, EventDetail_Serialize } from "@/lib/bindings";
 import { openExternal } from "@/lib/tauri";
@@ -27,10 +29,12 @@ import { cn } from "@/lib/utils";
 import {
   plainNotes,
   useCalendarActions,
+  useDefaultCalendar,
   useEventDetail,
   type Calendar,
   type Occurrence,
 } from "./data";
+import { copyOf } from "./fields";
 import { ruleText } from "./rule";
 import { useCalendar } from "./store";
 import { reminderText, whenText, whenTextOn } from "./time";
@@ -178,6 +182,9 @@ function Details({
   const actions = useCalendarActions();
   const setOpen = useCalendar((s) => s.setOpen);
   const edit = useCalendar((s) => s.edit);
+  const startNew = useCalendar((s) => s.startNew);
+  const fallback = useDefaultCalendar();
+  const target = calendar && !calendar.readOnly ? calendar : fallback;
   const fields = data?.fields;
   const rule = fields ? ruleText(fields.recurrence, fields.when.start, fields.when.allDay) : "";
   const notes = fields ? plainNotes(fields.description) : "";
@@ -229,6 +236,26 @@ function Details({
               onClick={() => edit({ kind: "event", id: event.id, at: event.at })}
             >
               <Pencil />
+            </Button>
+          )}
+          {fields && target && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Duplica"
+              title="Duplica"
+              onClick={() => {
+                const { start, end, allDay } = fields.when;
+                const copy = {
+                  fields: copyOf(fields, event.editable, calendar?.account?.email),
+                  calendar: target.id,
+                };
+                // From the Home too: the editor is in the calendar.
+                useMail.getState().setSection("calendar");
+                startNew({ start, end, allDay, copy });
+              }}
+            >
+              <Copy />
             </Button>
           )}
           {!calendar?.readOnly && (

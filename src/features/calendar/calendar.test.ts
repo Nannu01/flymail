@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { agendaDays } from "./agenda";
+import { copyOf } from "./fields";
 import { stepOf } from "./navigate";
 import { parseRule, ruleText, writeRule } from "./rule";
 import { wheelSteps } from "./wheel";
 import {
   addMonths,
   atMinutes,
+  callNow,
+  conflictTime,
   DAY,
   dayTimeText,
   daysOf,
@@ -16,6 +19,7 @@ import {
   layoutBars,
   layoutDay,
   monthWeeks,
+  nextUp,
   reminderText,
   startOfWeek,
   toFields,
@@ -131,6 +135,63 @@ describe("events past midnight", () => {
       "Iniziato ieri alle 23:00",
     ]);
     expect(whenTextOn(night, d(2), now)).toEqual(["Ieri, 23:00–02:00", ""]);
+  });
+});
+
+describe("what is on now", () => {
+  const at = (h: number, m = 0, d = 3) => new Date(2026, 2, d, h, m).getTime();
+  const make = (start: number, end: number, conferenceUrl: string | null = null) => ({
+    ...event(start, end),
+    status: "confirmed",
+    conferenceUrl,
+  });
+  const trip = make(at(14, 0, 2), at(10, 0, 5));
+  const lesson = make(at(10), at(12));
+  const call = make(at(11), at(11, 30), "https://meet/a");
+  const late = make(at(11, 25), at(12), "https://meet/b");
+
+  it("does not let a trip of days hide what comes next", () => {
+    expect(nextUp([trip, lesson, call], at(9))).toBe(lesson);
+    expect(nextUp([trip, lesson, call], at(10, 30))).toBe(lesson);
+    expect(nextUp([trip], at(9))).toBe(trip);
+    expect(nextUp([{ ...lesson, status: "cancelled" }, call], at(9))).toBe(call);
+  });
+
+  it("offers the video call even while something else goes on", () => {
+    const all = [trip, lesson, call, late];
+    expect(callNow(all, at(10, 40))).toBeUndefined();
+    expect(callNow(all, at(10, 50))).toBe(call);
+    // Two at once: the one about to begin.
+    expect(callNow(all, at(11, 15))).toBe(late);
+    expect(callNow(all, at(12, 5))).toBeUndefined();
+    expect(callNow([{ ...call, status: "cancelled" }], at(11))).toBeUndefined();
+  });
+
+  it("says until when something that started before takes the time of an invitation", () => {
+    const invite = event(at(9, 0, 5), at(11, 0, 5));
+    expect(conflictTime(trip, invite)).toBe("fino alle 10:00");
+    expect(conflictTime(trip, event(at(9), at(10)))).toBe("tutto il giorno");
+    expect(conflictTime(lesson, event(at(11), at(12)))).toBe("10:00");
+  });
+});
+
+describe("a copy of an event", () => {
+  const guest = (email: string, answer: string) => ({ email, name: null, answer });
+  const fields = {
+    summary: "Riunione",
+    recurrence: ["RRULE:FREQ=WEEKLY"],
+    attendees: [guest("Io@x.it", "accepted"), guest("anna@x.it", "declined")],
+  } as unknown as Parameters<typeof copyOf>[0];
+
+  it("happens once and asks everybody again", () => {
+    const copy = copyOf(fields, true, "io@x.it");
+    expect(copy.recurrence).toEqual([]);
+    expect(copy.attendees).toEqual([guest("anna@x.it", "needsAction")]);
+    expect(fields.recurrence).toHaveLength(1);
+  });
+
+  it("invites nobody if the event is of somebody else", () => {
+    expect(copyOf(fields, false, "io@x.it").attendees).toEqual([]);
   });
 });
 

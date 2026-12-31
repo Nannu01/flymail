@@ -27,6 +27,26 @@ export function emptyFields(start: number, end: number, allDay = false): EventFi
   };
 }
 
+/**
+ * What a copy of an event starts from: once, even if the event repeats, and with nobody having
+ * answered yet. The guests stay only if the event is the user's (`own`).
+ */
+export function copyOf(
+  fields: EventFields_Serialize,
+  own: boolean,
+  me: string | undefined,
+): EventFields_Serialize {
+  return {
+    ...fields,
+    recurrence: [],
+    attendees: own
+      ? fields.attendees
+          .filter((a) => a.email.toLowerCase() !== me?.toLowerCase())
+          .map((a) => ({ ...a, answer: "needsAction" }))
+      : [],
+  };
+}
+
 export function callName(url: string): string {
   const host = URL.parse(url)?.hostname ?? "";
   if (host === "meet.google.com") return "Google Meet";

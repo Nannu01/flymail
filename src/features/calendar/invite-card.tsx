@@ -29,7 +29,7 @@ import { AnswerButtons } from "./event-popover";
 import { useNow } from "./now";
 import { ruleText } from "./rule";
 import { useCalendar } from "./store";
-import { daysOf, monthOnly, timeText, whenText } from "./time";
+import { conflictTime, daysOf, monthOnly, whenText } from "./time";
 
 const TITLES: Record<Invite_Serialize["kind"], string> = {
   request: "Invito",
@@ -167,7 +167,7 @@ function Card({
               Alla stessa ora hai{" "}
               {invite.conflicts
                 .slice(0, 2)
-                .map((c) => `«${c.summary || "Senza titolo"}» (${timeText(c.start)})`)
+                .map((c) => `«${c.summary || "Senza titolo"}» (${conflictTime(c, fields.when)})`)
                 .join(" e ")}
               {invite.conflicts.length > 2 && ` e altri ${invite.conflicts.length - 2}`}.
             </span>
