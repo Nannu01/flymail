@@ -26,12 +26,13 @@ import {
 } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { ThreadAction } from "@/lib/bindings";
+import { Choice } from "@/features/settings/choice";
+import type { CategoryScope, ThreadAction } from "@/lib/bindings";
 import { api } from "@/lib/tauri";
 
 import { useMailActions } from "./actions";
-import { CATEGORY_INFO, CATEGORY_ORDER } from "./categories";
-import { findThread, invalidateMail, mailKeys, useAccounts, useUserLabels } from "./data";
+import { CATEGORY_INFO, CATEGORY_ORDER, SCOPES } from "./categories";
+import { findThread, mailKeys, useAccounts, useUserLabels } from "./data";
 import { listController } from "./list-controller";
 import { snoozeChoices, snoozeWhen } from "./snooze";
 import { useMail, type Picker } from "./store";
@@ -149,8 +150,49 @@ function SnoozeChoices({ threads, close }: { threads: number[]; close: () => voi
   );
 }
 
+/** The category, and whether it holds for the next messages too. */
+function CategoryChoices({ threads, close }: { threads: number[]; close: () => void }) {
+  const actions = useMailActions();
+  const [scope, setScope] = useState<CategoryScope>("similar");
+  return (
+    <>
+      <Command>
+        <CommandInput placeholder="Categoria" />
+        <CommandList>
+          <CommandGroup>
+            {CATEGORY_ORDER.map((c) => {
+              const { label, icon: Icon, tone } = CATEGORY_INFO[c];
+              return (
+                <CommandItem
+                  key={c}
+                  value={label}
+                  onSelect={() => {
+                    close();
+                    void actions.categorize(threads, c, scope);
+                  }}
+                >
+                  <Icon className={tone} strokeWidth={1.75} /> {label}
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+        </CommandList>
+      </Command>
+      <div className="flex items-center gap-2 border-t px-3 py-2.5">
+        <span className="text-sm text-muted-foreground">Vale per</span>
+        <Choice
+          label="Vale per"
+          className="h-8 min-w-0 flex-1"
+          value={scope}
+          options={SCOPES.map((s) => ({ value: s.scope, label: s.label }))}
+          onChange={setScope}
+        />
+      </div>
+    </>
+  );
+}
+
 function Choices({ picker, close }: { picker: Picker; close: () => void }) {
-  const client = useQueryClient();
   const actions = useMailActions();
   const { threads } = picker;
   const { accountId, folders, kind } = useScope(picker);
@@ -166,38 +208,7 @@ function Choices({ picker, close }: { picker: Picker; close: () => void }) {
   };
 
   if (kind === "snooze") return <SnoozeChoices threads={threads} close={close} />;
-  if (kind === "category") {
-    return (
-      <Command>
-        <CommandInput placeholder="Categoria" />
-        <CommandList>
-          <CommandGroup>
-            {CATEGORY_ORDER.map((c) => {
-              const { label, icon: Icon, tone } = CATEGORY_INFO[c];
-              return (
-                <CommandItem
-                  key={c}
-                  value={label}
-                  onSelect={async () => {
-                    close();
-                    try {
-                      for (const id of threads) await api.mail.setThreadCategory(id, c, "message");
-                      toast.success(`Spostato in ${label}`);
-                    } catch {
-                      toast.error("Non è stato possibile cambiare la categoria");
-                    }
-                    invalidateMail(client);
-                  }}
-                >
-                  <Icon className={tone} strokeWidth={1.75} /> {label}
-                </CommandItem>
-              );
-            })}
-          </CommandGroup>
-        </CommandList>
-      </Command>
-    );
-  }
+  if (kind === "category") return <CategoryChoices threads={threads} close={close} />;
 
   const count = new Map(used.map((u) => [u.label, u.threads]));
   return (

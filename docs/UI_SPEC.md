@@ -181,7 +181,7 @@ La posta in arrivo (unificata o di un account) può essere divisa in **categorie
 - **A schede**: chip in cima alla lista (*Tutte · Persone · Comunicazioni · Notifiche · Newsletter*) che filtrano.
 - **Classica**: lista cronologica unica, con la categoria come piccolo badge.
 
-**Correggere una categoria**: clic destro o trascinamento su una sezione → *Sposta in Newsletter* → "Solo questo messaggio" o "Sempre per questo mittente / dominio". Le regole si vedono e si modificano in *Impostazioni → Posta in arrivo → Regole*.
+**Correggere una categoria**: clic destro o trascinamento su una sezione → *Newsletter* → "Questo e i prossimi simili", "Solo questo messaggio" o "Sempre per questo mittente / dominio". *Cambia categoria…*, i gesti e `Mod K` partono da "Questo e i prossimi simili". Regole e correzioni imparate si vedono e si tolgono in *Impostazioni → Posta in arrivo*. Passando sulla categoria di un messaggio aperto si legge perché è lì.
 
 ### 4.3 Azioni di scorrimento (swipe)
 
@@ -369,7 +369,7 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 | **Aspetto** | tema (Sistema/Chiaro/Scuro), colore d'accento, densità (comoda/compatta), dimensione del testo (90–125%), righe di anteprima (0–2), mostra avatar, mostra chip allegati, indicatore account (striscia/puntino/anello/nessuno), posizione del pannello di lettura, barra laterale compressa di default, riduci animazioni |
 | **Account** | per ogni account: **che cosa usare** (posta, calendari, contatti), **nome**, **icona**, **colore**, connessione e modalità legacy, diagnostica; ordine degli account. Firme e notifiche per account sono nelle loro sezioni |
 | **Home** | disposizione, riquadri e loro ordine, categorie in *Da leggere*, riquadri vuoti, lunghezza, sfondo chiaro e scuro |
-| **Posta in arrivo** | Smart Inbox (a sezioni / a schede / classica), messaggi per sezione, gruppo "Lette", **regole mittente/dominio → categoria**, ordine dei messaggi nella conversazione, quando segnare come letto (subito / dopo N secondi / mai), cosa aprire dopo archivia/cestina (successivo / precedente / torna alla lista) |
+| **Posta in arrivo** | Smart Inbox (a sezioni / a schede / classica), messaggi per sezione, gruppo "Lette", **regole mittente/dominio → categoria**, **ciò che ha imparato dalle correzioni**, ordine dei messaggi nella conversazione, quando segnare come letto (subito / dopo N secondi / mai), cosa aprire dopo archivia/cestina (successivo / precedente / torna alla lista) |
 | **Gesti** | le 4 azioni di swipe con anteprima animata, sensibilità, swipe col trascinamento del mouse |
 | **Composizione** | apertura (popup / schermo intero), ritardo "annulla invio" (0–60 s), risposta predefinita (rispondi / rispondi a tutti: scambia i pulsanti e i tasti `r` e `a`), avvisi destinatari esterni, promemoria "hai citato un allegato ma non c'è" |
 | **Firme** | libreria e assegnazione per account |

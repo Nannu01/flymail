@@ -49,6 +49,7 @@ export const mailKeys = {
   counts: (folderIds: number[]) => ["mail", "threads", "counts", folderIds] as const,
   search: (query: string) => ["mail", "threads", "search", query] as const,
   rules: ["mail", "rules"] as const,
+  lessons: ["mail", "lessons"] as const,
   imagesAllowed: ["mail", "images-allowed"] as const,
   snoozed: ["mail", "threads", "snoozed"] as const,
   thread: (id: number) => ["mail", "thread", id] as const,
@@ -337,6 +338,11 @@ export function useCategoryCounts(folder: Folder | undefined) {
 
 export function useCategoryRules() {
   return useQuery({ queryKey: mailKeys.rules, queryFn: api.mail.categoryRules });
+}
+
+/** What the app has learned from the user's corrections. */
+export function useLessons() {
+  return useQuery({ queryKey: mailKeys.lessons, queryFn: api.mail.lessons });
 }
 
 export function useThreadDetail(id: number | null) {

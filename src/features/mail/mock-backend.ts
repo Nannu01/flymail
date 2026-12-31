@@ -7,6 +7,7 @@ import type {
   Category,
   CategoryCount,
   CategoryRule,
+  Lessons,
   CategoryScope,
   Cursor,
   FilePreview,
@@ -51,6 +52,10 @@ type MockState = {
 
 let state: MockState | null = null;
 const rules: CategoryRule[] = [];
+const lessons: Lessons = {
+  categories: [],
+  spam: [{ sender: "vincite@premi-online.example", spam: true }],
+};
 
 function accountNumber(id: string): number {
   return FAKE_ACCOUNTS.findIndex((a) => a.id === id) + 1;
@@ -414,11 +419,21 @@ export const mockMail = {
     const domain = sender.split("@")[1] ?? "";
     const matches = (t: FakeThread) => {
       const from = t.participants[0]!.email;
-      if (scope === "message") return t.id === id;
+      if (scope === "message" || scope === "similar") return t.id === id;
       if (scope === "sender") return from === sender;
       return from.endsWith(`@${domain}`);
     };
-    if (scope !== "message") {
+    if (scope === "similar") {
+      const subject =
+        target.subject
+          .toLowerCase()
+          .match(/\p{L}{4,}/gu)
+          ?.join(" ") ?? "";
+      lessons.categories = lessons.categories.filter(
+        (l) => l.sender !== sender || l.subject !== subject,
+      );
+      lessons.categories.unshift({ id: Date.now(), sender, subject, category });
+    } else if (scope !== "message") {
       rules.unshift({
         id: rules.length + 1,
         scope,
@@ -492,6 +507,14 @@ export const mockMail = {
   async deleteCategoryRule(id: number): Promise<void> {
     const i = rules.findIndex((r) => r.id === id);
     if (i >= 0) rules.splice(i, 1);
+  },
+
+  listLessons: async (): Promise<Lessons> => ({ ...lessons }),
+  forgetLesson(id: number) {
+    lessons.categories = lessons.categories.filter((l) => l.id !== id);
+  },
+  forgetSpamLesson(sender: string) {
+    lessons.spam = lessons.spam.filter((l) => l.sender !== sender);
   },
 
   async getMessageBody(id: number): Promise<MessageBody> {

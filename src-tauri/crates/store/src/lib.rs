@@ -12,6 +12,7 @@ pub mod devices;
 mod error;
 pub mod imap;
 mod key;
+pub mod lessons;
 pub mod mail;
 mod migrations;
 pub mod notify;

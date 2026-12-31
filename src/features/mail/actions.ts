@@ -7,15 +7,16 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { toast } from "sonner";
 
-import type { AfterAction, SwipeAction, ThreadAction } from "@/lib/bindings";
+import type { AfterAction, CategoryScope, SwipeAction, ThreadAction } from "@/lib/bindings";
 import { currentSettings } from "@/lib/settings";
 import { api } from "@/lib/tauri";
 
-import { invalidateMail } from "./data";
+import { CATEGORY_INFO } from "./categories";
+import { invalidateMail, mailKeys } from "./data";
 import { listController } from "./list-controller";
 import { snoozeWhen } from "./snooze";
 import { useMail, type Undoable } from "./store";
-import type { FolderRole, ThreadSummary } from "./types";
+import type { Category, FolderRole, ThreadSummary } from "./types";
 
 const EXIT_MS = 170;
 /** From here on it is a bulk action, which may ask first. */
@@ -56,6 +57,11 @@ const DONE: Record<ThreadAction["kind"], [one: string, many: string] | null> = {
   unstar: null,
 };
 
+const NOT_SPAM: [one: string, many: string] = [
+  "Non è spam: tornata in arrivo",
+  "conversazioni tornate in arrivo dallo spam",
+];
+
 /** The question before moving many of them away. */
 const VERBS: Partial<Record<ThreadAction["kind"], [verb: string, rest: string]>> = {
   archive: ["Archivia", ""],
@@ -76,8 +82,12 @@ export function offered(role: FolderRole) {
   };
 }
 
-export function doneMessage(kind: ThreadAction["kind"], n: number): string | null {
-  const text = DONE[kind];
+export function doneMessage(
+  kind: ThreadAction["kind"],
+  n: number,
+  role?: FolderRole,
+): string | null {
+  const text = kind === "toInbox" && role === "spam" ? NOT_SPAM : DONE[kind];
   return text && (n === 1 ? text[0] : `${n} ${text[1]}`);
 }
 
@@ -216,14 +226,40 @@ async function run(
         : Promise.resolve(),
     ]);
     if (operations.length > 0 && !options.quiet) {
-      offerUndo(client, doneMessage(action.kind, threads.length), { operations });
+      offerUndo(client, doneMessage(action.kind, threads.length, role), { operations });
     }
   } catch {
     toast.error("Azione non riuscita");
   }
   invalidateMail(client);
+  // Spam or not: the settings show what it taught.
+  if (action.kind === "spam" || role === "spam")
+    void client.invalidateQueries({ queryKey: mailKeys.lessons });
   // The rows are gone from the reloaded list; if one came back, it must be visible.
   setTimeout(() => useMail.getState().setLeaving([]), 250);
+}
+
+/** Moves conversations to a category; `similar` also teaches it for the next ones like them. */
+export async function categorize(
+  client: QueryClient,
+  threads: number[],
+  category: Category,
+  scope: CategoryScope,
+) {
+  const where = CATEGORY_INFO[category].label;
+  try {
+    let moved = 0;
+    for (const id of threads) moved += await api.mail.setThreadCategory(id, category, scope);
+    toast.success(
+      moved > 1 ? `${moved} conversazioni spostate in ${where}` : `Spostato in ${where}`,
+      scope === "similar" ? { description: "Vale anche per i prossimi messaggi simili." } : {},
+    );
+  } catch {
+    toast.error("Non è stato possibile cambiare la categoria");
+  }
+  invalidateMail(client);
+  void client.invalidateQueries({ queryKey: mailKeys.rules });
+  void client.invalidateQueries({ queryKey: mailKeys.lessons });
 }
 
 export function useMailActions() {
@@ -233,6 +269,8 @@ export function useMailActions() {
       run: (threads: number[], action: ThreadAction, options?: Parameters<typeof run>[3]) =>
         run(client, threads, action, options),
       undo: () => undoLast(client),
+      categorize: (threads: number[], category: Category, scope: CategoryScope) =>
+        categorize(client, threads, category, scope),
       snooze: (threads: number[], until: number) => snooze(client, threads, until),
       unsnooze: (threads: number[]) => unsnooze(client, threads),
       toggleRead: (t: ThreadSummary) => run(client, [t.id], { kind: t.unread ? "read" : "unread" }),

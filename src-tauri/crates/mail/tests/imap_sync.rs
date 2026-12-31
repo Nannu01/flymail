@@ -44,6 +44,26 @@ fn config(port: u16) -> ServerConfig {
     }
 }
 
+/// The app just started: it looks at every folder.
+fn connect(
+    server: &Server,
+    store: &Store,
+    account: i64,
+    events: &Arc<Mutex<Vec<SyncEvent>>>,
+) -> ImapSync {
+    let sink = events.clone();
+    ImapSync::new(Setup {
+        store: store.clone(),
+        account,
+        account_email: "io@example.it".into(),
+        imap: config(server.imap_port),
+        smtp: config(server.smtp_port),
+        imap_password: PASSWORD.to_owned().into(),
+        smtp_password: PASSWORD.to_owned().into(),
+        events: Arc::new(move |e| sink.lock().unwrap().push(e)),
+    })
+}
+
 async fn fixture(capabilities: &str) -> Fixture {
     let server = Server::start(capabilities).await;
     let dir = tempfile::tempdir().unwrap();
@@ -64,17 +84,7 @@ async fn fixture(capabilities: &str) -> Fixture {
         .await
         .unwrap();
     let events: Arc<Mutex<Vec<SyncEvent>>> = Arc::default();
-    let sink = events.clone();
-    let sync = ImapSync::new(Setup {
-        store: store.clone(),
-        account,
-        account_email: "io@example.it".into(),
-        imap: config(server.imap_port),
-        smtp: config(server.smtp_port),
-        imap_password: PASSWORD.to_owned().into(),
-        smtp_password: PASSWORD.to_owned().into(),
-        events: Arc::new(move |e| sink.lock().unwrap().push(e)),
-    });
+    let sync = connect(&server, &store, account, &events);
     Fixture {
         _dir: dir,
         server,
@@ -629,4 +639,62 @@ async fn a_wrong_password_asks_to_reconnect() {
     assert!(error.needs_reconnect(), "{error}");
     assert!(!error.to_string().contains("sbagliata"));
     assert!(matches!(error, SyncError::Imap(_)));
+}
+
+#[tokio::test]
+async fn new_messages_go_where_the_user_taught() {
+    use flymail_store::lessons;
+    let f = fixture(FULL).await;
+    populate(&f.server);
+    f.server.edit(|s| {
+        s.put(
+            "Junk",
+            &[],
+            &mail("s1@x", "Shop <vero@shop.it>", "sconti", ""),
+        );
+    });
+    f.settle().await;
+    f.sync.run_once().await.unwrap();
+    for (subject, action) in [("sconti", Action::ToInbox), ("uno", Action::Spam)] {
+        let thread = f.thread(subject).await;
+        f.store
+            .write(move |tx| {
+                lessons::note_action(tx, &[thread], &action)?;
+                // The messages of the test are all of a day long gone.
+                tx.execute("UPDATE spam_lessons SET created_at = 0", [])?;
+                ops::act(tx, &[thread], &action)
+            })
+            .await
+            .unwrap();
+    }
+    f.sync.drain().await.unwrap();
+    f.sync.run_once().await.unwrap();
+
+    let passed = "Authentication-Results: mail.example.it; dkim=pass header.d=shop.it\r\n";
+    f.server.edit(|s| {
+        s.put(
+            "Junk",
+            &[],
+            &mail("s2@x", "Shop <vero@shop.it>", "firmato", passed),
+        );
+        s.put(
+            "Junk",
+            &[],
+            &mail("s3@x", "Shop <vero@shop.it>", "falso", ""),
+        );
+        s.put(
+            "INBOX",
+            &[],
+            &mail("a2@x", "Anna <anna@example.org>", "ancora", ""),
+        );
+    });
+    let sync = connect(&f.server, &f.store, f.account, &f.events);
+    sync.run_once().await.unwrap();
+    sync.drain().await.unwrap();
+    sync.run_once().await.unwrap();
+    f.server.edit(|s| {
+        assert_eq!(s.subjects("INBOX"), ["due", "sconti", "firmato"]);
+        assert_eq!(s.subjects("Junk"), ["uno", "falso", "ancora"]);
+    });
+    assert_eq!(f.shown("SPAM").await, ["ancora*", "falso*", "uno*"]);
 }

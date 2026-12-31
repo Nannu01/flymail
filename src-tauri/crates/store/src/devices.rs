@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::compose::{self, File, SignatureRow, TemplateRow};
 use crate::mail::{self, AccountRow, now_ms};
 use crate::servers::{self, DavUrls};
-use crate::{StoreError, settings, snooze};
+use crate::{StoreError, lessons, settings, snooze};
 
 type Result<T> = std::result::Result<T, StoreError>;
 
@@ -432,6 +432,15 @@ fn present(tx: &Transaction<'_>) -> Result<BTreeMap<String, Value>> {
             json!(r.category.as_str()),
         );
     }
+    for l in lessons::list(tx)? {
+        out.insert(
+            format!("lesson/{}/{}", piece(&l.sender), piece(&l.subject)),
+            json!({ "category": l.category.as_str(), "was": l.was.map(Category::as_str) }),
+        );
+    }
+    for l in lessons::list_spam(tx)? {
+        out.insert(format!("spam/{}", piece(&l.sender)), json!(l.spam));
+    }
     for r in mail::list_remote_allowed(tx)? {
         out.insert(
             format!("images/{}/{}", r.scope, piece(&r.value)),
@@ -790,7 +799,7 @@ pub fn put_file(tx: &Transaction<'_>, sha: &str, data: &[u8]) -> Result<bool> {
 // Applying
 
 /// The order matters: accounts name signatures, everything else names accounts.
-const KINDS: [&str; 14] = [
+const KINDS: [&str; 16] = [
     "settings",
     "signature",
     "account",
@@ -801,6 +810,8 @@ const KINDS: [&str; 14] = [
     "calendar",
     DEFAULT_CALENDAR,
     "rule",
+    "lesson",
+    "spam",
     "images",
     "category",
     "snooze",
@@ -835,7 +846,7 @@ pub fn apply(tx: &Transaction<'_>, clean: &dyn Fn(&str) -> String) -> Result<App
                     "account" | ORDER => applied.accounts = true,
                     "muted" | DEFAULT_CALENDAR => applied.settings = true,
                     "calendar" => applied.calendars = true,
-                    "rule" | "category" | "snooze" => applied.mail = true,
+                    "rule" | "lesson" | "spam" | "category" | "snooze" => applied.mail = true,
                     _ => {}
                 }
             }
@@ -1034,6 +1045,32 @@ fn apply_one(
                     }
                 }
                 Some(None) => {}
+            }
+        }
+        "lesson" => {
+            let (sender, words) = split(rest);
+            let (sender, words) = (unpiece(sender).to_lowercase(), unpiece(words));
+            if sender.is_empty() {
+                return Ok(true);
+            }
+            let category = |k: &str| value.and_then(|v| v[k].as_str()).and_then(Category::parse);
+            if let Some(learned) = category("category") {
+                lessons::save(tx, &sender, &words, learned, category("was"))?;
+            } else if value.is_none() {
+                tx.execute(
+                    "DELETE FROM lessons WHERE sender = ?1 AND subject = ?2",
+                    [&sender, &words],
+                )?;
+            }
+        }
+        "spam" => {
+            let sender = unpiece(rest).to_lowercase();
+            match value.map(Value::as_bool) {
+                None => {
+                    lessons::forget_spam(tx, &sender)?;
+                }
+                Some(Some(spam)) if !sender.is_empty() => lessons::save_spam(tx, &sender, spam)?,
+                Some(_) => {}
             }
         }
         "images" => {

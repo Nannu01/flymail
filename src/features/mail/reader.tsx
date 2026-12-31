@@ -68,7 +68,7 @@ import { cn } from "@/lib/utils";
 
 import { mailKeys, useAccounts, useFolders, useMessageBody, useThreadDetail } from "./data";
 import { offered, useMailActions } from "./actions";
-import { CATEGORY_INFO } from "./categories";
+import { CATEGORY_INFO, reasonText } from "./categories";
 import { canPreview, FilePreviewDialog } from "./file-preview";
 import { readerController } from "./list-controller";
 import { MessageFrame } from "./message-frame";
@@ -520,7 +520,7 @@ function ThreadView({ thread, messages }: { thread: ThreadSummary; messages: Mes
           <Badge
             variant="secondary"
             className="gap-1 rounded-full font-normal"
-            title={last?.categoryReason ? `Motivo: ${last.categoryReason}` : undefined}
+            title={reasonText(last?.categoryReason ?? null) || undefined}
           >
             <CategoryIcon className={category.tone} strokeWidth={2} />
             {category.label}

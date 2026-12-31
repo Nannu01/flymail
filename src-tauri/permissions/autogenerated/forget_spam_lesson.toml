@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forget-spam-lesson"
+description = "Enables the forget_spam_lesson command without any pre-configured scope."
+commands.allow = ["forget_spam_lesson"]
+
+[[permission]]
+identifier = "deny-forget-spam-lesson"
+description = "Denies the forget_spam_lesson command without any pre-configured scope."
+commands.deny = ["forget_spam_lesson"]

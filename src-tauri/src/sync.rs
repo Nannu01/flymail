@@ -630,13 +630,14 @@ impl Supervisor {
                 r.ok = result.is_ok();
             });
             let next = match result {
-                Ok(_) => {
+                Ok(news) => {
                     if !healthy {
                         self.set_status(account, "ok", None).await;
                         healthy = true;
                     }
-                    if failures > 0 {
-                        // The network is back: send what was waiting for it.
+                    if failures > 0 || news {
+                        // The network is back: send what was waiting for it. Or new messages
+                        // went where the user taught, in or out of the spam.
                         outbox.notify_one();
                     }
                     failures = 0;

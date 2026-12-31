@@ -20,6 +20,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 
 use crate::StoreError;
+use crate::lessons::{self, Lesson};
 
 type Result<T> = std::result::Result<T, StoreError>;
 
@@ -1434,6 +1435,8 @@ pub fn messages_without_body(
 pub struct SenderFacts {
     /// A rule set by the user for this sender, its domain or the list id.
     pub rule: Option<(Category, String)>,
+    /// What the user's corrections say about this sender, the latest first.
+    pub lessons: Vec<Lesson>,
     /// How many times the user wrote to this address.
     pub sent_count: i64,
 }
@@ -1468,7 +1471,11 @@ pub fn sender_facts(conn: &Connection, email: &str, list_id: Option<&str>) -> Re
         )
         .optional()?
         .unwrap_or(0);
-    Ok(SenderFacts { rule, sent_count })
+    Ok(SenderFacts {
+        rule,
+        lessons: lessons::of_sender(conn, &email)?,
+        sent_count,
+    })
 }
 
 /// Records the recipients of a message the user sent (People heuristic, autocomplete).
@@ -1640,29 +1647,45 @@ pub struct CategoryRule {
 
 /// Moves a thread to `category`, judged by its latest message from someone else.
 ///
-/// `scope` is `message` (only that message), `sender` or `domain`: the latter two save a rule
-/// and apply it at once to every cached message from that sender or domain. Returns how many
-/// threads changed.
+/// `scope` is `message` (only that message), `similar` (that message, and the next ones like it:
+/// see [`lessons`]), `sender` or `domain`: the latter two save a rule and apply it at once to
+/// every cached message from that sender or domain. Returns how many threads changed.
 pub fn set_thread_category(
     tx: &Transaction<'_>,
     thread: i64,
     category: Category,
     scope: &str,
 ) -> Result<usize> {
-    let latest: Option<(i64, Option<String>)> = tx
+    let latest = tx
         .query_row(
-            "SELECT m.id, lower(m.from_addr) FROM messages m
+            "SELECT m.id, lower(m.from_addr), COALESCE(m.subject, ''), m.category,
+                    m.category_source FROM messages m
              WHERE m.thread_id = ?1 AND m.is_draft = 0
                AND NOT EXISTS (SELECT 1 FROM message_folders mf JOIN folders f ON f.id = mf.folder_id
                                WHERE mf.message_id = m.id AND f.role = 'sent')
              ORDER BY m.received_at DESC, m.id DESC LIMIT 1",
             [thread],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            },
         )
         .optional()?;
-    let Some((message, from)) = latest else {
+    let Some((message, from, subject, current, source)) = latest else {
         return Ok(0);
     };
+    if let (Some(from), "similar") = (from.as_deref().filter(|f| !f.is_empty()), scope) {
+        let before = (
+            Category::parse(&current).unwrap_or(Category::People),
+            CategorySource::parse(&source).unwrap_or(CategorySource::Heuristic),
+        );
+        lessons::learn(tx, from, &subject, category, before)?;
+    }
     let cat = category.as_str();
     let mut threads = BTreeSet::new();
     match from {
@@ -1682,6 +1705,12 @@ pub fn set_thread_category(
                  ON CONFLICT (scope, value) DO UPDATE SET category = ?3, created_at = ?4",
                 params![scope, value, cat, now_ms()],
             )?;
+            lessons::superseded(tx, scope, &value)?;
+            // The rule holds for this one too, even if it was moved by hand before.
+            tx.execute(
+                "UPDATE messages SET category_source = 'heuristic' WHERE id = ?1",
+                [message],
+            )?;
             threads.extend(apply_rule(tx, scope, &value, category)?);
         }
         _ => {
@@ -1697,7 +1726,8 @@ pub fn set_thread_category(
     Ok(threads.len())
 }
 
-/// Gives the category of a rule to the cached messages it is about. Returns their threads.
+/// Gives the category of a rule to the cached messages it is about, except those the user moved
+/// by hand. Returns their threads.
 pub(crate) fn apply_rule(
     tx: &Transaction<'_>,
     scope: &str,
@@ -1705,9 +1735,9 @@ pub(crate) fn apply_rule(
     category: Category,
 ) -> Result<Vec<i64>> {
     let filter = if scope == "domain" {
-        "lower(from_addr) LIKE '%@' || ?1"
+        "category_source <> 'user' AND lower(from_addr) LIKE '%@' || ?1"
     } else {
-        "lower(from_addr) = ?1"
+        "category_source <> 'user' AND lower(from_addr) = ?1"
     };
     let threads = tx
         .prepare(&format!(

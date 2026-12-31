@@ -1,13 +1,21 @@
 /** Settings → Posta in arrivo (docs/UI_SPEC.md §4.2, §12): Smart Inbox layout and rules. */
 import { useQueryClient } from "@tanstack/react-query";
-import { LayoutList, List, Rows3, Trash2, type LucideIcon } from "lucide-react";
+import {
+  Inbox as InboxIcon,
+  LayoutList,
+  List,
+  OctagonAlert,
+  Rows3,
+  Trash2,
+  type LucideIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { CATEGORY_INFO } from "@/features/mail/categories";
-import { mailKeys, useCategoryRules } from "@/features/mail/data";
+import { mailKeys, useCategoryRules, useLessons } from "@/features/mail/data";
 import { isPhone } from "@/lib/platform";
 import { useSettings, useUpdateSettings } from "@/lib/settings";
 import type { Inbox } from "@/lib/settings-model";
@@ -123,6 +131,7 @@ export function InboxSection() {
         />
       </div>
       <Rules />
+      <Lessons />
     </div>
   );
 }
@@ -143,9 +152,10 @@ function Rules() {
       <h3 className="text-sm font-medium">Regole</h3>
       <p className="mt-0.5 mb-2 text-xs text-muted-foreground">
         Si creano{" "}
-        {isPhone ? "da un messaggio aperto, in Altro" : "con un clic destro su un messaggio"}:{" "}
-        "Sposta in…", poi "Sempre per questo mittente". Se ne togli una, i messaggi già spostati
-        restano dove sono.
+        {isPhone
+          ? "da un messaggio aperto: Altro, «Cambia categoria…», «Vale per»"
+          : "con un clic destro su un messaggio: la categoria, poi «Sempre per questo mittente»"}
+        . Se ne togli una, i messaggi già spostati restano dove sono.
       </p>
       {rules.length === 0 ? (
         <p className="rounded-[10px] border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
@@ -175,6 +185,80 @@ function Rules() {
               </li>
             );
           })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** What the app has learned from the corrections: always visible, and it can be forgotten. */
+function Lessons() {
+  const client = useQueryClient();
+  const { data } = useLessons();
+  const forget = async (run: () => Promise<void>) => {
+    try {
+      await run();
+      await client.invalidateQueries({ queryKey: mailKeys.lessons });
+    } catch {
+      toast.error("Non è stato possibile dimenticarlo");
+    }
+  };
+  const rows = [
+    ...(data?.spam ?? []).map((l) => ({
+      key: `spam:${l.sender}`,
+      sender: l.sender,
+      detail: "",
+      label: l.spam ? "Spam" : "Non è spam",
+      icon: l.spam ? OctagonAlert : InboxIcon,
+      tone: l.spam ? "text-destructive" : "text-success",
+      forget: () => api.mail.forgetSpamLesson(l.sender),
+    })),
+    ...(data?.categories ?? []).map((l) => ({
+      key: String(l.id),
+      sender: l.sender,
+      detail: l.subject,
+      ...CATEGORY_INFO[l.category],
+      forget: () => api.mail.forgetLesson(l.id),
+    })),
+  ];
+  return (
+    <div>
+      <h3 className="text-sm font-medium">Imparato dalle tue correzioni</h3>
+      <p className="mt-0.5 mb-2 text-xs text-muted-foreground">
+        Quando cambi categoria a un messaggio, segnali uno spam o ne riporti uno in arrivo, i
+        prossimi dello stesso mittente seguono la correzione, prima di tutto quelli con un oggetto
+        simile. Dallo spam escono da soli solo se il server conferma che il mittente è autentico.
+      </p>
+      {rows.length === 0 ? (
+        <p className="rounded-[10px] border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
+          Ancora niente
+        </p>
+      ) : (
+        <ul className="max-h-80 divide-y overflow-y-auto rounded-[10px] border">
+          {rows.map(({ key, sender, detail, label, icon: Icon, tone, forget: run }) => (
+            <li key={key} className="flex items-center gap-3 py-1.5 pr-1.5 pl-3 text-sm">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{sender}</span>
+                {detail && (
+                  <span className="block truncate text-xs text-muted-foreground">
+                    Oggetti come «{detail}»
+                  </span>
+                )}
+              </span>
+              <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
+                <Icon className={cn("size-4", tone)} strokeWidth={1.75} /> {label}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Dimentica la correzione per ${sender}`}
+                className="text-muted-foreground hover:text-destructive"
+                onClick={() => void forget(run)}
+              >
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
         </ul>
       )}
     </div>

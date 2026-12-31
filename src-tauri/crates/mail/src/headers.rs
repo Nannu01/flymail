@@ -25,6 +25,8 @@ pub struct Headers {
     /// Bulk-sending platforms: `Feedback-ID`, `X-Mailchimp-*`, `X-SG-EID`, `X-Campaign`…
     pub bulk_platform: bool,
     pub content_type: Option<String>,
+    /// The server that received the message checked that it comes from the domain it says.
+    pub authenticated: bool,
 }
 
 /// Header names worth asking the provider for (Gmail `metadataHeaders`).
@@ -50,6 +52,7 @@ pub const WANTED: &[&str] = &[
     "X-Campaign",
     "X-CSA-Complaints",
     "Content-Type",
+    "Authentication-Results",
 ];
 
 const BULK_HEADERS: &[&str] = &[
@@ -59,6 +62,53 @@ const BULK_HEADERS: &[&str] = &[
     "x-campaign",
     "x-csa-complaints",
 ];
+
+/// Reads `Authentication-Results`, first the header on top. Only the first server named is
+/// believed: it is the last one the message went through, those below may be written by anybody.
+fn authenticated(from: &Address, results: &[String]) -> bool {
+    let server = |v: &str| {
+        v.split([';', ' '])
+            .next()
+            .unwrap_or_default()
+            .to_lowercase()
+    };
+    let Some(first) = results.first().map(|v| server(v)) else {
+        return false;
+    };
+    // "dkim-verifier.icloud.com" and "dmarc.icloud.com" are the same server.
+    let family = |s: &str| {
+        let parts: Vec<&str> = s.rsplitn(3, '.').collect();
+        parts.iter().take(2).copied().collect::<Vec<_>>().join(".")
+    };
+    let Some((_, domain)) = from.email.rsplit_once('@') else {
+        return false;
+    };
+    let domain = domain.to_lowercase();
+    let aligned = |d: &str| {
+        let d = d.trim_start_matches('@');
+        d.contains('.')
+            && (d == domain
+                || domain.ends_with(&format!(".{d}"))
+                || d.ends_with(&format!(".{domain}")))
+    };
+    results
+        .iter()
+        .take_while(|v| family(&server(v)) == family(&first))
+        .any(|v| {
+            v.to_lowercase().split(';').skip(1).any(|check| {
+                let mut words = check.split_whitespace();
+                match words.next() {
+                    Some("dmarc=pass") => true,
+                    Some("dkim=pass") => words.any(|w| {
+                        w.strip_prefix("header.d=")
+                            .or_else(|| w.strip_prefix("header.i="))
+                            .is_some_and(|d| aligned(d.rsplit('@').next().unwrap_or(d)))
+                    }),
+                    _ => false,
+                }
+            })
+        })
+}
 
 fn addresses(value: &HeaderValue<'_>) -> Vec<Address> {
     let Some(list) = value.as_address() else {
@@ -111,11 +161,15 @@ pub fn split(block: &[u8]) -> Vec<(String, String)> {
 pub fn parse<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Headers {
     let mut raw = String::new();
     let mut bulk_platform = false;
+    let mut results = Vec::new();
     for (name, value) in pairs {
         // A header value must not be able to start a new header.
         let value = value.replace(['\r', '\n'], " ");
         if BULK_HEADERS.contains(&name.to_ascii_lowercase().as_str()) {
             bulk_platform = true;
+        }
+        if name.eq_ignore_ascii_case("Authentication-Results") {
+            results.push(value.trim().to_owned());
         }
         raw.push_str(name);
         raw.push_str(": ");
@@ -132,9 +186,11 @@ pub fn parse<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Headers
             .filter(|v| !v.is_empty())
     };
     let first = |v: Vec<String>| v.into_iter().next();
+    let from = first_address(msg.header("From"));
     Headers {
+        authenticated: from.as_ref().is_some_and(|f| authenticated(f, &results)),
         subject: msg.subject().unwrap_or_default().trim().to_owned(),
-        from: first_address(msg.header("From")),
+        from,
         to: msg.header("To").map(addresses).unwrap_or_default(),
         cc: msg.header("Cc").map(addresses).unwrap_or_default(),
         bcc: msg.header("Bcc").map(addresses).unwrap_or_default(),
@@ -202,6 +258,45 @@ mod tests {
         assert_eq!(h.list_id.as_deref(), Some("avvisi.polito.it"));
         assert!(!h.list_post);
         assert!(h.bulk_platform);
+    }
+
+    #[test]
+    fn believes_only_the_server_that_received_the_message() {
+        let check = |from: &str, results: &[&str]| {
+            let mut pairs = vec![("From", from)];
+            pairs.extend(results.iter().map(|r| ("Authentication-Results", *r)));
+            parse(pairs).authenticated
+        };
+        let google = "mx.google.com; dkim=pass header.i=@shop.it header.s=s1; spf=fail; \
+                      dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=shop.it";
+        assert!(check("news@shop.it", &[google]));
+        assert!(check(
+            "news@mail.shop.it",
+            &["mail.x.it; dkim=pass header.d=shop.it"]
+        ));
+        assert!(check(
+            "a@shop.it",
+            &[
+                "bimi.icloud.com; bimi=none",
+                "dmarc.icloud.com; dmarc=pass header.from=shop.it"
+            ]
+        ));
+        // Signed by somebody else.
+        assert!(!check(
+            "news@shop.it",
+            &["mail.x.it; dkim=pass header.d=evil.com; dmarc=fail"]
+        ));
+        assert!(!check(
+            "news@shop.it",
+            &["mail.x.it; dkim=pass header.d=notshop.it"]
+        ));
+        // Written by the sender, under the one of the real server.
+        assert!(!check(
+            "news@shop.it",
+            &["mx.google.com; dmarc=fail", "evil.com; dmarc=pass"]
+        ));
+        assert!(!check("news@shop.it", &[]));
+        assert!(!check("news@shop.it", &["mail.x.it; none"]));
     }
 
     #[test]

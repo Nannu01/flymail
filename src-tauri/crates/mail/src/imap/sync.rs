@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use flymail_core::server::{CertCheck, Protocol, ServerConfig, TlsReport};
 use flymail_store::imap::{self as cache, Flags, MailFolder};
-use flymail_store::{Store, compose as drafts, mail as repo, ops, servers};
+use flymail_store::{Store, compose as drafts, lessons, mail as repo, ops, servers};
 use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, MutexGuard, Notify};
 use tokio::time::Instant;
@@ -661,6 +661,7 @@ impl ImapSync {
             .write(move |tx| {
                 let folders = repo::folder_ids(tx, account)?;
                 let mut messages = BTreeSet::new();
+                let mut arrived = Vec::new();
                 for (uid, flags, mut p) in prepared {
                     let sender = p
                         .record
@@ -674,6 +675,7 @@ impl ImapSync {
                         None => false,
                     };
                     p.classify(&email, &facts, replies_to_me);
+                    let news = p.arrived();
                     let r = p.record;
                     let recipients: Vec<_> =
                         r.to.iter().chain(&r.cc).chain(&r.bcc).cloned().collect();
@@ -684,13 +686,15 @@ impl ImapSync {
                     if !new {
                         continue;
                     }
+                    arrived.push(news);
                     if sent {
                         repo::note_sent_to(tx, &recipients, at)?;
                     } else if let Some(from) = from {
                         repo::note_received_from(tx, &from, at)?;
                     }
                 }
-                cache::relabel(tx, account, &messages)
+                cache::relabel(tx, account, &messages)?;
+                lessons::settle(tx, account, &arrived)
             })
             .await?;
         Ok(())

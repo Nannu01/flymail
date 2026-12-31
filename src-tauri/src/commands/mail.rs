@@ -9,6 +9,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use flymail_core::mail::{Address, AttachmentKind, Category, CategorySource, Services};
 use flymail_core::settings::RemoteImages;
 use flymail_mail::sanitize::without_trackers;
+use flymail_store::lessons;
 use flymail_store::mail::{self as repo, AttachmentRow, MessageRow, ThreadQuery, ThreadRow};
 use flymail_store::search::Search;
 use serde::{Deserialize, Serialize};
@@ -911,6 +912,8 @@ pub async fn remove_images_allowed(state: State<'_, AppState>, id: Id) -> Comman
 pub enum CategoryScope {
     /// Only the latest message of the thread.
     Message,
+    /// The latest message, and from now on the ones like it.
+    Similar,
     /// Always for its sender, older messages included.
     Sender,
     /// Always for the sender's domain.
@@ -940,6 +943,7 @@ pub async fn set_thread_category(
     let store = state.store()?.clone();
     let scope = match scope {
         CategoryScope::Message => "message",
+        CategoryScope::Similar => "similar",
         CategoryScope::Sender => "sender",
         CategoryScope::Domain => "domain",
     };
@@ -975,6 +979,79 @@ pub async fn delete_category_rule(state: State<'_, AppState>, id: Id) -> Command
     let store = state.store()?.clone();
     store
         .write(move |tx| repo::delete_category_rule(tx, id.0))
+        .await?;
+    Ok(())
+}
+
+/// "From this sender, with a subject like this": learned from a correction.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Lesson {
+    pub id: Id,
+    pub sender: String,
+    /// The words of the subject that count; empty if there are none.
+    pub subject: String,
+    pub category: Category,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SpamLesson {
+    pub sender: String,
+    pub spam: bool,
+}
+
+/// What the app has learned from the user's corrections.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Lessons {
+    pub categories: Vec<Lesson>,
+    pub spam: Vec<SpamLesson>,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_lessons(state: State<'_, AppState>) -> CommandResult<Lessons> {
+    let (categories, spam) = state
+        .store()?
+        .read(|c| Ok((lessons::list(c)?, lessons::list_spam(c)?)))
+        .await?;
+    Ok(Lessons {
+        categories: categories
+            .into_iter()
+            .map(|l| Lesson {
+                id: Id(l.id),
+                sender: l.sender,
+                subject: l.subject,
+                category: l.category,
+            })
+            .collect(),
+        spam: spam
+            .into_iter()
+            .map(|l| SpamLesson {
+                sender: l.sender,
+                spam: l.spam,
+            })
+            .collect(),
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn forget_lesson(state: State<'_, AppState>, id: Id) -> CommandResult<()> {
+    state
+        .store()?
+        .write(move |tx| lessons::forget(tx, id.0))
+        .await?;
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn forget_spam_lesson(state: State<'_, AppState>, sender: String) -> CommandResult<()> {
+    state
+        .store()?
+        .write(move |tx| lessons::forget_spam(tx, &sender))
         .await?;
     Ok(())
 }

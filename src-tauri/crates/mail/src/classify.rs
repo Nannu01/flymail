@@ -1,9 +1,11 @@
 //! Smart Inbox classifier (`docs/ARCHITECTURE.md` §4.7): local, rule based, explainable.
 //!
-//! Order: user rule → provider category (Gmail) → header heuristics → People. The first answer
+//! Order: what the user corrected in a message like this → user rule → what the user corrected
+//! for this sender → provider category (Gmail) → header heuristics → People. The first answer
 //! wins and comes with a short reason, shown by "Perché è qui?".
 
 use flymail_core::mail::{Category, CategorySource};
+use flymail_store::lessons::{self, Lesson};
 
 use crate::headers::Headers;
 
@@ -17,6 +19,8 @@ pub struct Input<'a> {
     pub account_email: &'a str,
     /// A user rule matching sender, domain or list, with its description.
     pub rule: Option<(Category, &'a str)>,
+    /// What the user corrected for this sender, the latest first. A rule set later deletes it.
+    pub lessons: &'a [Lesson],
     /// How many times the user wrote to the sender.
     pub sent_to_sender: i64,
     /// The message replies to one the user sent.
@@ -140,12 +144,27 @@ fn transactional_subject(subject: &str) -> bool {
 
 #[must_use]
 pub fn classify(input: &Input<'_>) -> Decision {
-    use Category::{Communications, Newsletters, Notifications, People};
-    use CategorySource::{Heuristic, Provider, Rule};
+    use CategorySource::Rule;
 
+    if let Some(category) = lessons::by_subject(input.lessons, &input.headers.subject) {
+        return decide(category, Rule, "learned:subject");
+    }
     if let Some((category, why)) = input.rule {
         return decide(category, Rule, format!("rule:{why}"));
     }
+    let automatic = automatic(input);
+    match lessons::by_sender(input.lessons, automatic.category) {
+        Some(category) if category != automatic.category => {
+            decide(category, Rule, "learned:sender")
+        }
+        _ => automatic,
+    }
+}
+
+/// Without what the user said.
+fn automatic(input: &Input<'_>) -> Decision {
+    use Category::{Communications, Newsletters, Notifications, People};
+    use CategorySource::{Heuristic, Provider};
 
     let h = input.headers;
     let sender = h
@@ -264,6 +283,7 @@ mod tests {
             provider_labels: &labels,
             account_email: "s123@studenti.polito.it",
             rule: None,
+            lessons: &[],
             sent_to_sender: sent,
             replies_to_me: false,
         })
@@ -324,11 +344,58 @@ mod tests {
             provider_labels: &[],
             account_email: "me@gmail.com",
             rule: Some((Category::Newsletters, "sender:mario@gmail.com")),
+            lessons: &[],
             sent_to_sender: 10,
             replies_to_me: true,
         });
         assert_eq!(d.category, Category::Newsletters);
         assert_eq!(d.source, CategorySource::Rule);
         assert_eq!(d.reason, "rule:sender:mario@gmail.com");
+    }
+
+    #[test]
+    fn learns_from_corrections() {
+        let lesson = |subject: &str, category, was| Lesson {
+            id: 1,
+            sender: "noreply@github.com".into(),
+            subject: lessons::subject_words(subject),
+            category,
+            was: Some(was),
+            created_at: 0,
+        };
+        let learned = [lesson(
+            "Security alert digest",
+            Category::Newsletters,
+            Category::Notifications,
+        )];
+        let run = |subject: &str, rule| {
+            let mut h = base("noreply@github.com");
+            h.subject = subject.into();
+            let d = classify(&Input {
+                headers: &h,
+                provider_labels: &[],
+                account_email: "me@gmail.com",
+                rule,
+                lessons: &learned,
+                sent_to_sender: 0,
+                replies_to_me: false,
+            });
+            (d.category, d.reason)
+        };
+        assert_eq!(
+            run("Security alert digest, week 12", None),
+            (Category::Newsletters, "learned:subject".into())
+        );
+        assert_eq!(
+            run("Welcome", None),
+            (Category::Newsletters, "learned:sender".into())
+        );
+        // "Always" for the sender holds, except for what is just like the correction.
+        let always = Some((Category::Communications, "sender:noreply@github.com"));
+        assert_eq!(run("Welcome", always).0, Category::Communications);
+        assert_eq!(
+            run("Security alert digest", always).0,
+            Category::Newsletters
+        );
     }
 }

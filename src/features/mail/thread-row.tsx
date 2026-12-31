@@ -16,7 +16,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { memo } from "react";
-import { toast } from "sonner";
 
 import { AccountDot } from "@/components/mail/account-mark";
 import { AttachmentChip } from "@/components/mail/attachment";
@@ -33,23 +32,20 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { CategoryScope } from "@/lib/bindings";
 import { accountColorCss } from "@/lib/colors";
 import { listDate } from "@/lib/format";
 import { isPhone } from "@/lib/platform";
 import type { Appearance, Gestures } from "@/lib/settings-model";
 import { api } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
-import { useQueryClient } from "@tanstack/react-query";
 
 import { openDraftMessage } from "@/features/compose/store";
 
 import { offered, useMailActions } from "./actions";
-import { invalidateMail, mailKeys } from "./data";
 import { listController } from "./list-controller";
 import { snoozeWhen } from "./snooze";
 import { useMail } from "./store";
-import { CATEGORY_INFO, CATEGORY_ORDER } from "./categories";
+import { CATEGORY_INFO, CATEGORY_ORDER, SCOPES } from "./categories";
 import { SwipeRow } from "./swipe-row";
 import { TONE, type Tone } from "./tones";
 import type { Account, Category, FolderRole, ThreadSummary } from "./types";
@@ -351,13 +347,7 @@ function CategoryBadge({ category }: { category: Category }) {
   );
 }
 
-const SCOPES: { scope: CategoryScope; label: string }[] = [
-  { scope: "message", label: "Solo questo messaggio" },
-  { scope: "sender", label: "Sempre per questo mittente" },
-  { scope: "domain", label: "Sempre per questo dominio" },
-];
-
-/** Right click → "Sposta in Newsletter" → only this message, or always for the sender. */
+/** Right click → "Sposta in Newsletter" → this message and those like it, or the whole sender. */
 function CategoryMenu({
   thread,
   role,
@@ -367,7 +357,6 @@ function CategoryMenu({
   role: FolderRole;
   children: React.ReactNode;
 }) {
-  const client = useQueryClient();
   const actions = useMailActions();
   const setPicker = useMail((s) => s.setPicker);
   // Right click on a selected conversation acts on the whole selection.
@@ -377,21 +366,6 @@ function CategoryMenu({
   };
   const away = role === "trash" || role === "spam";
   const can = offered(role);
-  const move = async (category: Category, scope: CategoryScope) => {
-    try {
-      const n = await api.mail.setThreadCategory(thread.id, category, scope);
-      invalidateMail(client);
-      void client.invalidateQueries({ queryKey: mailKeys.rules });
-      const where = CATEGORY_INFO[category].label;
-      toast.success(
-        scope === "message" || n <= 1
-          ? `Spostato in ${where}`
-          : `${n} conversazioni spostate in ${where}`,
-      );
-    } catch {
-      toast.error("Non è stato possibile cambiare la categoria");
-    }
-  };
   // On a phone holding a conversation selects it, and the actions are in the bar on top.
   if (isPhone) return children;
   return (
@@ -408,7 +382,10 @@ function CategoryMenu({
               </ContextMenuSubTrigger>
               <ContextMenuSubContent className="w-60">
                 {SCOPES.map(({ scope, label: l }) => (
-                  <ContextMenuItem key={scope} onSelect={() => void move(c, scope)}>
+                  <ContextMenuItem
+                    key={scope}
+                    onSelect={() => void actions.categorize(targets(), c, scope)}
+                  >
                     {l}
                   </ContextMenuItem>
                 ))}

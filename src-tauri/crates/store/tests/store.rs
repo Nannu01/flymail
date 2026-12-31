@@ -67,6 +67,8 @@ async fn creates_encrypted_database_with_full_schema() {
         "templates",
         "avatars",
         "category_rules",
+        "lessons",
+        "spam_lessons",
         "events",
         "contacts",
         "mcp_profiles",

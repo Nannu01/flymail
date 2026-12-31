@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use flymail_store::Store;
+use flymail_store::lessons;
 use flymail_store::mail::{self as repo, LabelRecord};
 use flymail_store::ops;
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -327,6 +328,7 @@ impl GmailSync {
                 let folders = repo::folder_ids(tx, account)?;
                 let pending = ops::pending_changes(tx, account)?;
                 let mut threads = BTreeSet::new();
+                let mut arrived = Vec::new();
                 for mut p in prepared {
                     for change in pending.get(&p.record.remote_id).into_iter().flatten() {
                         p.apply(change);
@@ -346,6 +348,7 @@ impl GmailSync {
                     let r = &p.record;
                     let up = repo::upsert_message(tx, account, r, &folders)?;
                     if up.inserted {
+                        arrived.push(p.arrived());
                         if r.labels.iter().any(|l| l == "SENT") {
                             let recipients: Vec<_> =
                                 r.to.iter().chain(&r.cc).chain(&r.bcc).cloned().collect();
@@ -356,7 +359,8 @@ impl GmailSync {
                     }
                     threads.insert(up.thread);
                 }
-                repo::refresh_threads(tx, &threads)
+                repo::refresh_threads(tx, &threads)?;
+                lessons::settle(tx, account, &arrived)
             })
             .await?;
         Ok(())

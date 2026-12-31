@@ -1,6 +1,7 @@
 //! Gmail API message → store record.
 
 use flymail_core::mail::{AttachmentKind, Category, CategorySource};
+use flymail_store::lessons::Arrived;
 use flymail_store::mail::{AttachmentRecord, MessageRecord, SenderFacts};
 use flymail_store::ops::Change;
 
@@ -29,12 +30,28 @@ impl Prepared {
             provider_labels: &self.provider_labels,
             account_email,
             rule,
+            lessons: &facts.lessons,
             sent_to_sender: facts.sent_count,
             replies_to_me,
         });
         self.record.category = decision.category;
         self.record.category_source = decision.source;
         self.record.category_reason = Some(decision.reason);
+    }
+
+    /// What the lessons about spam need to know.
+    pub(crate) fn arrived(&self) -> Arrived {
+        Arrived {
+            remote_id: self.record.remote_id.clone(),
+            sender: self
+                .record
+                .from
+                .as_ref()
+                .map(|a| a.email.clone())
+                .unwrap_or_default(),
+            received_at: self.record.received_at,
+            authenticated: self.headers.authenticated,
+        }
     }
 
     /// Applies a local change the server does not know yet.

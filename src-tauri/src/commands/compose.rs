@@ -9,6 +9,7 @@ use flymail_core::mail::Address;
 use flymail_mail::compose as mime;
 use flymail_mail::sanitize::text_to_html;
 use flymail_store::compose::{self as repo, DraftRow, File, SignatureRow, TemplateRow};
+use flymail_store::lessons;
 use flymail_store::mail::{self, MessageRow, now_ms};
 use flymail_store::ops::{self, Action};
 use flymail_store::snooze;
@@ -260,7 +261,10 @@ pub async fn act_on_threads(
     let threads: Vec<i64> = threads.iter().map(|t| t.0).collect();
     let ids = state
         .store()?
-        .write(move |tx| ops::act(tx, &threads, &action))
+        .write(move |tx| {
+            lessons::note_action(tx, &threads, &action)?;
+            ops::act(tx, &threads, &action)
+        })
         .await?;
     flush(&state);
     Ok(ids.into_iter().map(Id).collect())
@@ -299,7 +303,13 @@ pub async fn labels_of_threads(
 #[specta::specta]
 pub async fn undo_actions(state: State<'_, AppState>, operations: Vec<Id>) -> CommandResult<()> {
     let ids: Vec<i64> = operations.iter().map(|o| o.0).collect();
-    state.store()?.write(move |tx| ops::undo(tx, &ids)).await?;
+    state
+        .store()?
+        .write(move |tx| {
+            lessons::note_undo(tx, &ids)?;
+            ops::undo(tx, &ids)
+        })
+        .await?;
     flush(&state);
     Ok(())
 }

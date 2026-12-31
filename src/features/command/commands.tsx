@@ -42,9 +42,7 @@ import {
   MailPlus,
   Keyboard,
 } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { toast } from "sonner";
 
 import { AccountBubble } from "@/components/mail/account-mark";
 import { SenderAvatar } from "@/components/mail/sender-avatar";
@@ -60,7 +58,7 @@ import { useContactsUi, usePeople } from "@/features/contacts/data";
 import { searchPeople } from "@/features/contacts/people";
 import { useMailActions } from "@/features/mail/actions";
 import { CATEGORY_INFO, CATEGORY_ORDER } from "@/features/mail/categories";
-import { invalidateMail, useMailAccounts, useFolders } from "@/features/mail/data";
+import { useMailAccounts, useFolders } from "@/features/mail/data";
 import { snoozeChoices, snoozeWhen } from "@/features/mail/snooze";
 import { useMail } from "@/features/mail/store";
 import { SECTIONS as SETTINGS } from "@/features/settings/sections";
@@ -80,7 +78,6 @@ export function useCommands(
   query: string,
   events: Occurrence[],
 ): { groups: CommandGroup[]; found: CommandGroup[] } {
-  const client = useQueryClient();
   const run = useAppActions();
   const actions = useMailActions();
   const section = useMail((s) => s.section);
@@ -152,15 +149,7 @@ export function useCommands(
             tone: `var(--${c})`,
             words: "categoria cambia",
             onSearch: true,
-            run: () =>
-              void (async () => {
-                try {
-                  for (const id of threads) await api.mail.setThreadCategory(id, c, "message");
-                } catch {
-                  toast.error("Non è stato possibile cambiare la categoria");
-                }
-                invalidateMail(client);
-              })(),
+            run: () => void actions.categorize(threads, c, "similar"),
           })),
         ],
       });
@@ -373,7 +362,6 @@ export function useCommands(
   }, [
     run,
     actions,
-    client,
     section,
     accounts,
     hasAgents,

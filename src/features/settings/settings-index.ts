@@ -154,7 +154,7 @@ const SECTION_WORDS: Partial<Record<SectionId, string>> = {
   appearance: "tema chiaro scuro colore accento",
   home: "sfondo riquadri disposizione personalizza",
   accounts: "aggiungi gmail icloud imap password colore nome ordine",
-  inbox: "smart inbox sezioni schede classica regole categorie",
+  inbox: "smart inbox sezioni schede classica regole categorie correzioni impara spam",
   signatures: "firma",
   templates: "modello risposta pronta",
   shortcuts: "tastiera tasti",

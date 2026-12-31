@@ -55,6 +55,9 @@ export const commands = {
 	setThreadCategory: (thread: Id, category: Category, scope: CategoryScope, options?: InvokeOptions) => __TAURI_INVOKE<number>("set_thread_category", { thread, category, scope }, options),
 	listCategoryRules: (options?: InvokeOptions) => __TAURI_INVOKE<CategoryRule[]>("list_category_rules", undefined, options),
 	deleteCategoryRule: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_category_rule", { id }, options),
+	listLessons: (options?: InvokeOptions) => __TAURI_INVOKE<Lessons>("list_lessons", undefined, options),
+	forgetLesson: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<null>("forget_lesson", { id }, options),
+	forgetSpamLesson: (sender: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("forget_spam_lesson", { sender }, options),
 	/**  Searches the local mail of every account (`docs/DATA_MODEL.md` §3.3). */
 	searchMail: (query: string, after: Cursor | null, limit: number, options?: InvokeOptions) => __TAURI_INVOKE<SearchResults_Serialize>("search_mail", { query, after, limit }, options),
 	previewAttachment: (id: Id, options?: InvokeOptions) => __TAURI_INVOKE<FilePreview>("preview_attachment", { id }, options),
@@ -825,6 +828,8 @@ export type CategoryRule = {
 export type CategoryScope = 
 /**  Only the latest message of the thread. */
 "message" | 
+/**  The latest message, and from now on the ones like it. */
+"similar" | 
 /**  Always for its sender, older messages included. */
 "sender" | 
 /**  Always for the sender's domain. */
@@ -1660,6 +1665,21 @@ export type LegacyTls = {
 	verify: CertCheck,
 };
 
+/**  "From this sender, with a subject like this": learned from a correction. */
+export type Lesson = {
+	id: Id,
+	sender: string,
+	/**  The words of the subject that count; empty if there are none. */
+	subject: string,
+	category: Category,
+};
+
+/**  What the app has learned from the user's corrections. */
+export type Lessons = {
+	categories: Lesson[],
+	spam: SpamLesson[],
+};
+
 /**  Each level includes the ones before it. */
 export type Level = 
 /**  The account does not exist for the agent. */
@@ -2296,6 +2316,11 @@ export type Source =
 "published" | "dns" | 
 /**  The usual names, which answered. */
 "guess" | "nothing";
+
+export type SpamLesson = {
+	sender: string,
+	spam: boolean,
+};
 
 /**  What the app shows when it opens. */
 export type StartView = "inbox" | 

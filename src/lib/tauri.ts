@@ -64,6 +64,7 @@ import {
   type Category,
   type CategoryCount,
   type CategoryRule,
+  type Lessons,
   type CategoryScope,
   type Cursor,
   type DraftFile_Serialize,
@@ -223,6 +224,17 @@ export const api = {
     async deleteCategoryRule(id: number): Promise<void> {
       if (isTauri) await commands.deleteCategoryRule(id);
       else await mockMail.deleteCategoryRule(id);
+    },
+    async lessons(): Promise<Lessons> {
+      return isTauri ? commands.listLessons() : mockMail.listLessons();
+    },
+    async forgetLesson(id: number): Promise<void> {
+      if (isTauri) await commands.forgetLesson(id);
+      else mockMail.forgetLesson(id);
+    },
+    async forgetSpamLesson(sender: string): Promise<void> {
+      if (isTauri) await commands.forgetSpamLesson(sender);
+      else mockMail.forgetSpamLesson(sender);
     },
     async search(
       query: string,

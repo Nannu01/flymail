@@ -8,8 +8,9 @@ use flymail_core::server::{AuthMethod, Protocol, Security, ServerConfig};
 use flymail_store::compose::{self, File, SignatureRow, TemplateRow};
 use flymail_store::devices::{self, Applied};
 use flymail_store::mail::{self, LabelRecord, MessageRecord, NewAccount};
+use flymail_store::ops::Action;
 use flymail_store::rusqlite::{Connection, Transaction};
-use flymail_store::{DbKey, Store, servers, settings, snooze};
+use flymail_store::{DbKey, Store, lessons, servers, settings, snooze};
 
 struct Device {
     _dir: tempfile::TempDir,
@@ -495,6 +496,31 @@ async fn rules_silence_and_corrections() {
     b.write(move |tx| mail::delete_category_rule(tx, id)).await;
     a.pull(&b).await;
     assert!(a.read(mail::list_category_rules).await.is_empty());
+
+    // Lessons, and what is spam.
+    a.write(move |tx| {
+        mail::set_thread_category(tx, t1, Category::People, "similar")?;
+        lessons::note_action(tx, &[t1], &Action::Spam)
+    })
+    .await;
+    b.pull(&a).await;
+    b.quiet().await;
+    let learned = b.read(lessons::list).await;
+    assert_eq!(
+        (learned[0].sender.as_str(), learned[0].subject.as_str()),
+        ("anna@polito.it", "oggetto")
+    );
+    assert_eq!(learned[0].category, Category::People);
+    assert!(b.read(lessons::list_spam).await[0].spam);
+    let id = learned[0].id;
+    b.write(move |tx| {
+        lessons::forget(tx, id)?;
+        lessons::forget_spam(tx, "anna@polito.it")
+    })
+    .await;
+    a.pull(&b).await;
+    assert!(a.read(lessons::list).await.is_empty());
+    assert!(a.read(lessons::list_spam).await.is_empty());
 
     // By hand, for one conversation only.
     a.write(move |tx| mail::set_thread_category(tx, t1, Category::Communications, "message"))

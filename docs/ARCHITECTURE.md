@@ -235,16 +235,21 @@ Divide la posta in arrivo in **Persone, Comunicazioni, Notifiche, Newsletter** (
 Ordine di valutazione, ci si ferma alla prima risposta:
 
 1. **Scelta manuale** dell'utente sul messaggio (`category_source = 'user'`).
-2. **Regole** dell'utente (`category_rules`): mittente esatto, poi dominio, poi `List-Id`.
-3. **Categorie del provider** (solo Gmail): `CATEGORY_PERSONAL` → Persone, `CATEGORY_FORUMS` → Comunicazioni, `CATEGORY_UPDATES` e `CATEGORY_SOCIAL` → Notifiche, `CATEGORY_PROMOTIONS` → Newsletter.
-4. **Euristiche** con punteggio, in quest'ordine di forza:
+2. **Lezioni su un oggetto simile** (`lessons`): l'utente ha corretto un messaggio dello stesso mittente con almeno metà delle parole dell'oggetto in comune (senza numeri, codici e parole vuote).
+3. **Regole** dell'utente (`category_rules`): mittente esatto, poi dominio, poi `List-Id`.
+4. **Lezioni sul mittente**: per gli altri oggetti vale ciò che dice la maggioranza delle correzioni fatte su messaggi che il classificatore giudicava allo stesso modo. Se si contraddicono decide il classificatore.
+5. **Categorie del provider** (solo Gmail): `CATEGORY_PERSONAL` → Persone, `CATEGORY_FORUMS` → Comunicazioni, `CATEGORY_UPDATES` e `CATEGORY_SOCIAL` → Notifiche, `CATEGORY_PROMOTIONS` → Newsletter.
+6. **Euristiche** con punteggio, in quest'ordine di forza:
    - *Persone*: il mittente è in rubrica o gli hai scritto (`known_addresses.sent_count > 0`), oppure il messaggio risponde a uno tuo (`In-Reply-To` di un messaggio inviato); e non ci sono segnali di invio automatico.
    - *Newsletter*: `List-Unsubscribe` presente insieme a segnali di invio massivo (`Precedence: bulk`, `Feedback-ID`/intestazioni delle piattaforme di invio, mittente non personale) senza `List-Post` (non è una lista di discussione).
    - *Comunicazioni*: lista di discussione o istituzionale (`List-Id` con `List-Post`), oppure messaggio a molti destinatari (≥ 5 o destinatari nascosti) da un'organizzazione, in particolare dal **dominio dell'account** (es. avvisi di `polito.it` sulla casella studenti).
    - *Notifiche*: `Auto-Submitted: auto-generated`, mittenti `noreply`/`no-reply`/`notifications`/`alerts`, parole tipiche nell'oggetto (ordine, spedizione, codice, verifica, ricevuta, accesso, password) senza `List-Unsubscribe` di tipo marketing.
    - Nessun segnale → *Persone* (meglio una newsletter tra le persone che una persona persa tra le newsletter).
 
-La classificazione usa solo intestazioni e metadati, quindi funziona anche prima di scaricare il corpo. Test: un corpus di `.eml` di esempio etichettati a mano in `tests/fixtures/classify/`, con un'accuratezza minima verificata in CI. Le correzioni dell'utente sono contate in modo anonimo e locale, per capire quali euristiche migliorare.
+La classificazione usa solo intestazioni e metadati, quindi funziona anche prima di scaricare il corpo. Test: un corpus di `.eml` di esempio etichettati a mano in `tests/fixtures/classify/`, con un'accuratezza minima verificata in CI. 
+**Imparare dalle correzioni** (`store::lessons`): «Questo e i prossimi simili», la scelta predefinita quando si cambia categoria, salva una lezione; «Solo questo messaggio» no. Le lezioni sono righe leggibili, che si vedono e si cancellano in *Impostazioni → Posta in arrivo*. Insegna solo l'utente: ciò che fanno gli agenti non lascia lezioni.
+
+**Spam**: *Segnala come spam* e *Non è spam* valgono anche per i messaggi successivi dello stesso indirizzo, che appena arrivano vengono spostati (`lessons::settle`, con la normale coda di operazioni). Due limiti voluti: chi ha ricevuto messaggi dall'utente non finisce mai nello spam da solo, e dallo spam si esce solo se `Authentication-Results` del server che ha ricevuto il messaggio conferma il dominio del mittente (DMARC, o DKIM allineato), altrimenti basterebbe falsificare un indirizzo fidato. Annullare l'azione cancella la lezione. Su Gmail impara anche Google, perché l'etichetta Spam cambia sul server.
 
 ### 4.8 Avatar
 
@@ -265,7 +270,7 @@ Le immagini vengono decodificate dal crate `image` (sicuro sulla memoria anche c
 
 ### 4.9 Dispositivi uguali
 
-Preferenze, firme, modelli, «Ricorda dopo», regole delle categorie e aspetto degli account sono uguali su ogni dispositivo dell'utente, senza un nostro server: passano da una cartella (**«Flymail Sync»**; in Gmail un'etichetta nascosta) di un account scelto da lui. Il provider vede solo dati cifrati ([SECURITY.md](SECURITY.md#2-gestione-dei-segreti), §2.3).
+Preferenze, firme, modelli, «Ricorda dopo», regole delle categorie, lezioni e aspetto degli account sono uguali su ogni dispositivo dell'utente, senza un nostro server: passano da una cartella (**«Flymail Sync»**; in Gmail un'etichetta nascosta) di un account scelto da lui. Il provider vede solo dati cifrati ([SECURITY.md](SECURITY.md#2-gestione-dei-segreti), §2.3).
 
 - **`store::devices`**: ogni cosa condivisa è una riga con chiave, valore JSON, data e dispositivo (`device_records`). Per trovare le modifiche locali si confronta ciò che c'è con ciò che si era visto l'ultima volta, quindi nessun altro punto dell'app deve ricordarsi di segnalarle. Vince la modifica più recente, una chiave alla volta; a parità di data decide l'id del dispositivo.
 - **`mail::devices`**: ogni dispositivo tiene nella cartella **un solo messaggio**, con tutto ciò che sa, e legge quelli degli altri. Nessuno scrive ciò che è di un altro, quindi non servono blocchi. I file dei modelli hanno messaggi propri, riconosciuti dall'impronta.

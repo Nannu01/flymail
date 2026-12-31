@@ -4,9 +4,11 @@
 use std::collections::BTreeSet;
 
 use flymail_core::mail::{Address, AttachmentKind, Category, CategorySource, Services};
+use flymail_store::lessons::{self, Arrived};
 use flymail_store::mail::{
     self, AttachmentRecord, LabelRecord, MessageRecord, NewAccount, ThreadQuery,
 };
+use flymail_store::ops::{self, Action};
 use flymail_store::{DbKey, Store};
 
 fn open() -> (tempfile::TempDir, Store) {
@@ -497,6 +499,192 @@ async fn always_for_this_sender_moves_older_messages_too() {
             .await
             .unwrap()
     );
+}
+
+#[tokio::test]
+async fn corrections_teach_and_rules_respect_them() {
+    let (_dir, store) = open();
+    let acc = account(&store).await;
+    let from = |id: &str, thread: &str, at, subject: &str| MessageRecord {
+        subject: subject.into(),
+        category: Category::Newsletters,
+        ..message(id, thread, at, "Info@Shop.it", &["INBOX"])
+    };
+    write(
+        &store,
+        acc,
+        vec![
+            from("m1", "t1", 10, "Il tuo ordine 12 è stato spedito"),
+            from("m2", "t2", 20, "Offerte della settimana"),
+        ],
+    )
+    .await;
+    let ids: Vec<i64> = store
+        .read(|c| {
+            Ok(
+                c.prepare("SELECT thread_id FROM messages ORDER BY remote_id")?
+                    .query_map([], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?,
+            )
+        })
+        .await
+        .unwrap();
+    let (t1, t2) = (ids[0], ids[1]);
+    let category = |thread: i64| {
+        let store = store.clone();
+        async move {
+            store
+                .read(move |c| {
+                    Ok(c.query_row(
+                        "SELECT category FROM threads WHERE id = ?1",
+                        [thread],
+                        |r| r.get::<_, String>(0),
+                    )?)
+                })
+                .await
+                .unwrap()
+        }
+    };
+    let set = |thread: i64, category: Category, scope: &'static str| {
+        let store = store.clone();
+        async move {
+            store
+                .write(move |tx| mail::set_thread_category(tx, thread, category, scope))
+                .await
+                .unwrap()
+        }
+    };
+
+    // Only this one: nothing is learned.
+    set(t1, Category::People, "message").await;
+    assert!(store.read(lessons::list).await.unwrap().is_empty());
+    // This one and those like it. Changing one's mind changes the lesson.
+    set(t2, Category::People, "similar").await;
+    assert_eq!(set(t2, Category::Notifications, "similar").await, 1);
+    let learned = store
+        .read(|c| Ok(mail::sender_facts(c, "info@SHOP.it", None)?.lessons))
+        .await
+        .unwrap();
+    assert_eq!(learned.len(), 1);
+    assert_eq!(learned[0].sender, "info@shop.it");
+    assert_eq!(learned[0].subject, "offerte settimana");
+    assert_eq!(learned[0].category, Category::Notifications);
+    assert_eq!(learned[0].was, Some(Category::Newsletters));
+
+    // "Always" takes the place of the lessons and leaves alone what was moved by hand.
+    set(t2, Category::Communications, "domain").await;
+    assert!(store.read(lessons::list).await.unwrap().is_empty());
+    assert_eq!(category(t1).await, "people");
+    assert_eq!(category(t2).await, "communications");
+}
+
+#[tokio::test]
+async fn what_is_spam_is_learned_and_taken_back() {
+    let (_dir, store) = open();
+    let acc = account(&store).await;
+    store
+        .write(move |tx| {
+            mail::sync_labels(
+                tx,
+                acc,
+                &[label("INBOX", Some("inbox")), label("SPAM", Some("spam"))],
+            )?;
+            mail::note_sent_to(tx, &[addr("amico@x.it")], 5)
+        })
+        .await
+        .unwrap();
+    write(
+        &store,
+        acc,
+        vec![
+            message("m1", "t1", 10, "vero@shop.it", &["SPAM"]),
+            message("m2", "t2", 20, "truffa@evil.com", &["INBOX"]),
+            message("m3", "t3", 30, "amico@x.it", &["INBOX"]),
+        ],
+    )
+    .await;
+    let user = |remote: &'static str, action: Action| {
+        let store = store.clone();
+        async move {
+            store
+                .write(move |tx| {
+                    let thread: i64 = tx.query_row(
+                        "SELECT thread_id FROM messages WHERE remote_id = ?1",
+                        [remote],
+                        |r| r.get(0),
+                    )?;
+                    lessons::note_action(tx, &[thread], &action)?;
+                    ops::act(tx, &[thread], &action)
+                })
+                .await
+                .unwrap()
+        }
+    };
+    let known = || {
+        let store = store.clone();
+        async move {
+            let mut l: Vec<(String, bool)> = store
+                .read(lessons::list_spam)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|l| (l.sender, l.spam))
+                .collect();
+            l.sort();
+            l
+        }
+    };
+    user("m1", Action::ToInbox).await;
+    let reported = user("m2", Action::Spam).await;
+    // Someone the user writes to is never thrown away by itself.
+    user("m3", Action::Spam).await;
+    // Back from the archive: it says nothing about spam.
+    assert_eq!(
+        known().await,
+        [
+            ("truffa@evil.com".into(), true),
+            ("vero@shop.it".into(), false)
+        ]
+    );
+
+    // New messages: `(id, sender, folder, authenticated, after the lesson)`.
+    let later = mail::now_ms() + 60_000;
+    let news = [
+        ("n1", "vero@shop.it", "SPAM", true, later, "INBOX"),
+        ("n2", "vero@shop.it", "SPAM", false, later, "SPAM"),
+        ("n3", "vero@shop.it", "SPAM", true, 50, "SPAM"),
+        ("n4", "Truffa@evil.com", "INBOX", false, later, "SPAM"),
+        ("n5", "altro@evil.com", "INBOX", false, later, "INBOX"),
+    ];
+    for (id, from, folder, authenticated, at, expected) in news {
+        write(&store, acc, vec![message(id, id, at, from, &[folder])]).await;
+        let labels = store
+            .write(move |tx| {
+                lessons::settle(
+                    tx,
+                    acc,
+                    &[Arrived {
+                        remote_id: id.into(),
+                        sender: from.into(),
+                        received_at: at,
+                        authenticated,
+                    }],
+                )?;
+                Ok(mail::message_labels(tx, acc, id)?.unwrap())
+            })
+            .await
+            .unwrap();
+        assert!(labels.iter().any(|l| l == expected), "{id}: {labels:?}");
+    }
+
+    store
+        .write(move |tx| {
+            lessons::note_undo(tx, &reported)?;
+            ops::undo(tx, &reported)
+        })
+        .await
+        .unwrap();
+    assert_eq!(known().await, [("vero@shop.it".into(), false)]);
 }
 
 #[tokio::test]
