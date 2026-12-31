@@ -340,6 +340,7 @@ ORDER BY m.received_at DESC LIMIT 100;
 | `account:polito` | `accounts.label` o email |
 | `category:people` `category:newsletters` (anche in italiano: `categoria:persone`, `categoria:newsletter`, `categoria:notifiche`, `categoria:comunicazioni`) | `messages.category` |
 | `has:pdf` `has:image` `has:spreadsheet` … | `EXISTS` su `attachments.kind` |
+| `card:treno` `card:pagamento` … e i gruppi `card:dafare` `card:spese` `card:consegne` `card:biglietti` `card:prenotazioni` `card:impegni` (anche `tipo:`) | `EXISTS` su `message_events`, senza le card scartate |
 | `before:` `after:` `older_than:7d` `newer_than:1m` | `received_at` |
 | `larger:5M` `smaller:100K` | `size_bytes` |
 | `filename:relazione` | colonna FTS `attachments` |
@@ -722,7 +723,7 @@ La categoria è calcolata **all'arrivo** del messaggio (nella stessa transazione
 
 **In attesa di risposta** (migrazione 0010): `follow_ups` (account, `Message-ID`, scadenza) contiene le richieste dei messaggi partiti che non sono ancora fra quelli sincronizzati; poi diventano una riga di `snoozes` con `waiting_reply = 1`. Passano da un dispositivo all'altro come `waiting/<account>/<Message-ID>`, accanto a `snooze/…`.
 
-**Eventi trovati nei messaggi** (migrazione 0011): `message_events` (messaggio, elenco in JSON con lo stato di ogni evento: nuovo, nel calendario, scartato; quando si è guardato). Un elenco vuoto vuol dire «guardato, non c'è niente», così non si chiede di nuovo. Segue il messaggio quando si cancella; non passa da un dispositivo all'altro.
+**Eventi trovati nei messaggi** (migrazione 0011): `message_events` (messaggio, elenco in JSON con tipologia, dati e stato di ogni card: nuova, nel calendario, scartata, e se è fatta o pagata; quando si è guardato). Un elenco vuoto vuol dire «guardato, non c'è niente», così non si chiede di nuovo. Segue il messaggio quando si cancella; non passa da un dispositivo all'altro.
 
 ### 3.12 Dispositivi (migrazione 0008)
 

@@ -161,7 +161,7 @@ Lista 300–520 px (default 380), messaggio flessibile. Sotto i 1000 px di largh
 - **Non letto**: puntino nel colore d'accento prima del nome + grassetto. Mai solo colore.
 - **Chip allegati**: fino a 2 con icona colorata per tipo (§6) e nome troncato al centro, poi "+N". Le immagini mostrano una micro-miniatura.
 - Icone di stato: allegato, speciale, invito di calendario, bozza in corso, risposta inviata.
-- **Azioni al passaggio del mouse** a destra: archivia, cestina, ricorda dopo, letto/non letto, speciale. Qui, nella barra del messaggio aperto e in quella di selezione, l'icona si colora sotto il puntatore: **verde** archivia, **rosso** cestina, **giallo** speciale, **viola** ricorda dopo, **arancione** sposta ed etichetta, **accento** tutte le altre. Sul telefono, dove non c'è il puntatore, le icone del messaggio aperto sono sempre colorate; indietro e il menu restano neutri.
+- **Azioni al passaggio del mouse** a destra: archivia, cestina, ricorda dopo, letto/non letto, speciale. Qui, nella barra del messaggio aperto e in quella di selezione, l'icona si colora sotto il puntatore: **verde** archivia, **rosso** cestina, **marrone** spam (mai rosso: si confonderebbe con il cestino), **giallo** speciale, **viola** ricorda dopo, **arancione** sposta ed etichetta, **accento** tutte le altre. Sul telefono, dove non c'è il puntatore, le icone del messaggio aperto sono sempre colorate; indietro e il menu restano neutri.
 - In Bozze e Inviati non compaiono Archivia e Spam, che lì non avrebbero effetto.
 - Altezze fisse per densità (comoda 84 px con chip, 72 px senza; compatta 40 px su una riga), così la virtualizzazione resta semplice e lo scorrimento fluido.
 - **Aggiornare**: scorrendo oltre l'inizio della lista compare l'indicatore; al rilascio si controllano solo gli account della vista (tutti in quella unificata, uno solo in una sua casella).
@@ -208,6 +208,8 @@ Ogni riga supporta **quattro azioni configurabili**: scorrimento **corto** e **l
 | Sinistra corto | Archivia | verde |
 | Sinistra lungo | Cestina | rosso |
 
+Le altre azioni hanno il colore che hanno nel resto dell'app: Spam marrone, *Sposta in…*, *Etichetta…* e *Cambia categoria…* arancione, *Ricorda dopo…* viola.
+
 Azioni disponibili per ogni slot: *Nessuna, Letto/non letto, Archivia, Cestina, Speciale, Sposta in…, Etichetta… (Gmail), Spam, Cambia categoria…, Ricorda dopo…*.
 
 Comportamento:
@@ -234,11 +236,23 @@ Toglie una conversazione dalla posta in arrivo fino al momento scelto: *Tra due 
 
 Come nello sketch, dall'alto in basso:
 
-1. **Barra azioni** (icone con tooltip), in gruppi separati da divisori verticali: Cestina, Archivia, Ricorda dopo | Sposta, Etichetta, Letto/non letto, Speciale | **Rispondi, Rispondi a tutti, Inoltra**; a destra Altro (spam, in rosso, e cambia categoria, in arancione). Sul telefono le stesse azioni in alto, tranne le tre di risposta che stanno in basso (§19).
+1. **Barra azioni** (icone con tooltip), in gruppi separati da divisori verticali: Cestina, Archivia, Ricorda dopo | Sposta, Etichetta, Letto/non letto, Speciale | **Rispondi, Rispondi a tutti, Inoltra**; a destra Altro (spam, in marrone, e cambia categoria, in arancione). Sul telefono le stesse azioni in alto, tranne le tre di risposta che stanno in basso (§19).
 2. **Oggetto** in Geist 24 px, sotto: badge account (colore + nome), etichette, categoria e, per le liste, **Disiscriviti** (`MailMinus`; mai nello spam e nel cestino): apre una finestra che mostra i passaggi (una richiesta al sito, un messaggio alla lista o una pagina nel browser), poi l'avanzamento, con qualche secondo per ripensarci, e l'esito. I toni sono rossi, perché toglie qualcosa.
 3. **Messaggi del thread** impilati: ognuno ha un'intestazione con **avatar** (40 px), nome, indirizzo al passaggio del mouse, destinatari ("a me, Anna e altri 2"), data relativa e **Riassumi** (`Sparkles`); i messaggi vecchi sono compressi in una riga, gli ultimi e i non letti espansi.
    Il **riassunto** sta in un riquadro con la sfumatura dell'AI tra l'intestazione e il corpo: una frase e pochi punti, copia, rifai, chiudi. Accanto a *Riassumi*, un menu con *Traduci* e *Chiedi altro*. Nessun riquadro dice quale modello risponde.
-   Gli **eventi trovati** dall'AI sono carte con colore, icona e disposizione del loro tipo: un viaggio ha orari, tratta e posto; un soggiorno arrivo e partenza; una consegna il giorno e l'ordine; il resto data, ora e luogo. *Aggiungi al calendario*, *Modifica prima*, una croce per scartarle. Se un messaggio sembra contenerne uno e non si è ancora guardato, c'è un pulsante per cercarlo.
+   Le **card** dell'AI hanno colore, icona e disposizione della loro tipologia, e sono larghe quanto il corpo del messaggio: un viaggio ha orari, tratta e posto; un soggiorno arrivo e partenza; una consegna il giorno e l'ordine; un pagamento importo, metodo e ricevuta; il resto data, ora e luogo. Ogni dettaglio ha l'icona di ciò che dice (binario, carrozza, posto, gate…). *Metti in calendario*, *Modifica prima*, una croce per scartarle. Se un messaggio sembra contenerne una e non si è ancora guardato, c'è un pulsante per cercarla.
+   Le tipologie, per gruppi:
+
+   | Gruppo | Tipologie |
+   |---|---|
+   | **Da fare** | Task (qualcosa da fare, controllare, consegnare), Scadenza |
+   | **Spese** | Da pagare (`Wallet`: bollette, avvisi), Pagamento (`ReceiptEuro`: già pagato, è la ricevuta) |
+   | **Consegne** | Consegna (un pacco), Delivery (`Hamburger`, giallo: cibo e spesa a casa) |
+   | **Biglietti** | Treno, Volo, Autobus, Traghetto, Spettacolo, Cinema, Sport |
+   | **Prenotazioni** | Soggiorno, Ristorante, Auto |
+   | **Impegni** | Esame, Lezione, Incontro, Visita, Evento |
+
+   Il nome della tipologia è un menu, **Che cos'è davvero?**: la si corregge e l'AI ne tiene conto per le mail simili. Task, scadenze e cose da pagare si segnano come fatte o pagate (*Da pagare* diventa *Pagamento*) e si riaprono. Con l'aggiunta automatica un task entra nel calendario solo se ha una data; una delivery mai.
    Sotto l'ultimo messaggio di una persona, **Risposte pronte**: tre proposte brevi che aprono la composizione già scritta.
 4. **Corpo** nell'iframe sicuro, che si adatta all'altezza del contenuto; nel tema scuro sfondi chiari e testi scuri vengono adattati, con un pulsante per vedere i colori originali; avviso "Immagini bloccate · Carica · Sempre da questo mittente".
 5. **Allegati** in fondo al messaggio (§6): immagini come miniature, gli altri file come card, con "Salva tutti". Sotto gli allegati non c'è nient'altro: le azioni di risposta stanno solo nella barra in alto (revisione dell'utente, 2026-12-20).
@@ -303,7 +317,8 @@ Le immagini sono scaricate dal backend Rust (niente cookie, niente referrer), ri
 - **Popup fluttuante** (isola rialzata, 720 × 640 px, ridimensionabile e spostabile) che non blocca il resto dell'app: si può consultare la posta mentre si scrive.
 - **Schermo intero** con il pulsante `Maximize2` o `Mod Shift F`: occupa tutta l'area a destra della barra laterale, con il testo centrato su una larghezza leggibile (max 760 px).
 - **Riduci**: il popup diventa una pillola in basso a destra; più bozze aperte si impilano come pillole.
-- Chiudendo, la bozza resta salvata; *Elimina bozza* è un'azione esplicita.
+- La croce chiede se **mantenere la bozza o eliminarla**, solo se c'è qualcosa di scritto; il cestino chiede conferma. `Esc` chiude e la bozza resta.
+- L'oggetto è in grassetto; il titolo della finestra ha lo stile di quelli delle isole (*Posta in arrivo*).
 
 ```
 ╭──────────────────────────────────────────────────────── ─  ⤢  ✕ ╮
@@ -335,7 +350,7 @@ Chip con avatar, autocompletamento da rubrica + indirizzi usati (ordinati per fr
 
 `Invia` con menu: *Invia più tardi…* (orari suggeriti + calendario). Dopo l'invio, toast "Inviato · Annulla" per la durata del ritardo configurato.
 
-**Barra in basso**: *Invia*, *Invia più tardi*, clessidra, *Allega*, *Modelli*, *Firma*, cestino (rosso al passaggio). Ognuno apre un riquadro con lo stesso aspetto (icona, titolo, una riga di spiegazione, contenuto, azioni in fondo) e **ne resta aperto uno solo**. *Allega* mostra i file con il peso totale; sulla graffetta un numero nel colore d'accento.
+**Barra in basso**: *Invia*, *Invia più tardi*, clessidra, *Allega*, *Modelli*, *Firma*, cestino. Ogni icona ha il suo colore, al passaggio e nel suo riquadro: arancione la clessidra, accento gli allegati, rosa i modelli, verde la firma, rosso il cestino. Ognuno apre un riquadro con lo stesso aspetto (icona, titolo, una riga di spiegazione, contenuto, azioni in fondo) e **ne resta aperto uno solo**. *Allega* mostra i file con il peso totale; sulla graffetta un numero nel colore d'accento.
 
 Accanto, la clessidra **Avvisami se nessuno risponde**: un interruttore da attivare e poi la scelta del termine (1 giorno, 3 giorni, 1 settimana, 2 settimane). Attiva è arancione. Un divisore la separa da allegati, modelli e firma.
 
@@ -374,7 +389,7 @@ Sezione separata (`CalendarDays` nella barra laterale) per **vedere e modificare
 
 ### 10.1 Home
 
-Schermata facoltativa sul modello di Spark (richiesta dell'utente): saluto e data su un cielo che cambia con l'ora, il campo dei comandi, *Chiedi all'AI*, *Il punto della giornata*, *Posta in arrivo*. Il punto della giornata (ciò che conta tra posta e impegni) compare sotto solo quando lo si chiede, e si chiude. Poi i riquadri: **Da leggere** (i messaggi nuovi delle categorie scelte: di norma solo Persone), **Speciali**, **Ricorda dopo**, **Prossimi impegni** (con quanto manca al prossimo e *Partecipa* se una videochiamata è in corso o entro un quarto d'ora; un evento di più giorni già cominciato non nasconde il prossimo) e in fondo i numeri di Comunicazioni, Notifiche, Newsletter e bozze, colorati solo se c'è qualcosa. **La pagina non scorre mai**: i riquadri si dividono l'altezza e ciò che non ci sta scorre al loro interno. Ognuno porta alla sua parte dell'app (*Vai a…*).
+Schermata facoltativa sul modello di Spark (richiesta dell'utente): saluto e data su un cielo che cambia con l'ora, il campo dei comandi, *Chiedi all'AI*, *Il punto della giornata*. Il punto della giornata (ciò che conta tra posta e impegni) compare sotto solo quando lo si chiede, e si chiude. Poi i riquadri: **Da leggere** (i messaggi nuovi delle categorie scelte: di norma solo Persone), **Speciali**, **Ricorda dopo**, **Prossimi impegni** (con quanto manca al prossimo e *Partecipa* se una videochiamata è in corso o entro un quarto d'ora; un evento di più giorni già cominciato non nasconde il prossimo) e in fondo i numeri di Comunicazioni, Notifiche, Newsletter e bozze, colorati solo se c'è qualcosa. **La pagina non scorre mai**: i riquadri si dividono l'altezza e ciò che non ci sta scorre al loro interno. Ognuno porta alla sua parte dell'app (*Vai a…*).
 
 *Impostazioni → Home* (nella Home non c'è un pulsante): mostrarla nella barra, aprire l'app sulla Home o sulla Posta (predefinita), **disposizione**, sezioni visibili e loro ordine, se mostrare anche i **riquadri vuoti** (di norma no), quali **categorie** in *Da leggere*, uno **sfondo per il tema chiaro e uno per quello scuro**, disegnati con sfumature in CSS, e il **tono delle finestre** (*Neutro*, *Leggero*, *Deciso*): quanto isole, menu e finestre prendono il colore dello sfondo.
 
@@ -389,7 +404,7 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 | Sezione | Impostazioni |
 |---|---|
 | **Generale** | schermata d'avvio, Home nella barra, conferma prima di spostare 20 o più conversazioni insieme |
-| **AI** | aiuto dell'AI, permesso di inviare i testi a Claude (computer), prova del collegamento, **autonomia dei comandi**, **dalle mail al calendario** (leggi le mail e trova gli eventi; aggiungili da sola al calendario), con un rimando anche in Calendario |
+| **AI** | aiuto dell'AI, permesso di inviare i testi a Claude (computer), prova del collegamento, **modello** (Automatico, Haiku, Sonnet, Opus, Fable), **impegno** e modello per leggere le mail sul computer, **variante di Gemini Nano** sul telefono, *Come conta nel tuo account*, **autonomia dei comandi**, **dalle mail al calendario** (leggi le mail e trova gli eventi; aggiungili da sola al calendario), con un rimando anche in Calendario |
 | **Specifiche del dispositivo** | ciò che vale solo qui. Computer: avvio con il sistema, app predefinita per la posta, pannello di lettura, barra laterale, composizione a schermo intero, gesti con il mouse, cartella dei dati. Telefono: avvisi, suoni, batteria, controlli |
 | **Aspetto** | tema (Sistema/Chiaro/Scuro), colore d'accento, densità (comoda/compatta), dimensione del testo (90–125%), righe di anteprima (0–2), mostra avatar, mostra chip allegati, indicatore account (striscia/puntino/anello/nessuno), **colore dell'AI** (Aurora, Nebulosa, Notte) per ogni tema, riduci animazioni |
 | **Account** | per ogni account: **che cosa usare** (posta, calendari, contatti), **nome**, **icona**, **colore**, connessione e modalità legacy, diagnostica; ordine degli account. Firme e notifiche per account sono nelle loro sezioni |
@@ -415,7 +430,7 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 |---|---|---|
 | **Benvenuto** | tema, "Aggiungi il primo account" | Button, Card |
 | **Aggiungi account** | 1. provider (Google, iCloud, IMAP: senza nomi di singoli gestori) · 2. indirizzo: i server si trovano da soli e si vedono prima di chiedere la password (modificabili); se la casella è di Google si passa a Google · 3. password e **prova reale** di ricezione e invio, con errori spiegati; se il problema è TLS si dice quale ("offre solo DHE con chiave a 1024 bit") e si propone la modalità legacy per quell'account · 4. **nome e colore** | Dialog, Input, Select |
-| **Ricerca** | campo con suggerimenti di operatori e contatti; i filtri riconosciuti diventano chip | Command, Badge |
+| **Ricerca** | §16.2 | Dialog, Badge |
 | **Account → Connessione** | server, sicurezza, nome utente, password (vuota = invariata), interruttore **Modalità compatibilità legacy** con avviso di due righe e opzioni; "Prova e salva" non salva nulla che non funzioni | Dialog, Tabs, Switch, Select, Input |
 | **Account → Diagnostica** | ultimo report TLS (protocollo, cifrario, scambio chiavi, certificati e impronte), **Esegui sonda** con l'elenco dei tentativi e il motivo | Tabs |
 | **Agenti → Profili** | una riga per profilo con livello, ultimo uso e interruttore; **Collega Claude** guida in tre passi (programma, libertà, collegamento) con un elenco che si spunta da solo mentre Flymail scrive la configurazione, prova la connessione e aspetta che Claude arrivi. Per gli altri programmi mostra il token una volta e i testi da copiare | Tabs, Switch |
@@ -443,6 +458,7 @@ Stroke 1.75, 16 px nell'interfaccia, 18 px nelle barre azioni.
 | Concetto | Icona |
 |---|---|
 | Sezioni Home, Posta, Calendario, Contatti, Impostazioni | `House`, `Mail`, `CalendarDays`, `BookUser`, `Settings` |
+| Gruppi delle card: da fare, spese, consegne, biglietti, prenotazioni, impegni | `ListTodo`, `Coins`, `Package`, `Ticket`, `BedDouble`, `CalendarCheck2` |
 | In arrivo, Inviati, Bozze, Cestino, Spam, Archivio | `Inbox`, `Send`, `FilePen`, `Trash2`, `ShieldAlert`, `Archive` |
 | Speciali, Etichetta, Cartella | `Star`, `Tag`, `Folder` |
 | Categorie | `User`, `Megaphone`, `Bell`, `Newspaper`, `MailOpen` |
@@ -464,7 +480,7 @@ Stroke 1.75, 16 px nell'interfaccia, 18 px nelle barre azioni.
 |---|---|---|
 | Globale | `Mod K` | comandi (§16.1) |
 | | `g h` o `Mod Shift 0` | Home |
-| | `/` o `Mod F` | cerca |
+| | `/` o `Mod F` | cerca nella posta (§16.2) |
 | | `c` | scrivi |
 | | `Mod Shift 1` / `2` / `3` | sezione Posta / Calendario / Contatti |
 | | `g` poi `i` / `s` / `d` / `t` / `a` | In arrivo / Speciali / Bozze / Inviati / Archivio |
@@ -507,6 +523,15 @@ Una finestra al centro, come in Spark: si scrive che cosa si vuole fare e `Invio
 - Ogni riga mostra a destra la sua **scorciatoia**, quella attuale se è stata cambiata.
 - La ricerca ignora accenti e maiuscole e trova anche sinonimi ("elimina" per *Cestina*), persone, eventi e, per ultima, la ricerca nella posta.
 
+### 16.2 Cerca nella posta (`Mod F`)
+
+La stessa finestra di `Mod K` e `Mod J`, con gli stessi gesti; sul telefono a tutto schermo. I risultati compaiono mentre si scrive.
+
+- **Filtri** sotto il campo. Prima i **gruppi** delle card (§5) che ci sono davvero nella posta, con quante conversazioni; premuto un gruppo compaiono le sue tipologie, per restringere. *Tutte le categorie* mostra l'elenco intero, diviso per gruppi. Poi i filtri rapidi: da leggere, speciali, allegati, periodo.
+- **Cerca con l'AI** (`Mod Invio`) traduce le parole dell'utente in una ricerca, e solo quando la si chiede: una riga dice che cosa ha capito e quale ricerca ha scritto, e *Togli* torna a prima. Il modello non vede i messaggi.
+- `Invio` apre la conversazione scelta; `Maiusc Invio` o *Mostra tutti nella lista* porta i risultati nella lista; `Backspace` a campo vuoto toglie l'ultimo filtro, poi torna ai comandi.
+- Le ultime ricerche restano solo sul dispositivo.
+
 ## 17. Accessibilità
 
 - Tutto si usa con la tastiera; anello di focus visibile (accento, 2 px).
@@ -539,4 +564,5 @@ Stessi token, componenti e testi del computer; cambia la disposizione. Le regole
 - **Lettore**: in alto le stesse azioni del computer; in basso *Rispondi* su due terzi della larghezza e *Rispondi a tutti* e *Inoltra* come sole icone. Le mail più larghe dello schermo si rimpiccioliscono per starci. Gli allegati si aprono con un tocco, si condividono o si salvano in Download. Il testo si seleziona con il menu di Android; tenendo premuto un **link** si vede l'indirizzo intero, con l'avviso se il testo ne dice un altro, e *Apri*, *Copia*, *Condividi*.
 - **Impostazioni** a due livelli: elenco delle sezioni, poi la sezione. Le sezioni sono quelle del computer; Scorciatoie e Agenti spiegano perché qui non si applicano.
 - **Notifiche** della posta con l'avatar di chi scrive e il colore dell'account, in uno di due modi a scelta (*Specifiche del dispositivo → Colore dell'account negli avvisi*): **linea** accanto al nome (predefinita) o **anello** attorno all'avatar. Il segno di Flymail resta blu. Un gruppo per ogni account, con il suo nome se sono più di uno.
+- **Finestre a tutto schermo** (menu laterale, impostazioni, ricerca): non sono modali per Radix, che bloccando la pagina ridisegnava la lista e la faceva lampeggiare; il velo è nostro (`components/ui/veil.tsx`).
 - **Notifiche** con *Già letto · Elimina · Archivia*, divise in canali (posta, eventi, promemoria) da regolare in Android.

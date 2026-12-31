@@ -8,6 +8,37 @@ Un punto che riguarda solo alcune piattaforme comincia con il loro nome in grass
 punti: **Android**, **Mac**, **Windows**, **Mac e Windows**.
 -->
 
+## 0.13.2 — 2026-12-31
+
+### Novità
+
+- Cerca nella posta ha una finestra tutta sua, come Chiedi all'AI: si apre con la lente o con ⌘F (Ctrl F) e mostra i risultati mentre scrivi.
+- Nella ricerca puoi partire da ciò che cerchi: Da fare, Spese, Consegne, Biglietti, Prenotazioni e Impegni. Dentro ogni gruppo trovi le singole categorie: in Biglietti, per esempio, treni, aerei e concerti.
+- Cerca con l'AI: scrivi con parole tue, per esempio «quanto ho speso per le cuffie», e l'AI prepara la ricerca. Lo fa solo quando lo chiedi e non legge i messaggi.
+- Quattro nuove card sopra le mail: Task per le cose da fare o da consegnare, Scadenza, Da pagare per le bollette e Delivery per il cibo a casa.
+- Se l'AI sbaglia, premi il nome della card e scegli quello giusto: se ne ricorda per le mail simili.
+- Task, scadenze e cose da pagare si segnano come fatte.
+- **Mac e Windows**: in Impostazioni → AI scegli il modello di Claude e quanto deve impegnarsi, e leggi come le richieste contano nel tuo account.
+- **Android**: se il telefono ha più versioni di Gemini Nano, scegli quale usare.
+
+### Migliorie
+
+- La card Pagamento ora è la ricevuta di ciò che hai già pagato, anche con PayPal: importo, metodo e numero. Prima compariva spesso come ordine.
+- Le card hanno icone più precise in ogni dettaglio e sono larghe quanto il messaggio.
+- Nella finestra di scrittura ogni pulsante in basso ha il suo colore: arancione la clessidra, blu gli allegati, rosa i modelli, verde la firma.
+- Oggetto e titolo della finestra di scrittura sono più evidenti.
+
+### Cambiamenti
+
+- Spam è marrone in tutta l'app, così non si confonde con il Cestino, che resta rosso.
+- Eliminare una bozza chiede conferma, e la X chiede se mantenerla o eliminarla.
+- Nella Home non c'è più il pulsante Posta in arrivo.
+
+### Correzioni
+
+- **Android**: aprendo il menu laterale o le impostazioni la lista dei messaggi lampeggiava.
+- Cambia categoria è arancione anche nelle impostazioni dei gesti.
+
 ## 0.13.1 — 2026-12-31
 
 ### Migliorie
