@@ -294,7 +294,15 @@ Riassunto (dettagli in [MCP.md](MCP.md) e [SECURITY.md](SECURITY.md#5-server-mcp
 - **stdio**: `flymail-mcp` è un *tubo* tra il client e l'app attraverso un **Unix domain socket** (`0600`) o una **named pipe** (`crates/link`); la prima riga è il token. Se l'app è chiusa la avvia con `--background` (nessuna finestra) e attende fino a 10 s.
 - **Tray**: *Apri Flymail · Interrompi tutti gli agenti · Esci da Flymail*. Con *Resta attiva quando chiudi la finestra* l'app continua lì; di norma chiudere la finestra la chiude.
 
-### 4.11 App Tauri e frontend
+### 4.11 Aiuto dell'AI
+
+`src-tauri/src/ai/` prepara le richieste e sceglie il motore; `src/features/ai/` ha i due riquadri. Regole di sicurezza in [SECURITY.md §5.7](SECURITY.md#57-aiuto-dellai).
+
+- **Computer** (`claude.rs`): avvia `claude -p` con l'installazione e l'accesso dell'utente. Haiku per i riassunti, Sonnet per scrivere. Se manca o non è collegato, il riquadro dice che cosa fare.
+- **Android** (`nano.rs`, `Ai.kt`): Gemini Nano con la Prompt API di ML Kit. Se il modello è da scaricare lo si chiede all'utente. Un testo troppo lungo perde la parte centrale. Funziona solo con l'app in primo piano.
+- **Perché non MCP**: con MCP è il client (Claude) a chiamare Flymail. Il verso opposto, *sampling*, è deprecato nella specifica del 2026-07-28.
+
+### 4.12 App Tauri e frontend
 
 - **IPC**: comandi Tauri tipizzati; i tipi TypeScript vengono **generati** dai tipi Rust con `tauri-specta` (fallback: `ts-rs`), così frontend e backend non divergono. Eventi backend → UI (`mail-changed`, `agent-activity`, `agent-approvals`, `agents-changed`, …) via `tauri::Emitter`.
 - **Stato frontend**: **TanStack Query** per i dati dal backend (cache, invalidazione su evento `mail:changed`), **Zustand** per lo stato puramente UI (selezione, pannelli, composizioni aperte). Liste con **TanStack Virtual**.
@@ -470,3 +478,5 @@ Il dataset sintetico è in `crates/store/src/synthetic.rs` (feature `synthetic`:
 - 2026-12-28 — Android: il colore dell'account negli avvisi è una linea in un nostro layout o un anello disegnato nell'avatar, a scelta dell'utente — il titolo colorato non si può: `Notification` ne toglie gli stili. Gruppi per account in entrambi i casi, perché Android 16 raccoglie comunque.
 - 2026-12-31 — «Avvisami se non rispondono» vale per il messaggio inviato, riconosciuto dal suo `Message-ID` — la conversazione di un messaggio nuovo non esiste ancora quando parte, e su IMAP non c'è un altro modo di ritrovarla.
 - 2026-12-31 — Disiscriversi non tocca i messaggi già ricevuti e non blocca il mittente — chi vuole toglierli ha già *Cestina* e *Segnala come spam*, e una richiesta riuscita non prova che il mittente la rispetti.
+- 2026-12-31 — Aiuto dell'AI: Claude Code sul computer e il modello del telefono su Android, su scelta dell'utente — nessuna chiave da gestire e nessun nostro server. Il modello di Apple funzionava ma è stato scartato dall'utente.
+- 2026-12-31 — Android: Settimana mostra tre giorni che scorrono e Mese ha l'elenco sotto — sette colonne in 360 px non lasciano leggere né toccare.

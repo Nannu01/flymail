@@ -228,8 +228,9 @@ Toglie una conversazione dalla posta in arrivo fino al momento scelto: *Tra due 
 Come nello sketch, dall'alto in basso:
 
 1. **Barra azioni** (icone con tooltip), in gruppi separati da divisori verticali: Cestina, Archivia, Ricorda dopo | Sposta, Etichetta, Letto/non letto, Speciale | **Rispondi, Rispondi a tutti, Inoltra**; a destra Altro (stampa, mostra originale, blocca mittente, cambia categoria).
-2. **Oggetto** in Geist 24 px, sotto: badge account (colore + nome), etichette, categoria e, per le liste, **Disiscriviti** (`MailMinus`; mai nello spam e nel cestino): chiede conferma dicendo che cosa succede, cioè una richiesta al sito, un messaggio alla lista o una pagina che si apre nel browser.
-3. **Messaggi del thread** impilati: ognuno ha un'intestazione con **avatar** (40 px), nome, indirizzo al passaggio del mouse, destinatari ("a me, Anna e altri 2"), data relativa; i messaggi vecchi sono compressi in una riga, gli ultimi e i non letti espansi.
+2. **Oggetto** in Geist 24 px, sotto: badge account (colore + nome), etichette, categoria e, per le liste, **Disiscriviti** (`MailMinus`; mai nello spam e nel cestino): apre una finestra che mostra i passaggi (una richiesta al sito, un messaggio alla lista o una pagina nel browser), poi l'avanzamento, con qualche secondo per ripensarci, e l'esito.
+3. **Messaggi del thread** impilati: ognuno ha un'intestazione con **avatar** (40 px), nome, indirizzo al passaggio del mouse, destinatari ("a me, Anna e altri 2"), data relativa e **Riassumi** (`Sparkles`); i messaggi vecchi sono compressi in una riga, gli ultimi e i non letti espansi.
+   Il **riassunto** sta in un riquadro viola tra l'intestazione e il corpo: una frase e pochi punti, copia, rifai, chiudi, chi l'ha scritto e l'avviso che può sbagliare.
 4. **Corpo** nell'iframe sicuro, che si adatta all'altezza del contenuto; nel tema scuro sfondi chiari e testi scuri vengono adattati, con un pulsante per vedere i colori originali; avviso "Immagini bloccate · Carica · Sempre da questo mittente".
 5. **Allegati** in fondo al messaggio (§6): immagini come miniature, gli altri file come card, con "Salva tutti". Sotto gli allegati non c'è nient'altro: le azioni di risposta stanno solo nella barra in alto (revisione dell'utente, 2026-12-20).
 
@@ -301,7 +302,7 @@ Le immagini sono scaricate dal backend Rust (niente cookie, niente referrer), ri
 │ A    [Mario Rossi ✕] [anna@…✕] ______________        Cc  Ccn     │
 │ Oggetto ________________________________________________         │
 │──────────────────────────────────────────────────────────────────│
-│ B  I  U  S │ H ▾ │ • 1. │ ❝ │ 🔗 │ 🎨 │ ⇤ ⇥ │ ⌫ format           │
+│ ✦ Scrivi con AI │ B  I  U  S │ H ▾ │ • 1. │ ❝ │ 🔗 │ 🎨 │ ⇤ ⇥ │ ⌫ format           │
 │                                                                  │
 │  Testo ricco…                                                    │
 │                                                                  │
@@ -309,7 +310,7 @@ Le immagini sono scaricate dal backend Rust (niente cookie, niente referrer), ri
 │  Firma dell'account                                              │
 │──────────────────────────────────────────────────────────────────│
 │ [▤ Relazione.pdf ✕] [▦ dati.xlsx ✕]                              │
-│ 📎  ▤ Modelli  ✍ Firma ▾                        [ Invia  ▾ ]     │
+│ [ Invia | ▾ ]  ⧗ │ 📎  ▤ Modelli  ✍ Firma ▾                🗑    │
 ╰──────────────────────────────────────────────────────────────────╯
 ```
 
@@ -324,6 +325,12 @@ Chip con avatar, autocompletamento da rubrica + indirizzi usati (ordinati per fr
 ### 8.4 Invio
 
 `Invia` con menu: *Invia più tardi…* (orari suggeriti + calendario). Dopo l'invio, toast "Inviato · Annulla" per la durata del ritardo configurato.
+
+Accanto, la clessidra **Avvisami se nessuno risponde**: un interruttore da attivare e poi la scelta del termine (1 giorno, 3 giorni, 1 settimana, 2 settimane). Attiva è arancione. Un divisore la separa da allegati, modelli e firma.
+
+### 8.5 Scrivi con AI
+
+Primo tasto della barra di formattazione, su ogni piattaforma (sul telefono solo «AI»). Apre un riquadro sotto la barra: si scrive la richiesta, si legge la proposta, poi *Usa questo testo*, *Riprova* o *Indietro*. Con del testo già scritto propone anche di correggerlo, accorciarlo o cambiarne il tono. La firma e la citazione non si toccano; l'inserimento si annulla.
 
 ## 9. Firme e modelli
 
@@ -370,7 +377,7 @@ L'app è **altamente personalizzabile**: ogni comportamento descritto in questo 
 
 | Sezione | Impostazioni |
 |---|---|
-| **Generale** | schermata d'avvio, Home nella barra, avvio con il sistema (anche senza finestra), Flymail come app predefinita per `mailto:` (macOS), conferma prima di spostare 20 o più conversazioni insieme |
+| **Generale** | schermata d'avvio, Home nella barra, avvio con il sistema (anche senza finestra), Flymail come app predefinita per `mailto:` (macOS), conferma prima di spostare 20 o più conversazioni insieme, **aiuto dell'AI** e permesso di inviare i testi a Claude |
 | **Aspetto** | tema (Sistema/Chiaro/Scuro), colore d'accento, densità (comoda/compatta), dimensione del testo (90–125%), righe di anteprima (0–2), mostra avatar, mostra chip allegati, indicatore account (striscia/puntino/anello/nessuno), posizione del pannello di lettura, barra laterale compressa di default, riduci animazioni |
 | **Account** | per ogni account: **che cosa usare** (posta, calendari, contatti), **nome**, **icona**, **colore**, connessione e modalità legacy, diagnostica; ordine degli account. Firme e notifiche per account sono nelle loro sezioni |
 | **Home** | disposizione, riquadri e loro ordine, categorie in *Da leggere*, riquadri vuoti, lunghezza, sfondo chiaro e scuro |
@@ -512,7 +519,8 @@ Stessi token, componenti e testi del computer; cambia la disposizione. Le regole
 - **Indietro** (gesto o tasto) chiude ciò che è aperto sopra: finestra, compositore, lettore, selezione, ricerca; poi torna alla sezione iniziale e infine esce.
 - **Bordi**: si disegna sotto le barre di sistema e si rispettano i margini comunicati da Android, anche per menu ed elenchi a comparsa (`src/lib/insets.ts`). La pagina finisce dove comincia la tastiera.
 - **Misure**: elementi toccabili di almeno 40 px, testo e spazi un po' più grandi, su cui agisce ancora *Dimensione del testo*.
-- **Larghezza**: la pagina non è mai più larga dello schermo. Ciò che non ci sta (barre degli strumenti, disposizioni e sfondi della Home, elenco delle firme) scorre di lato nella sua riga: classe `strip` in `globals.css`.
+- **Larghezza**: la pagina non è mai più larga dello schermo. Le barre di formattazione scorrono di lato nella loro riga (classe `strip` in `globals.css`); le altre scelte vanno a capo. I titoli stanno sopra e i contatori sotto.
+- **Calendario**: *Mese* è una griglia con i pallini degli eventi e, sotto, l'elenco del giorno scelto. *Settimana* ha in alto i sette giorni e sotto tre colonne che scorrono di lato; *Giorno* lo stesso con una colonna. Un tocco su un'ora libera mostra «+ ora», un secondo tocco apre l'editor. *Agenda* è come sul computer.
 - **Gesti**: scorrimento delle righe come in §4.3, pressione lunga per selezionare (poi basta un tocco), tiro verso il basso per aggiornare, scorrimento laterale nel calendario per cambiare periodo.
 - **Lettore**: gestione in alto, *Rispondi* e *Inoltra* in basso. Le mail più larghe dello schermo si rimpiccioliscono per starci. Gli allegati si aprono con un tocco, si condividono o si salvano in Download. Il testo si seleziona con il menu di Android; tenendo premuto un **link** si vede l'indirizzo intero, con l'avviso se il testo ne dice un altro, e *Apri*, *Copia*, *Condividi*.
 - **Impostazioni** a due livelli: elenco delle sezioni, poi la sezione. In più c'è **Telefono**: avvisi, suoni, limiti di batteria, ogni quanto controllare la posta, connessione sempre attiva. Mancano Scorciatoie e Agenti.

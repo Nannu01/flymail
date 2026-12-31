@@ -314,3 +314,4 @@ Decisa dall'utente il 2026-12-25, avviata con il suo via libera il 26. Telefono 
 | 2026-12-26 | 8 | 0.9.0: correzioni chieste dopo la prova sul telefono vero (immagini, bozze, frequenza dei controlli, menu, icona). |
 | 2026-12-28 | 8 | 0.10.0: avvisi con avatar e colore dell'account, copia e link nei messaggi, impostazioni e barre che non allargano la pagina, novità delle versioni. |
 | 2026-12-31 | 8 | 0.11.0: orari degli eventi su più giorni, l'app impara dalle correzioni, disiscrizione, tutto letto, avviso se nessuno risponde, duplica evento. |
+| 2026-12-31 | 8 | 0.12.0: riassunti e scrittura con l'AI, calendario del telefono rifatto, finestra di disiscrizione, clessidra accanto a Invia, testi non più tagliati. Gemini Nano da provare sul telefono vero. |

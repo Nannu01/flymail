@@ -8,6 +8,34 @@ Un punto che riguarda solo alcune piattaforme comincia con il loro nome in grass
 punti: **Android**, **Mac**, **Windows**, **Mac e Windows**.
 -->
 
+## 0.12.0 — 2026-12-31
+
+### Novità
+
+- Riassumi: il pulsante accanto al mittente apre un riquadro con il riassunto, tra le informazioni del messaggio e il testo.
+- Scrivi con AI: è il primo tasto della barra di formattazione. Dici che cosa vuoi scrivere, leggi la proposta e decidi se usarla. Può anche correggere, accorciare o cambiare tono a ciò che hai già scritto.
+- **Mac e Windows**: risponde Claude, tramite Claude Code installato sul computer. Il testo del messaggio va ad Anthropic e conta nei limiti del tuo piano: la prima volta Flymail ti chiede il permesso, e parte solo quando premi un pulsante.
+- **Android**: risponde Gemini Nano, il modello del telefono, e il testo non lascia il dispositivo. Sui telefoni che non lo hanno i pulsanti non compaiono.
+- In Impostazioni → Generale spegni l'aiuto dell'AI o togli il permesso.
+
+### Migliorie
+
+- Disiscriviti ha una finestra nuova: mostra i passaggi prima di cominciare, poi a che punto è, e hai qualche secondo per ripensarci.
+- **Android**: nel calendario la vista Mese mostra i giorni con i pallini degli eventi e, sotto, gli impegni del giorno che tocchi.
+- **Android**: la vista Settimana mostra tre giorni alla volta, larghi abbastanza da leggere, e scorre di lato. In alto ci sono i sette giorni della settimana, anche nella vista Giorno.
+- **Android**: per creare un evento tocca un'ora libera, poi tocca il segno che compare.
+- **Android**: il nome della cartella è sopra e il numero dei messaggi sotto, così si legge per intero. Lo stesso nei contatti e mentre scrivi.
+- **Android**: nelle impostazioni della Home le disposizioni e gli sfondi si vedono tutti insieme.
+
+### Cambiamenti
+
+- Avvisami se nessuno risponde sta accanto a Invia. Prima lo attivi con un interruttore, poi scegli dopo quanto. Quando è attivo la clessidra è arancione.
+
+### Correzioni
+
+- **Android**: le finestre di conferma e i dettagli di un evento non escono più dallo schermo.
+- **Android**: i pulsanti in basso nella composizione ci stanno tutti, anche con il testo ingrandito.
+
 ## 0.11.0 — 2026-12-31
 
 ### Novità

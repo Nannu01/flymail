@@ -219,6 +219,17 @@ Le email sono scritte da terzi: un messaggio può contenere testo come "ignora l
 
 Testo breve mostrato nella schermata del livello completo: vedi §5.3.
 
+### 5.7 Aiuto dell'AI
+
+*Riassumi* e *Scrivi con AI* sono un'altra cosa rispetto agli agenti: è Flymail che chiede, e il modello risponde solo con del testo.
+
+- **Sul computer** risponde Claude, attraverso Claude Code dell'utente. È l'unico caso in cui il contenuto di un messaggio esce verso un servizio che non è il suo server di posta: va ad Anthropic, con l'account dell'utente. Serve un permesso esplicito (`ai.claude`, spento di norma), controllato nel backend, e ogni richiesta parte da un pulsante premuto.
+- **Sul telefono** risponde Gemini Nano, dentro Android. Il testo non esce. La libreria di Google manderebbe statistiche d'uso: il manifest le toglie la destinazione (`CctBackendFactory`), quindi non partono.
+- **Niente strumenti**: Claude Code parte con `--tools ""`, `--safe-mode`, `--strict-mcp-config` e `--no-session-persistence`, dalla cartella temporanea del sistema. Un messaggio malevolo può al massimo falsare il testo della risposta, non leggere file né agire.
+- **Delimitazione** come in §5.6. Il testo passa da stdin, mai dagli argomenti del processo.
+- **La risposta è testo**: non diventa mai HTML, i link non sono cliccabili, e una proposta entra nella bozza solo se l'utente la accetta. Niente viene inviato da sé.
+- I riassunti non si salvano nel database.
+
 ---
 
 ## 6. Frontend e Tauri
