@@ -146,6 +146,8 @@ function load(): Stored[] {
     add(1, "Studio in biblioteca", addDays(monday, 1), 10.5, 2),
     add(2, "Cena da nonna", addDays(monday, 5), 20, 2, { location: "Via Garibaldi 12, Torino" }),
     add(5, "Idraulico", addDays(monday, 2), 9, 1),
+    add(2, "Concerto", today, 22, 4, { location: "Hiroshima Mon Amour" }),
+    add(5, "Trasferta a Milano", addDays(today, 1), 14, 44),
     whole(5, "Weekend in montagna", addDays(monday, 5), 2),
     whole(2, "Compleanno di Sara", addDays(today, 3), 1),
     whole(3, "Natale", new Date(today.getFullYear(), 11, 25), 1),

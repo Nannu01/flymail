@@ -528,10 +528,13 @@ function Coming({
                   <li key={keyOfEvent(e)}>
                     <AgendaRow
                       event={e}
+                      day={g.day}
                       calendar={calendars.find((c) => c.id === e.calendarId)}
                       id={`${keyOfEvent(e)}@home${g.day.getTime()}`}
                       trailing={
-                        e === next && (
+                        // Once, for an event of several days.
+                        e === next &&
+                        g === days[0] && (
                           <span className="shrink-0 rounded-full bg-selection px-2 py-0.5 text-xs font-medium text-primary empty:hidden">
                             {untilText(e.start, e.end, now)}
                           </span>

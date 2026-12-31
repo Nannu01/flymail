@@ -33,17 +33,22 @@ import {
 } from "./data";
 import { ruleText } from "./rule";
 import { useCalendar } from "./store";
-import { reminderText, whenText } from "./time";
+import { reminderText, whenText, whenTextOn } from "./time";
 
-/** Wraps what shows an event; `id` tells apart the pieces of one that spans several days. */
+/**
+ * Wraps what shows an event; `id` tells apart the pieces of one that spans several days, and
+ * `day` is the day of the piece, if it has one.
+ */
 export function EventPopover({
   event,
+  day,
   calendar,
   id,
   side = "right",
   children,
 }: {
   event: Occurrence;
+  day?: Date;
   calendar: Calendar | undefined;
   id: string;
   side?: "right" | "bottom";
@@ -63,7 +68,7 @@ export function EventPopover({
           className="w-84 rounded-xl p-0 shadow-float"
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
-          <Details event={event} calendar={calendar} />
+          <Details event={event} day={day} calendar={calendar} />
         </PopoverContent>
       )}
     </Popover>
@@ -160,7 +165,15 @@ export function Line({ icon: Icon, children }: { icon: typeof Check; children: R
   );
 }
 
-function Details({ event, calendar }: { event: Occurrence; calendar: Calendar | undefined }) {
+function Details({
+  event,
+  day,
+  calendar,
+}: {
+  event: Occurrence;
+  day: Date | undefined;
+  calendar: Calendar | undefined;
+}) {
   const { data } = useEventDetail(event.id, event.at);
   const actions = useCalendarActions();
   const setOpen = useCalendar((s) => s.setOpen);
@@ -172,6 +185,7 @@ function Details({ event, calendar }: { event: Occurrence; calendar: Calendar | 
     (a) => a.email.toLowerCase() !== calendar?.account?.email.toLowerCase(),
   );
   const invited = event.myAnswer !== null && !event.editable;
+  const [when, started] = day ? whenTextOn(event, day) : [whenText(event), ""];
   return (
     <div className="flex flex-col text-sm select-text">
       <header className="flex items-start gap-2.5 p-4 pb-3">
@@ -184,7 +198,8 @@ function Details({ event, calendar }: { event: Occurrence; calendar: Calendar | 
           <h3 className="font-display text-base leading-snug font-semibold break-words">
             {event.summary || "Senza titolo"}
           </h3>
-          <p className="text-muted-foreground">{whenText(event)}</p>
+          <p className="text-muted-foreground">{when}</p>
+          {started && <p className="text-xs text-muted-foreground">{started}</p>}
         </div>
         <div className="-mt-1 -mr-1.5 flex">
           {others.length > 0 && (

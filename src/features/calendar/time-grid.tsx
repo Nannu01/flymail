@@ -14,6 +14,7 @@ import {
   addDays,
   atMinutes,
   dateField,
+  dayTimeText,
   daysBetween,
   isLong,
   layoutBars,
@@ -22,7 +23,6 @@ import {
   minutesOf,
   sameDay,
   startOfDay,
-  timeText,
   touches,
   weekNumber,
 } from "./time";
@@ -251,11 +251,13 @@ export function TimeGrid({
                       key={id}
                       id={id}
                       event={p.event}
+                      day={d}
                       calendar={calendars.get(p.event.calendarId)}
                     >
                       <EventBlock
                         event={p.event}
                         calendar={calendars.get(p.event.calendarId)}
+                        day={d}
                         past={p.event.end < now}
                         height={px(p.height) - 2}
                         className={cn(
@@ -329,9 +331,7 @@ function Ghost({
       }}
     >
       <span className="block truncate">{ghost.event?.summary || "Nuovo evento"}</span>
-      <span className="text-2xs tabular">
-        {timeText(ghost.start)}–{timeText(ghost.end)}
-      </span>
+      <span className="text-2xs tabular">{dayTimeText({ ...ghost, allDay: false }, day)}</span>
     </div>
   );
 }
@@ -378,6 +378,8 @@ function LongEvents({
                 event={b.event}
                 calendar={calendar}
                 past={b.event.end < now}
+                from={days[b.from]}
+                to={days[b.to]}
                 className={cn("absolute", drag.dragging === keyOfEvent(b.event) && "opacity-50")}
                 style={{
                   top: b.lane * LINE + 3,

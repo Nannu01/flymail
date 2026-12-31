@@ -267,6 +267,43 @@ export function rangeText(first: Date, last: Date): string {
 }
 export const monthOnly = (d: Date) => capital(MONTH_ONLY.format(d));
 
+/** "Alle 10:00", but "all'01:00". */
+const withTime = (before: string, elided: string, at: number) =>
+  `${new Date(at).getHours() === 1 ? elided : `${before} `}${timeText(at)}`;
+const fromTime = (at: number) => withTime("Dalle", "Dall'", at);
+const untilTime = (at: number) => withTime("Fino alle", "Fino all'", at);
+
+/** Whether an event with its hours goes past a midnight. */
+export function crossesDays(e: Span): boolean {
+  const [first, last] = daysOf(e);
+  return !e.allDay && first < last;
+}
+
+/**
+ * The hours of an event as seen from one of its days: where it goes on, only when it ends. The
+ * start belongs to the day it starts.
+ */
+export function dayTimeText(e: Span, day: Date): string {
+  if (e.allDay) return "Tutto il giorno";
+  const [first, last] = daysOf(e);
+  if (day <= first)
+    return !(first < last) || e.end - e.start < DAY / 2
+      ? `${timeText(e.start)}–${timeText(e.end)}`
+      : fromTime(e.start);
+  // In the middle, or until the very end of the day.
+  if (day < last || e.end >= addDays(last, 1).getTime()) return "Tutto il giorno";
+  return untilTime(e.end);
+}
+
+/** The hours at the two ends of an event drawn over some days, if those days show them. */
+export function edgeTimes(e: Span, from: Date, to: Date): { start: string; end: string } {
+  if (!crossesDays(e)) return { start: "", end: "" };
+  const [first, last] = daysOf(e);
+  const start = first >= from ? timeText(e.start) : "";
+  if (last > to || (!start && e.end >= addDays(last, 1).getTime())) return { start, end: "" };
+  return { start, end: start ? timeText(e.end) : untilTime(e.end).toLowerCase() };
+}
+
 /** When an event takes place, in full. */
 export function whenText(e: Span, now = new Date()): string {
   const [first, last] = daysOf(e);
@@ -277,6 +314,17 @@ export function whenText(e: Span, now = new Date()): string {
   if (sameDay(first, last) || e.end - e.start < DAY / 2)
     return `${dayText(first, now)}, ${timeText(e.start)}–${timeText(e.end)}`;
   return `${capital(SHORT_DAY.format(e.start))} ${timeText(e.start)} – ${SHORT_DAY.format(e.end)} ${timeText(e.end)}`;
+}
+
+/** The same for one of its days: after the first the end comes before, then when it started. */
+export function whenTextOn(e: Span, day: Date, now = new Date()): [string, string] {
+  if (!crossesDays(e) || day <= daysOf(e)[0]) return [whenText(e, now), ""];
+  const until = dayTimeText(e, day).toLowerCase();
+  const [first] = daysOf(e);
+  return [
+    `${dayText(day, now)}, ${until}`,
+    `Iniziato ${dayText(first, now).toLowerCase()} ${withTime("alle", "all'", e.start)}`,
+  ];
 }
 
 /** How long until something starts: "tra 20 min". */

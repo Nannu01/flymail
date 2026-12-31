@@ -8,7 +8,9 @@ import {
   addMonths,
   atMinutes,
   DAY,
+  dayTimeText,
   daysOf,
+  edgeTimes,
   fromFields,
   HOUR,
   layoutBars,
@@ -21,6 +23,7 @@ import {
   utcDay,
   weekNumber,
   whenText,
+  whenTextOn,
 } from "./time";
 
 const day = (y: number, m: number, d: number) => new Date(y, m - 1, d);
@@ -85,6 +88,49 @@ describe("days", () => {
     expect(untilText(start, start + HOUR, now.getTime())).toBe("Tra 1 h");
     expect(reminderText(120)).toBe("2 ore prima");
     expect(reminderText(90)).toBe("90 minuti prima");
+  });
+});
+
+describe("events past midnight", () => {
+  const d = (n: number) => day(2026, 3, n);
+  const night = event(atMinutes(d(2), 1380), atMinutes(d(3), 120));
+  const trip = event(atMinutes(d(2), 840), atMinutes(d(4), 600));
+
+  it("says the start on the first day and only the end on the last", () => {
+    expect([d(2), d(3)].map((x) => dayTimeText(night, x))).toEqual([
+      "23:00–02:00",
+      "Fino alle 02:00",
+    ]);
+    expect([d(2), d(3), d(4)].map((x) => dayTimeText(trip, x))).toEqual([
+      "Dalle 14:00",
+      "Tutto il giorno",
+      "Fino alle 10:00",
+    ]);
+    // Until midnight: one day only, and the last one is whole.
+    expect(dayTimeText(event(atMinutes(d(2), 1200), d(3).getTime()), d(2))).toBe("20:00–00:00");
+    expect(dayTimeText(event(atMinutes(d(2), 600), d(4).getTime()), d(3))).toBe("Tutto il giorno");
+    expect(dayTimeText(event(atMinutes(d(2), 1380), atMinutes(d(3), 75)), d(3))).toBe(
+      "Fino all'01:15",
+    );
+  });
+
+  it("puts each hour at its own end of a bar", () => {
+    expect(edgeTimes(night, d(2), d(3))).toEqual({ start: "23:00", end: "02:00" });
+    // Cut by the end of a week.
+    expect(edgeTimes(night, d(2), d(2))).toEqual({ start: "23:00", end: "" });
+    expect(edgeTimes(night, d(3), d(3))).toEqual({ start: "", end: "fino alle 02:00" });
+    expect(edgeTimes(trip, d(3), d(3))).toEqual({ start: "", end: "" });
+    const plain = event(atMinutes(d(2), 600), atMinutes(d(2), 660));
+    expect(edgeTimes(plain, d(2), d(2))).toEqual({ start: "", end: "" });
+  });
+
+  it("tells in the details when it started", () => {
+    const now = new Date(2026, 2, 3, 0, 30);
+    expect(whenTextOn(night, d(3), now)).toEqual([
+      "Oggi, fino alle 02:00",
+      "Iniziato ieri alle 23:00",
+    ]);
+    expect(whenTextOn(night, d(2), now)).toEqual(["Ieri, 23:00–02:00", ""]);
   });
 });
 

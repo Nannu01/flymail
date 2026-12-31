@@ -162,12 +162,19 @@ function WeekEvents({
 }) {
   const bars = useMemo(() => layoutBars(events, days), [events, days]);
   const width = 100 / days.length;
-  const at = (b: Bar<Occurrence>, id: string, style?: React.CSSProperties) => (
+  const at = (
+    b: Bar<Occurrence>,
+    id: string,
+    [from, to]: [Date, Date] | [],
+    style?: React.CSSProperties,
+  ) => (
     <EventPopover key={id} event={b.event} calendar={calendars.get(b.event.calendarId)} id={id}>
       <EventLine
         event={b.event}
         calendar={calendars.get(b.event.calendarId)}
         past={b.event.end < now}
+        from={from}
+        to={to}
         className={cn(style && "absolute", drag.dragging === keyOfEvent(b.event) && "opacity-50")}
         style={style}
         {...drag.handlers(b.event)}
@@ -192,11 +199,17 @@ function WeekEvents({
           return b.lane < (crowded ? lines - 1 : lines);
         })
         .map((b) =>
-          at(b, `${keyOfEvent(b.event)}@${days[0]!.getTime()}`, {
-            top: b.lane * LINE,
-            left: `calc(${b.from * width}% + 3px)`,
-            width: `calc(${(b.to - b.from + 1) * width}% - 7px)`,
-          }),
+          at(
+            b,
+            `${keyOfEvent(b.event)}@${days[0]!.getTime()}`,
+            // On a phone there is room for the name only.
+            isPhone ? [] : [days[b.from]!, days[b.to]!],
+            {
+              top: b.lane * LINE,
+              left: `calc(${b.from * width}% + 3px)`,
+              width: `calc(${(b.to - b.from + 1) * width}% - 7px)`,
+            },
+          ),
         )}
       {days.map((d, i) => {
         const here = bars.filter((b) => b.from <= i && i <= b.to);
@@ -229,7 +242,7 @@ function WeekEvents({
                 {here
                   .filter((b) => touches(b.event, d))
                   .sort((a, b) => a.lane - b.lane)
-                  .map((b) => at(b, `${keyOfEvent(b.event)}@all`))}
+                  .map((b) => at(b, `${keyOfEvent(b.event)}@all`, [d, d]))}
               </div>
             </PopoverContent>
           </Popover>

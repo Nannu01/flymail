@@ -10,7 +10,7 @@ import { agendaDays, CHUNK_DAYS } from "./agenda";
 import { useEventChunks, type Calendar, type Occurrence } from "./data";
 import { EventPopover } from "./event-popover";
 import { keyOfEvent, useCalendar } from "./store";
-import { addDays, capital, monthName, sameDay, timeText } from "./time";
+import { addDays, capital, dayTimeText, monthName, sameDay } from "./time";
 
 const WEEKDAY = new Intl.DateTimeFormat("it-IT", { weekday: "long" });
 const SHORT_WEEKDAY = new Intl.DateTimeFormat("it-IT", { weekday: "short" });
@@ -125,6 +125,7 @@ export function AgendaView({
                 <li key={`${keyOfEvent(e)}:${e.start}`}>
                   <AgendaRow
                     event={e}
+                    day={g.day}
                     calendar={calendars.get(e.calendarId)}
                     id={`${keyOfEvent(e)}@${g.day.getTime()}`}
                     past={!e.allDay && e.end < now}
@@ -162,22 +163,25 @@ function Edge({
   );
 }
 
+/** An event in the list of one of its days. */
 export function AgendaRow({
   event: e,
+  day,
   calendar,
   id,
   past = false,
   trailing,
 }: {
   event: Occurrence;
+  day: Date;
   calendar: Calendar | undefined;
   id: string;
   past?: boolean;
   trailing?: React.ReactNode;
 }) {
-  const when = e.allDay ? "Tutto il giorno" : `${timeText(e.start)}–${timeText(e.end)}`;
+  const when = dayTimeText(e, day);
   return (
-    <EventPopover event={e} calendar={calendar} id={id} side="bottom">
+    <EventPopover event={e} day={day} calendar={calendar} id={id} side="bottom">
       <button
         type="button"
         data-event

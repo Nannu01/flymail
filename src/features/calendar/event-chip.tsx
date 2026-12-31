@@ -5,7 +5,7 @@ import { isPhone } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
 import type { Calendar, Occurrence } from "./data";
-import { isLong, timeText } from "./time";
+import { crossesDays, dayTimeText, daysOf, edgeTimes, isLong, timeText } from "./time";
 
 /** How an event looks: solid if sure, outlined if the user has not answered yet. */
 function eventStyle(e: Occurrence, color: string, solid = false): React.CSSProperties {
@@ -23,8 +23,10 @@ function eventStyle(e: Occurrence, color: string, solid = false): React.CSSPrope
   } as React.CSSProperties;
 }
 
-function eventLabel(e: Occurrence): string {
-  return `${e.summary || "Senza titolo"}, ${e.allDay ? "tutto il giorno" : timeText(e.start)}`;
+function eventLabel(e: Occurrence, day?: Date): string {
+  const when =
+    day || crossesDays(e) ? dayTimeText(e, day ?? daysOf(e)[0]).toLowerCase() : timeText(e.start);
+  return `${e.summary || "Senza titolo"}, ${e.allDay ? "tutto il giorno" : when}`;
 }
 
 type Props = React.ComponentProps<"button"> & {
@@ -33,11 +35,24 @@ type Props = React.ComponentProps<"button"> & {
   past: boolean;
 };
 
-/** One line: a bar for whole days, a dot and the time for the others. */
-export function EventLine({ event: e, calendar, past, className, style, ...props }: Props) {
+/**
+ * One line: a bar for what lasts days or goes past midnight, a dot and the time for the others.
+ * `from` and `to` are the days it covers here: a bar says its hours only at its own ends.
+ */
+export function EventLine({
+  event: e,
+  calendar,
+  past,
+  from,
+  to,
+  className,
+  style,
+  ...props
+}: Props & { from?: Date; to?: Date }) {
   const color = calendar?.color ?? "var(--muted-foreground)";
   // A day of the month is as wide as a finger: there is room for the name only.
-  const bar = isPhone || isLong(e);
+  const bar = isPhone || isLong(e) || crossesDays(e);
+  const edges = from && to ? edgeTimes(e, from, to) : null;
   return (
     <button
       {...props}
@@ -53,6 +68,7 @@ export function EventLine({ event: e, calendar, past, className, style, ...props
       )}
       style={{ ...(bar ? eventStyle(e, color, true) : {}), ...style }}
     >
+      {edges?.start && <EdgeTime>{edges.start}</EdgeTime>}
       {!bar && (
         <span
           aria-hidden
@@ -68,29 +84,39 @@ export function EventLine({ event: e, calendar, past, className, style, ...props
       {!bar && (
         <span className="shrink-0 text-2xs text-muted-foreground tabular">{timeText(e.start)}</span>
       )}
+      {edges?.end && <EdgeTime>{edges.end}</EdgeTime>}
     </button>
   );
 }
 
-/** A block among the hours; `height` in pixels decides how much it says. */
+function EdgeTime({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="shrink-0 text-2xs font-normal text-muted-foreground tabular">{children}</span>
+  );
+}
+
+/** A block among the hours of `day`; `height` in pixels decides how much it says. */
 export function EventBlock({
   event: e,
   calendar,
   past,
+  day,
   height,
   className,
   style,
   children,
   ...props
-}: Props & { height: number }) {
+}: Props & { day: Date; height: number }) {
   const color = calendar?.color ?? "var(--muted-foreground)";
   const small = height < 34;
+  // Where it goes on after midnight the start is of no use.
+  const goesOn = daysOf(e)[0] < day;
   return (
     <button
       {...props}
       type="button"
       data-event
-      aria-label={eventLabel(e)}
+      aria-label={eventLabel(e, day)}
       className={cn(
         "absolute flex touch-none overflow-hidden rounded-md pl-2 text-left text-xs outline-none phone:[container-type:inline-size] phone:touch-auto phone:pl-1.5 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-(--event) focus-visible:ring-2 focus-visible:ring-ring",
         small ? "items-center gap-1.5" : "flex-col py-1",
@@ -110,7 +136,7 @@ export function EventBlock({
       </span>
       <span className="flex min-w-0 items-center gap-1 truncate pr-1.5 phone:@max-[5rem]:hidden text-2xs leading-4 text-muted-foreground tabular">
         <span className="truncate">
-          {small ? timeText(e.start) : `${timeText(e.start)}–${timeText(e.end)}`}
+          {small && !goesOn ? timeText(e.start) : dayTimeText(e, day)}
         </span>
         {e.conferenceUrl && <Video className="size-3 shrink-0" />}
       </span>
