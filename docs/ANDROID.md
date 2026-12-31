@@ -24,7 +24,7 @@ Il codice porta il codice di sincronizzazione, il client Google e il token degli
 | passaggio del mouse, clic destro | pressione lunga per selezionare, scorrimento sulle righe; pressione lunga su un link per vedere dove porta |
 | `Mod K` | lo stesso elenco, dalla lente della ricerca |
 | Portachiavi | Android Keystore |
-| aiuto dell'AI con Claude Code | aiuto dell'AI con Gemini Nano, se il telefono lo ha (Pixel 10 Pro sì); non sull'emulatore |
+| aiuto dell'AI con Claude Code | aiuto dell'AI con Gemini Nano, se il telefono lo ha (Pixel 10 Pro sì; non sull'emulatore), oppure con il Claude di un computer acceso con Flymail aperta: _Impostazioni → AI → Usa il Claude del computer_ |
 | agenti (MCP), scorciatoie, avvio con il sistema | non ci sono |
 | — | _Condividi_ e `mailto:` da altre app, azioni nelle notifiche |
 

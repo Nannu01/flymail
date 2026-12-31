@@ -723,7 +723,9 @@ La categoria è calcolata **all'arrivo** del messaggio (nella stessa transazione
 
 **In attesa di risposta** (migrazione 0010): `follow_ups` (account, `Message-ID`, scadenza) contiene le richieste dei messaggi partiti che non sono ancora fra quelli sincronizzati; poi diventano una riga di `snoozes` con `waiting_reply = 1`. Passano da un dispositivo all'altro come `waiting/<account>/<Message-ID>`, accanto a `snooze/…`.
 
-**Eventi trovati nei messaggi** (migrazione 0011): `message_events` (messaggio, elenco in JSON con tipologia, dati e stato di ogni card: nuova, nel calendario, scartata, e se è fatta o pagata; quando si è guardato). Un elenco vuoto vuol dire «guardato, non c'è niente», così non si chiede di nuovo. Segue il messaggio quando si cancella; non passa da un dispositivo all'altro.
+**Eventi trovati nei messaggi** (migrazione 0011): `message_events` (messaggio, elenco in JSON con tipologia, dati e stato di ogni card: nuova, nel calendario, scartata, e se è fatta o pagata; quando si è guardato). Un elenco vuoto vuol dire «guardato, non c'è niente», così non si chiede di nuovo. Segue il messaggio quando si cancella.
+
+**Card su tutti i dispositivi** (migrazione 0012): `message_events` ha anche `key` (impronta di provider, account e `Message-ID`, uguale ovunque), `sure` (l'ha detto l'utente), `device` (chi l'ha letta) e `told` (già condivisa). `waiting_events` tiene ciò che è arrivato per mail non ancora scaricate; `device_pages` le pagine già lette. L'evento creato nel calendario di un dispositivo non viaggia: sull'altro la card risulta proposta.
 
 ### 3.12 Dispositivi (migrazione 0008)
 

@@ -8,6 +8,23 @@ Un punto che riguarda solo alcune piattaforme comincia con il loro nome in grass
 punti: **Android**, **Mac**, **Windows**, **Mac e Windows**.
 -->
 
+## 0.13.3 — 2026-12-31
+
+### Novità
+
+- L'AI legge tutta la posta una volta, archivio compreso, e poi solo le mail nuove: così la ricerca e le categorie sono complete. In Impostazioni → AI vedi a che punto è e scegli se farlo con calma, più in fretta o metterlo in pausa.
+- **Android**: puoi usare Claude dal telefono senza chiavi API, attraverso il tuo computer acceso con Flymail aperta. Lo attivi in Impostazioni → AI → Usa il Claude del computer, con tre passi guidati.
+- **Mac e Windows**: Rispondi al telefono, in Impostazioni → AI, permette al telefono di chiedere a Claude su questo computer. Finché è acceso Flymail resta aperta anche se chiudi la finestra e, con il computer collegato alla corrente, non lo lascia andare in stop.
+
+### Migliorie
+
+- Le vecchie mail si leggono a gruppi, per consumare meno del tuo piano Claude. Al limite del piano la lettura si ferma e riprende da sola.
+- Con più dispositivi collegati le mail vengono lette da uno solo, e gli altri ricevono il risultato.
+
+### Correzioni
+
+- Le card e le loro categorie ora sono uguali su tutti i dispositivi collegati, comprese le tue correzioni e ciò che hai segnato come fatto. Aggiorna Flymail su ogni dispositivo.
+
 ## 0.13.2 — 2026-12-31
 
 ### Novità
