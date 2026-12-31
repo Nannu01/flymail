@@ -1,6 +1,8 @@
 //! The user's own Claude Code, started for one answer: without tools, servers, hooks or
 //! memory, so that it can only write text. The sign-in is its own: Flymail never sees it.
 
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -52,11 +54,28 @@ fn arguments(question: &Question) -> Vec<&str> {
     ]
 }
 
+/// Installed with npm it is a script that looks for Node, and an app opened from the Finder has
+/// a short `PATH`: Node is beside it, or where Homebrew and its installer put it.
+fn path_for(program: &Path) -> OsString {
+    let known = std::env::var_os("PATH").unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = program
+        .parent()
+        .map(Path::to_path_buf)
+        .into_iter()
+        .collect();
+    dirs.extend(std::env::split_paths(&known));
+    if cfg!(unix) {
+        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    }
+    std::env::join_paths(dirs).unwrap_or(known)
+}
+
 pub async fn ask(question: Question) -> CommandResult<String> {
     let program = claude_code()
         .ok_or_else(|| CommandError::new(ErrorKind::ClientMissing, "Claude Code is missing"))?;
-    let mut command = Command::new(program);
+    let mut command = Command::new(&program);
     command
+        .env("PATH", path_for(&program))
         .args(arguments(&question))
         // Not a folder of the user's.
         .current_dir(std::env::temp_dir())
@@ -150,6 +169,13 @@ mod tests {
         let draft = super::super::draft_of(&super::super::ask(q).await.unwrap());
         assert!(draft.subject.is_some(), "{draft:?}");
         assert!(draft.text.contains("Anna Bianchi"), "{draft:?}");
+    }
+
+    #[test]
+    fn finds_what_is_beside_it() {
+        let dir = std::env::temp_dir().join("npm-global");
+        let path = path_for(&dir.join("claude"));
+        assert_eq!(std::env::split_paths(&path).next(), Some(dir));
     }
 
     #[test]
