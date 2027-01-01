@@ -52,10 +52,12 @@ export function Commander() {
   const setCommander = useMail((s) => s.setCommander);
   // What to do once the window has closed and given the focus back.
   const chosen = useRef<Item | null>(null);
+  const content = useRef<HTMLDivElement>(null);
   return (
     <Dialog modal={!isPhone} open={open} onOpenChange={(o) => setCommander(o)}>
       <Veil open={open} />
       <DialogContent
+        ref={content}
         showCloseButton={false}
         aria-modal
         // On a phone the results need all the room there is.
@@ -76,6 +78,14 @@ export function Commander() {
           // Once more closes it, the others change who listens.
           if (asked === mode) setCommander(false);
           else setCommander(true, "", asked);
+        }}
+        onFocusOutside={(e) => {
+          // A modal window keeps the focus by itself. On a phone the menu that opened this one
+          // gives it back to its button once gone, which would close the window: only a touch
+          // outside does.
+          if (!isPhone) return;
+          e.preventDefault();
+          content.current?.querySelector<HTMLElement>("textarea, input")?.focus();
         }}
         onCloseAutoFocus={(e) => {
           const item = chosen.current;
