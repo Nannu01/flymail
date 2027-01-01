@@ -8,6 +8,12 @@ Un punto che riguarda solo alcune piattaforme comincia con il loro nome in grass
 punti: **Android**, **Mac**, **Windows**, **Mac e Windows**.
 -->
 
+## 0.13.4 — 2027-01-01
+
+### Correzioni
+
+- **Android**: premere Chiedi altro… in una mail apre la finestra dell'AI e la lascia aperta, pronta per scrivere. Prima si richiudeva subito.
+
 ## 0.13.3 — 2026-12-31
 
 ### Novità
